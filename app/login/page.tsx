@@ -10,7 +10,7 @@ import { Eye, EyeOff, LayoutDashboard, Loader2, Lock, Mail, User } from "lucide-
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useTheme } from "@/components/theme-provider";
-import Galaxy from "@/components/galaxy";
+import LightRays from "@/components/light-rays";
 import { signIn, signUp } from "@/lib/auth-client";
 import { cn } from "@/lib/utils";
 import { signInSchema, signUpSchema, type SignUpValues } from "./schema";
@@ -171,7 +171,19 @@ function LoginContent() {
   return (
     <main className="relative flex min-h-svh items-center justify-center overflow-hidden bg-background px-4 py-12 dark:bg-[#05060a]">
       <div className="absolute inset-0 z-0 opacity-40 dark:opacity-100">
-        <Galaxy hueShift={40} saturation={0.6} glowIntensity={0.35} twinkleIntensity={0.4} />
+        <LightRays
+          raysOrigin="top-center"
+          raysColor="#7c86ff"
+          raysSpeed={1.2}
+          lightSpread={0.8}
+          rayLength={1.4}
+          followMouse
+          mouseInfluence={0.12}
+          noiseAmount={0.08}
+          distortion={0.04}
+          fadeDistance={1.2}
+          saturation={1.1}
+        />
       </div>
 
       {/* Centered login card */}
