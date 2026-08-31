@@ -60,33 +60,23 @@ export function KanbanBoard({ project }: KanbanBoardProps) {
     boardRef.current = board;
   }, [board]);
 
-  // Re-sync with server data whenever the board's shape/order changes (e.g.
-  // after a revalidate from creating, editing, or moving a task) — including the
-  // per-card checklist, so ticking or adding a sub-task on the board re-renders.
-  const signature = React.useMemo(
-    () =>
-      project.columns
-        .map(
-          (column) =>
-            `${column.id}:${column.tasks
-              .map(
-                (task) =>
-                  `${task.id}[${task.storyTasks
-                    .map((story) => `${story.id}:${story.isDone ? 1 : 0}`)
-                    .join(",")}]`,
-              )
-              .join(",")}`,
-        )
-        .join("|"),
+  // Re-sync with server data whenever anything the board renders changes — a
+  // revalidate after creating, editing, moving, or renaming. Keyed on the whole
+  // payload rather than a hand-picked list of fields: a title, priority, tag,
+  // due date, or column rename has to win too, and a per-field key silently
+  // goes stale every time a card grows a new field.
+  const snapshot = React.useMemo(
+    () => JSON.stringify(project.columns),
     [project.columns],
   );
-  const lastSignature = React.useRef(signature);
+  const lastSnapshot = React.useRef(snapshot);
   React.useEffect(() => {
-    if (lastSignature.current !== signature) {
-      setBoard(project.columns);
-      lastSignature.current = signature;
-    }
-  }, [signature, project.columns]);
+    // Never swap the board out from under an in-flight drag; activeId flips
+    // back to null on drop and this effect runs again.
+    if (activeId || lastSnapshot.current === snapshot) return;
+    lastSnapshot.current = snapshot;
+    setBoard(project.columns);
+  }, [snapshot, project.columns, activeId]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),

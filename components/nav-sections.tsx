@@ -217,19 +217,19 @@ function SectionProjects({
   const [items, setItems] = React.useState<SectionProject[]>(projects);
   const [activeId, setActiveId] = React.useState<string | null>(null);
 
-  // Re-sync with server data whenever the rendered fields change — set, order,
-  // names (rename), or task counts — so a revalidate replaces the optimistic copy.
-  const signature = React.useMemo(
-    () => projects.map((project) => `${project.id}:${project.name}:${project.taskCount}`).join("|"),
-    [projects],
-  );
-  const lastSignature = React.useRef(signature);
+  // Re-sync with server data whenever anything we render changes — a
+  // revalidate after creating, renaming, reordering, or editing a project.
+  // Keyed on the whole payload rather than a hand-picked list of fields, so a
+  // description/due-date/tag edit replaces the optimistic local copy too.
+  const snapshot = React.useMemo(() => JSON.stringify(projects), [projects]);
+  const lastSnapshot = React.useRef(snapshot);
   React.useEffect(() => {
-    if (lastSignature.current !== signature) {
-      setItems(projects);
-      lastSignature.current = signature;
-    }
-  }, [signature, projects]);
+    // Never swap the list out from under an in-flight drag; activeId flips
+    // back to null on drop and this effect runs again.
+    if (activeId || lastSnapshot.current === snapshot) return;
+    lastSnapshot.current = snapshot;
+    setItems(projects);
+  }, [snapshot, projects, activeId]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),

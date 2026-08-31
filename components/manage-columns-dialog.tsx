@@ -67,7 +67,7 @@ export function ManageColumnsDialog({ project }: { project: ProjectColumns }) {
                 <SpaceField />
                 <input type="hidden" name="projectId" value={project.id} />
                 <input type="hidden" name="columnId" value={column.id} />
-                <input type="hidden" name="color" value={colors[column.id]} />
+                <input type="hidden" name="color" value={colors[column.id] ?? column.color ?? COLUMN_COLOR_OPTIONS[0]} />
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Name</label>
                   <Input name="name" defaultValue={column.name} required />
@@ -75,7 +75,7 @@ export function ManageColumnsDialog({ project }: { project: ProjectColumns }) {
                 <div className="space-y-2">
                   <label className="text-sm font-medium">Accent</label>
                   <AccentSelect
-                    value={colors[column.id]}
+                    value={colors[column.id] ?? column.color ?? COLUMN_COLOR_OPTIONS[0]}
                     onValueChange={(value) =>
                       setColors((current) => ({
                         ...current,

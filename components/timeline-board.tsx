@@ -254,6 +254,17 @@ export function TimelineBoard({ projects }: { projects: TimelineData }) {
   const [priorityFilter, setPriorityFilter] = React.useState<Set<string>>(() => new Set(allPriorities));
   const [statusFilter, setStatusFilter] = React.useState<Set<StatusKey>>(() => new Set(STATUS_KEYS));
 
+  // "All projects" is the default, so a project that appears after mount has to
+  // join the filter — otherwise its tasks are invisible until a refresh. Ids
+  // the user deliberately deselected are left alone.
+  const knownProjectIds = React.useRef(new Set(allProjectIds));
+  React.useEffect(() => {
+    const added = allProjectIds.filter((id) => !knownProjectIds.current.has(id));
+    knownProjectIds.current = new Set(allProjectIds);
+    if (added.length === 0) return;
+    setProjectFilter((current) => new Set([...current, ...added]));
+  }, [allProjectIds]);
+
   const { weekStartsOn } = useWeekStartsOn();
   const { columns, total } = React.useMemo(
     () => buildColumns(view, anchor, weekStartsOn),
