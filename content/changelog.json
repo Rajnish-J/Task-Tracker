@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.15.1",
+    "date": "2026-08-31",
+    "badge": "Changed",
+    "title": "Merge branch 'main' of https://github.com/Rajnish-J/Task-Tracker",
+    "commit": "01393be"
+  },
+  {
     "version": "0.15.0",
     "date": "2026-08-24",
     "badge": "New",
