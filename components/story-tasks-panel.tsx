@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { format } from "date-fns";
-import { Check, ListChecks, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Check, ExternalLink, ListChecks, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 
 import { createStoryTask, deleteStoryTask, toggleStoryTask, updateStoryTasksBatch } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
@@ -23,7 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { cn } from "@/lib/utils";
+import { cn, isSafeHttpUrl } from "@/lib/utils";
 import { useTaskDefaults } from "@/hooks/use-task-defaults";
 
 type Priority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
@@ -34,6 +34,7 @@ type StoryTask = {
   id: string;
   title: string;
   description: string | null;
+  referenceUrl: string | null;
   priority: Priority;
   dueDate: Date | null;
   isDone: boolean;
@@ -90,6 +91,7 @@ export function StoryTasksPanel({ projectId, storyId, storyTasks }: StoryTasksPa
         storyTaskId: taskId,
         title: fields.get("title") as string,
         description: (fields.get("description") as string) || "",
+        referenceUrl: (fields.get("referenceUrl") as string) || "",
         priority: fields.get("priority") as string,
         dueDate: (fields.get("dueDate") as string) || "",
         tagId: (fields.get("tagId") as string) || "",
@@ -230,6 +232,17 @@ export function StoryTasksPanel({ projectId, storyId, storyTasks }: StoryTasksPa
                 ) : null}
                 {task.dueDate ? (
                   <p className="text-xs text-muted-foreground">Due {format(task.dueDate, "MMM d, yyyy")}</p>
+                ) : null}
+                {task.referenceUrl && isSafeHttpUrl(task.referenceUrl) ? (
+                  <a
+                    href={task.referenceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex max-w-full items-center gap-1 text-xs text-primary underline underline-offset-2 hover:text-primary/80"
+                  >
+                    <ExternalLink className="size-3 shrink-0" />
+                    <span className="truncate">{task.referenceUrl}</span>
+                  </a>
                 ) : null}
                 {task.tag ? <TagBadge tag={task.tag} className="text-[10px]" /> : null}
               </div>
@@ -391,6 +404,13 @@ function StoryTaskFields({
         type="date"
         defaultValue={task?.dueDate ? format(task.dueDate, "yyyy-MM-dd") : ""}
         aria-label="Task due date"
+      />
+      <Input
+        name="referenceUrl"
+        type="url"
+        defaultValue={task?.referenceUrl ?? ""}
+        placeholder="https://docs.example.com/..."
+        aria-label="Reference link"
       />
       <TagPicker
         defaultTag={task?.tag ?? null}

@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { format } from "date-fns";
-import { Check, Pencil } from "lucide-react";
+import { Check, ExternalLink, Pencil } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { deleteTask, updateTask } from "@/app/actions";
@@ -13,6 +13,7 @@ import { SubmitButton } from "@/components/submit-button";
 import { TagBadge } from "@/components/tag-badge";
 import { TagPicker } from "@/components/tag-picker";
 import { PRIORITY_OPTIONS } from "@/lib/constants";
+import { isSafeHttpUrl } from "@/lib/utils";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -48,6 +49,7 @@ type TaskDetailsSheetProps = {
     shortDescription: string | null;
     description: string | null;
     notes: string | null;
+    referenceUrl: string | null;
     priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
     dueDate: Date | null;
     createdAt: Date;
@@ -58,6 +60,7 @@ type TaskDetailsSheetProps = {
       id: string;
       title: string;
       description: string | null;
+      referenceUrl: string | null;
       priority: "LOW" | "MEDIUM" | "HIGH" | "URGENT";
       dueDate: Date | null;
       isDone: boolean;
@@ -219,6 +222,18 @@ function TaskDetailsForm({
             defaultValue={task.dueDate ? format(task.dueDate, "yyyy-MM-dd") : ""}
           />
         </div>
+        <div className="space-y-2">
+          <label className="text-sm font-medium" htmlFor="task-detail-reference-url">
+            Reference link
+          </label>
+          <Input
+            id="task-detail-reference-url"
+            name="referenceUrl"
+            type="url"
+            defaultValue={task.referenceUrl ?? ""}
+            placeholder="https://docs.example.com/..."
+          />
+        </div>
         <TagPicker defaultTag={task.tag ?? null} idPrefix={`task-detail-tag-${task.id}`} />
         <div className="space-y-2">
           <label className="text-sm font-medium" htmlFor="task-detail-description">
@@ -291,6 +306,21 @@ function TaskDetailsView({
           {task.dueDate ? format(task.dueDate, "MMM d, yyyy") : "—"}
         </Field>
         <Field label="Tag">{task.tag ? <TagBadge tag={task.tag} /> : "—"}</Field>
+        <Field label="Reference link">
+          {task.referenceUrl && isSafeHttpUrl(task.referenceUrl) ? (
+            <a
+              href={task.referenceUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 text-primary underline underline-offset-2 hover:text-primary/80"
+            >
+              <ExternalLink className="size-3.5 shrink-0" />
+              <span className="truncate">{task.referenceUrl}</span>
+            </a>
+          ) : (
+            "—"
+          )}
+        </Field>
         <div className="sm:col-span-2">
           <Field label="Collaborators">{task.shortDescription || "—"}</Field>
         </div>

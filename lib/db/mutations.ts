@@ -17,6 +17,7 @@ import {
   tags,
   tasks,
 } from "@/lib/db/schema";
+import { isSafeHttpUrl } from "@/lib/utils";
 import { slugify } from "@/lib/utils/slugify";
 
 // ---------------------------------------------------------------------------
@@ -155,6 +156,18 @@ const tagFields = {
   tagColor: z.string().optional(),
 };
 
+// A reference link (docs, video, etc.) on a task or story task. Only http(s)
+// is accepted — the value is later rendered as a real <a href>, so anything
+// else (javascript:, data:, ...) is a stored-XSS risk in a shared workspace.
+const referenceUrlField = z
+  .string()
+  .trim()
+  .max(2048)
+  .optional()
+  .refine((value) => !value || isSafeHttpUrl(value), {
+    message: "Reference link must be a valid http:// or https:// URL",
+  });
+
 // Resolve the single tag for an item: use the chosen id, else find-or-create by
 // name (case-insensitive), else leave it untagged. Tag rows live independently
 // of the item so this runs outside the item's transaction.
@@ -265,6 +278,7 @@ export const createTaskSchema = z.object({
   shortDescription: z.string().trim().max(160).optional(),
   description: z.string().trim().max(600).optional(),
   notes: z.string().trim().max(1200).optional(),
+  referenceUrl: referenceUrlField,
   priority: z.enum(PRIORITY_VALUES),
   dueDate: z.string().optional(),
   ...tagFields,
@@ -277,6 +291,7 @@ export const updateTaskSchema = z.object({
   shortDescription: z.string().trim().max(160).optional(),
   description: z.string().trim().max(600).optional(),
   notes: z.string().trim().max(1200).optional(),
+  referenceUrl: referenceUrlField,
   priority: z.enum(PRIORITY_VALUES),
   columnId: z.string().min(1),
   dueDate: z.string().optional(),
@@ -314,6 +329,7 @@ export const createStoryTaskSchema = z.object({
   taskId: z.string().min(1),
   title: z.string().trim().min(2).max(120),
   description: z.string().trim().max(600).optional(),
+  referenceUrl: referenceUrlField,
   priority: z.enum(PRIORITY_VALUES),
   dueDate: z.string().optional(),
   ...tagFields,
@@ -325,6 +341,7 @@ export const updateStoryTaskSchema = z.object({
   storyTaskId: z.string().min(1),
   title: z.string().trim().min(2).max(120),
   description: z.string().trim().max(600).optional(),
+  referenceUrl: referenceUrlField,
   priority: z.enum(PRIORITY_VALUES),
   dueDate: z.string().optional(),
   ...tagFields,
@@ -680,6 +697,7 @@ export async function createTaskCore(
       shortDescription: values.shortDescription || null,
       description: values.description || null,
       notes: values.notes || null,
+      referenceUrl: values.referenceUrl || null,
       priority: values.priority,
       dueDate: parseOptionalDate(values.dueDate),
       projectId: values.projectId,
@@ -726,6 +744,7 @@ export async function updateTaskCore(
         shortDescription: values.shortDescription || null,
         description: values.description || null,
         notes: values.notes || null,
+        referenceUrl: values.referenceUrl || null,
         priority: values.priority,
         dueDate: parseOptionalDate(values.dueDate),
         columnId: values.columnId,
@@ -1069,6 +1088,7 @@ export async function createStoryTaskCore(
     .values({
       title: values.title,
       description: values.description || null,
+      referenceUrl: values.referenceUrl || null,
       priority: values.priority,
       dueDate: parseOptionalDate(values.dueDate),
       taskId: values.taskId,
@@ -1097,6 +1117,7 @@ export async function updateStoryTaskCore(
     .set({
       title: values.title,
       description: values.description || null,
+      referenceUrl: values.referenceUrl || null,
       priority: values.priority,
       dueDate: parseOptionalDate(values.dueDate),
       tagId,
@@ -1125,6 +1146,7 @@ export async function updateStoryTasksBatchCore(
         .set({
           title: item.title,
           description: item.description || null,
+          referenceUrl: item.referenceUrl || null,
           priority: item.priority,
           dueDate: parseOptionalDate(item.dueDate),
           tagId,

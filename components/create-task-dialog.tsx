@@ -167,6 +167,17 @@ export function CreateTaskDialog({
             </label>
             <DatePicker id="task-due-date" name="dueDate" />
           </div>
+          <div className="space-y-2">
+            <label className="text-sm font-medium" htmlFor="task-reference-url">
+              Reference link
+            </label>
+            <Input
+              id="task-reference-url"
+              name="referenceUrl"
+              type="url"
+              placeholder="https://docs.example.com/..."
+            />
+          </div>
           <TagPicker idPrefix="task-tag" defaultTagId={defaultTagId} />
           <div className="flex justify-end">
             <SubmitButton pendingLabel="Creating task...">Create task</SubmitButton>
