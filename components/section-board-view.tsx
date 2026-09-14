@@ -33,7 +33,9 @@ export async function SectionBoardView({
   const canManageStructure = !space.teamId || space.role === "owner";
 
   return (
-    <div className="flex h-full flex-1 flex-col">
+    // overflow-hidden defeats the flex "min-height: auto" trap — see the note
+    // on project-board-view.tsx's root.
+    <div className="flex h-full flex-1 flex-col overflow-hidden">
       <HeaderBreadcrumb>
         <span>Sections</span>
         <span>/</span>

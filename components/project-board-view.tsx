@@ -36,7 +36,12 @@ export async function ProjectBoardView({
     : null;
 
   return (
-    <div className="flex h-full flex-1 flex-col">
+    // overflow-hidden defeats the flex "min-height: auto" trap (a flex item's
+    // default minimum size is its content's natural height, not 0) — without
+    // it this div refuses to shrink to the space SidebarInset actually has,
+    // and the board below would get silently clipped instead of scrolling in
+    // its own region (see the note on chat-page.tsx's root for the full story).
+    <div className="flex h-full flex-1 flex-col overflow-hidden">
       <HeaderBreadcrumb>
         <span>Projects</span>
         <span>/</span>

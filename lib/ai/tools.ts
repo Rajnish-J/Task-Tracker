@@ -1,4 +1,4 @@
-import type Anthropic from "@anthropic-ai/sdk";
+import type { JSONSchema7 } from "@ai-sdk/provider";
 import { asc } from "drizzle-orm";
 import { z } from "zod";
 
@@ -45,7 +45,19 @@ const COLOR_CLASS_BY_LABEL = new Map(
 
 const id = (description: string) => ({ type: "string" as const, description });
 
-export const CHAT_TOOLS: Anthropic.Tool[] = [
+// Ceiling for one create_story_tasks call — keeps a runaway paste bounded.
+const MAX_BULK_STORY_TASKS = 25;
+
+// Plain JSON Schema tool definitions. lib/ai/tool-set.ts adapts these into the
+// AI SDK ToolSet; keeping them as data (not zod) means the executor below stays
+// the single place that validates and coerces model-supplied input.
+export type ChatToolDef = {
+  name: string;
+  description: string;
+  input_schema: JSONSchema7;
+};
+
+export const CHAT_TOOLS: ChatToolDef[] = [
   // -- Read tools -----------------------------------------------------------
   {
     name: "list_sections",
@@ -240,6 +252,11 @@ export const CHAT_TOOLS: Anthropic.Tool[] = [
         shortDescription: { type: "string", description: "Optional one-liner (max 160 chars)" },
         description: { type: "string", description: "Optional details (max 600 chars)" },
         notes: { type: "string", description: "Optional notes (max 1200 chars)" },
+        referenceUrl: {
+          type: "string",
+          description:
+            "Optional http(s) reference link. Use it when the source text names a doc, spec, ticket, design or video URL for this item.",
+        },
         priority: {
           type: "string",
           enum: [...PRIORITY_VALUES],
@@ -272,6 +289,10 @@ export const CHAT_TOOLS: Anthropic.Tool[] = [
         notes: {
           type: ["string", "null"],
           description: "New notes (max 1200 chars), or null to clear",
+        },
+        referenceUrl: {
+          type: ["string", "null"],
+          description: "New http(s) reference link, or null to clear",
         },
         priority: { type: "string", enum: [...PRIORITY_VALUES] },
         dueDate: {
@@ -328,10 +349,55 @@ export const CHAT_TOOLS: Anthropic.Tool[] = [
         taskId: id("Task id to add the checklist item to"),
         title: { type: "string", description: "Checklist item title (2-120 chars)" },
         description: { type: "string", description: "Optional details (max 600 chars)" },
+        referenceUrl: {
+          type: "string",
+          description:
+            "Optional http(s) reference link. Use it when the source text names a doc, spec, ticket, design or video URL for this item.",
+        },
         priority: { type: "string", enum: [...PRIORITY_VALUES], description: "Defaults to MEDIUM" },
         dueDate: { type: "string", description: "Optional due date as YYYY-MM-DD" },
       },
       required: ["projectId", "taskId", "title"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "create_story_tasks",
+    description:
+      "Add SEVERAL checklist items to one task in a single call. Always prefer this over calling create_story_task repeatedly — use it whenever the user pastes or lists more than one item. Items are created in the order given.",
+    input_schema: {
+      type: "object",
+      properties: {
+        projectId: id("Project id"),
+        taskId: id("Task id to add the checklist items to"),
+        items: {
+          type: "array",
+          description: "The checklist items to create, in order (1-25).",
+          minItems: 1,
+          maxItems: 25,
+          items: {
+            type: "object",
+            properties: {
+              title: { type: "string", description: "Checklist item title (2-120 chars)" },
+              description: { type: "string", description: "Optional details (max 600 chars)" },
+              referenceUrl: {
+          type: "string",
+          description:
+            "Optional http(s) reference link. Use it when the source text names a doc, spec, ticket, design or video URL for this item.",
+        },
+              priority: {
+                type: "string",
+                enum: [...PRIORITY_VALUES],
+                description: "Defaults to MEDIUM",
+              },
+              dueDate: { type: "string", description: "Optional due date as YYYY-MM-DD" },
+            },
+            required: ["title"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["projectId", "taskId", "items"],
       additionalProperties: false,
     },
   },
@@ -349,6 +415,10 @@ export const CHAT_TOOLS: Anthropic.Tool[] = [
         description: {
           type: ["string", "null"],
           description: "New details (max 600 chars), or null to clear",
+        },
+        referenceUrl: {
+          type: ["string", "null"],
+          description: "New http(s) reference link, or null to clear",
         },
         priority: { type: "string", enum: [...PRIORITY_VALUES] },
         dueDate: {
@@ -686,6 +756,7 @@ export async function executeTool(
             shortDescription: optText.parse(input.shortDescription) ?? undefined,
             description: optText.parse(input.description) ?? undefined,
             notes: optText.parse(input.notes) ?? undefined,
+            referenceUrl: optText.parse(input.referenceUrl) ?? undefined,
             priority: (optText.parse(input.priority) ?? "MEDIUM") as never,
             dueDate: optText.parse(input.dueDate) ?? undefined,
           },
@@ -724,6 +795,10 @@ export async function executeTool(
               input.notes === undefined
                 ? current.notes ?? undefined
                 : optText.parse(input.notes) ?? undefined,
+            referenceUrl:
+              input.referenceUrl === undefined
+                ? current.referenceUrl ?? undefined
+                : optText.parse(input.referenceUrl) ?? undefined,
             priority: (optText.parse(input.priority) ?? current.priority) as never,
             columnId: current.columnId,
             dueDate:
@@ -750,7 +825,9 @@ export async function executeTool(
         const projectId = z.string().min(1).parse(input.projectId);
         const taskId = z.string().min(1).parse(input.taskId);
         const toColumnId = z.string().min(1).parse(input.toColumnId);
-        let toIndex = z.number().int().min(0).optional().parse(input.toIndex);
+        // nullish, not optional: the schema lets the model send null here (see
+        // allowNullForOptionals in lib/ai/tool-set.ts) and it does.
+        let toIndex = z.number().int().min(0).nullish().parse(input.toIndex) ?? undefined;
         if (toIndex === undefined) {
           const targetTasks = await db.query.tasks.findMany({
             where: (tasks, { eq }) => eq(tasks.columnId, toColumnId),
@@ -769,12 +846,66 @@ export async function executeTool(
             taskId: z.string().parse(input.taskId),
             title: z.string().parse(input.title),
             description: optText.parse(input.description) ?? undefined,
+            referenceUrl: optText.parse(input.referenceUrl) ?? undefined,
             priority: (optText.parse(input.priority) ?? "MEDIUM") as never,
             dueDate: optText.parse(input.dueDate) ?? undefined,
           },
           space,
         );
         return ok({ ok: true, storyTaskId: created.id });
+      }
+      case "create_story_tasks": {
+        const projectId = z.string().min(1).parse(input.projectId);
+        const taskId = z.string().min(1).parse(input.taskId);
+        const items = z
+          .array(
+            z.object({
+              title: z.string(),
+              description: optText,
+              referenceUrl: optText,
+              priority: optText,
+              dueDate: optText,
+            }),
+          )
+          .min(1)
+          .max(MAX_BULK_STORY_TASKS)
+          .parse(input.items);
+
+        // Created one at a time so each row goes through the same validation,
+        // ownership and position bookkeeping as a single create. Partial
+        // failures are reported rather than thrown, so the model can tell the
+        // user exactly which items landed.
+        const storyTaskIds: string[] = [];
+        const failures: { title: string; error: string }[] = [];
+        for (const item of items) {
+          try {
+            const created = await createStoryTaskCore(
+              {
+                projectId,
+                taskId,
+                title: item.title,
+                description: item.description ?? undefined,
+                referenceUrl: item.referenceUrl ?? undefined,
+                priority: (item.priority ?? "MEDIUM") as never,
+                dueDate: item.dueDate ?? undefined,
+              },
+              space,
+            );
+            storyTaskIds.push(created.id);
+          } catch (error) {
+            failures.push({
+              title: item.title,
+              error: error instanceof MutationError ? error.message : "Could not be created",
+            });
+          }
+        }
+        if (failures.length > 0) {
+          return fail(
+            `Created ${storyTaskIds.length} of ${items.length} checklist items. Failed: ` +
+              failures.map((f) => `"${f.title}" (${f.error})`).join("; "),
+          );
+        }
+        return ok({ ok: true, created: storyTaskIds.length, storyTaskIds });
       }
       case "update_story_task": {
         const projectId = z.string().min(1).parse(input.projectId);
@@ -796,6 +927,10 @@ export async function executeTool(
                 ? current.description ?? undefined
                 : optText.parse(input.description) ?? undefined,
             priority: (optText.parse(input.priority) ?? current.priority) as never,
+            referenceUrl:
+              input.referenceUrl === undefined
+                ? current.referenceUrl ?? undefined
+                : optText.parse(input.referenceUrl) ?? undefined,
             dueDate:
               input.dueDate === undefined
                 ? toDateString(current.dueDate)

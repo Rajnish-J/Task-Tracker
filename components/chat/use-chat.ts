@@ -4,7 +4,14 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
-import type { ChatMessageView, ToolChip } from "@/components/chat/types";
+import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/components/chat/types";
+
+// What the composer's settings contribute to one request.
+export type SendOptions = {
+  enabledTools?: string[];
+  autoSelect?: boolean;
+  model?: string;
+};
 
 type UseChatOptions = {
   // Fired when the server assigns an id to a brand-new conversation (so the
@@ -14,6 +21,9 @@ type UseChatOptions = {
 
 let clientMessageId = 0;
 const nextId = () => `local-${++clientMessageId}`;
+
+// Mirrors MAX_MESSAGE_CHARS in app/api/chat/route.ts.
+const MAX_MESSAGE_CHARS = 20_000;
 
 // Client state machine for one chat surface. Streams POST /api/chat (SSE over
 // fetch), appends text deltas and tool chips to the in-flight assistant
@@ -42,9 +52,18 @@ export function useChat(options: UseChatOptions = {}) {
   );
 
   const send = React.useCallback(
-    async (text: string, enabledTools?: string[]) => {
+    async (text: string, options: SendOptions = {}) => {
       const trimmed = text.trim();
       if (!trimmed || isStreaming) return;
+
+      // Caught here so a long paste fails instantly with a useful message
+      // instead of a round trip. Must match MAX_MESSAGE_CHARS in the route.
+      if (trimmed.length > MAX_MESSAGE_CHARS) {
+        const message = `That message is too long (${trimmed.length.toLocaleString()} characters) — trim it to ${MAX_MESSAGE_CHARS.toLocaleString()}, or split it across two messages.`;
+        setError(message);
+        toast.error(message);
+        return;
+      }
 
       setError(null);
       const assistantId = nextId();
@@ -65,7 +84,9 @@ export function useChat(options: UseChatOptions = {}) {
           body: JSON.stringify({
             conversationId: conversationId ?? undefined,
             message: trimmed,
-            enabledTools,
+            enabledTools: options.enabledTools,
+            autoSelect: options.autoSelect ?? false,
+            model: options.model,
           }),
           signal: controller.signal,
         });
@@ -85,7 +106,13 @@ export function useChat(options: UseChatOptions = {}) {
               const id = data.conversationId as string;
               if (!conversationId && id) {
                 setConversationId(id);
-                onCreatedRef.current?.(id);
+                if (onCreatedRef.current) {
+                  onCreatedRef.current(id);
+                } else {
+                  // No owner callback (the floating widget) — still refresh so
+                  // the new chat appears in the server-rendered sidebar.
+                  router.refresh();
+                }
               }
               break;
             }
@@ -95,6 +122,16 @@ export function useChat(options: UseChatOptions = {}) {
                 text: message.text + ((data.delta as string) ?? ""),
               }));
               break;
+            case "selection":
+              updateAssistant(assistantId, (message) => ({
+                ...message,
+                selection: {
+                  selected: (data.selected as ToolSelectionView["selected"]) ?? [],
+                  total: (data.total as number) ?? 0,
+                  reason: (data.reason as string) ?? "",
+                },
+              }));
+              break;
             case "tool":
               if (data.state === "start") {
                 updateAssistant(assistantId, (message) => ({
@@ -102,23 +139,34 @@ export function useChat(options: UseChatOptions = {}) {
                   toolCalls: [
                     ...message.toolCalls,
                     {
+                      id: data.id as string,
                       name: data.name as string,
-                      label: (data.label as string) ?? (data.name as string),
+                      args: (data.args as Record<string, unknown>) ?? {},
+                      argsTruncated: Boolean(data.argsTruncated),
+                      result: null,
+                      resultTruncated: false,
                       state: "running" as const,
+                      durationMs: null,
                     },
                   ],
                 }));
               } else {
-                updateAssistant(assistantId, (message) => {
-                  const toolCalls: ToolChip[] = [...message.toolCalls];
-                  for (let i = toolCalls.length - 1; i >= 0; i -= 1) {
-                    if (toolCalls[i].name === data.name && toolCalls[i].state === "running") {
-                      toolCalls[i] = { ...toolCalls[i], state: data.ok ? "ok" : "error" };
-                      break;
-                    }
-                  }
-                  return { ...message, toolCalls };
-                });
+                // Matched by tool call id: a step can run two calls of the same
+                // tool in parallel, and matching by name resolved the wrong one.
+                updateAssistant(assistantId, (message) => ({
+                  ...message,
+                  toolCalls: message.toolCalls.map((call): ToolCallView =>
+                    call.id === data.id
+                      ? {
+                          ...call,
+                          state: data.ok ? "ok" : "error",
+                          result: (data.result as string) ?? "",
+                          resultTruncated: Boolean(data.resultTruncated),
+                          durationMs: (data.durationMs as number | null) ?? null,
+                        }
+                      : call,
+                  ),
+                }));
               }
               break;
             case "error": {
@@ -189,16 +237,11 @@ export function useChat(options: UseChatOptions = {}) {
     try {
       const response = await fetch(`/api/chat/conversations/${id}`);
       if (!response.ok) throw new Error("Could not load this conversation.");
-      const payload = (await response.json()) as {
-        messages: { id: string; role: "user" | "assistant"; text: string; toolCalls: { name: string; label: string }[] }[];
-      };
+      // The replay route now rebuilds the full call shape — arguments, result
+      // and real ok/error state — so it is used as-is.
+      const payload = (await response.json()) as { messages: ChatMessageView[] };
       setConversationId(id);
-      setMessages(
-        payload.messages.map((message) => ({
-          ...message,
-          toolCalls: message.toolCalls.map((tool) => ({ ...tool, state: "ok" as const })),
-        })),
-      );
+      setMessages(payload.messages);
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : "Could not load this conversation.";
       setError(message);
@@ -206,6 +249,13 @@ export function useChat(options: UseChatOptions = {}) {
     } finally {
       setIsLoading(false);
     }
+  }, []);
+
+  // Abort an in-flight reply. Whatever streamed so far stays on screen, and the
+  // server has already persisted each completed step.
+  const stop = React.useCallback(() => {
+    abortRef.current?.abort();
+    setIsStreaming(false);
   }, []);
 
   const reset = React.useCallback(() => {
@@ -223,6 +273,7 @@ export function useChat(options: UseChatOptions = {}) {
     isLoading,
     error,
     send,
+    stop,
     loadConversation,
     reset,
   };

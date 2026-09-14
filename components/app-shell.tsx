@@ -5,7 +5,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SpaceProvider } from "@/components/space-context";
 import type { SwitcherTeam } from "@/components/space-switcher";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import type { SectionNode, SectionProject } from "@/lib/data";
+import type { RecentConversation, SectionNode, SectionProject } from "@/lib/data";
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -17,6 +17,8 @@ type AppShellProps = {
   role?: "owner" | "member" | null;
   teams: SwitcherTeam[];
   unreadCount: number;
+  // Personal space only — the assistant cannot see team boards.
+  recentChats?: RecentConversation[];
 };
 
 export function AppShell({
@@ -28,6 +30,7 @@ export function AppShell({
   role = null,
   teams,
   unreadCount,
+  recentChats,
 }: AppShellProps) {
   return (
     <SpaceProvider teamId={teamId} role={role}>
@@ -39,8 +42,18 @@ export function AppShell({
             sectionOptions={sectionOptions}
             teams={teams}
             unreadCount={unreadCount}
+            recentChats={recentChats}
           />
-          <SidebarInset className="min-h-svh min-w-0 overflow-hidden">
+          {/* h-svh (not min-h-svh) is load-bearing: every page's own root
+              (dashboard-shell, project-board-view, chat-panel, …) sizes itself
+              with h-full and manages its own overflow-y-auto region assuming
+              this container is clamped to the viewport. min-h-svh only sets a
+              floor, so with no explicit height a flex column sizes to its
+              content instead of the viewport — a tall message list (or any
+              page with more than one screen of content) grew this container
+              past the viewport and pushed the composer down with it, so the
+              whole document scrolled instead of just each page's own region. */}
+          <SidebarInset className="h-svh min-w-0 overflow-hidden">
             <SiteHeader basePath={teamId ? `/teams/${teamId}` : ""} unreadCount={unreadCount} />
             {children}
           </SidebarInset>

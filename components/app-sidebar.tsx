@@ -15,6 +15,7 @@ import {
 
 import { CreateProjectDialog } from "@/components/create-project-dialog";
 import { CreateSectionDialog } from "@/components/create-section-dialog";
+import { NavChats } from "@/components/nav-chats";
 import { NavProjects } from "@/components/nav-projects";
 import { NavSections } from "@/components/nav-sections";
 import { NavUser } from "@/components/nav-user";
@@ -32,7 +33,7 @@ import {
   SidebarRail,
 } from "@/components/ui/sidebar";
 import { VersionBadgeButton } from "@/components/version-badge-button";
-import type { SectionNode, SectionProject } from "@/lib/data";
+import type { RecentConversation, SectionNode, SectionProject } from "@/lib/data";
 
 type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   tree: SectionNode[];
@@ -40,6 +41,8 @@ type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   sectionOptions: { id: string; label: string }[];
   teams: SwitcherTeam[];
   unreadCount: number;
+  // Personal space only; undefined inside a team.
+  recentChats?: RecentConversation[];
 };
 
 export function AppSidebar({
@@ -48,9 +51,10 @@ export function AppSidebar({
   sectionOptions,
   teams,
   unreadCount,
+  recentChats,
   ...props
 }: AppSidebarProps) {
-  const params = useParams<{ projectId?: string; sectionId?: string }>();
+  const params = useParams<{ projectId?: string; sectionId?: string; conversationId?: string }>();
   const pathname = usePathname();
   const { teamId, basePath } = useSpace();
   const canManageStructure = useCanManageStructure();
@@ -126,7 +130,7 @@ export function AppSidebar({
               <SidebarMenuButton
                 render={<Link href="/chat" />}
                 tooltip="Chat"
-                isActive={pathname === "/chat"}
+                isActive={pathname.startsWith("/chat")}
               >
                 <MessagesSquare className="size-4" />
                 <span>Chat</span>
@@ -148,6 +152,12 @@ export function AppSidebar({
             </SidebarMenuItem>
           ) : null}
         </SidebarMenu>
+        {/* Chat is personal-only, so there is nothing to list inside a team.
+            Sits directly under the Chat button rather than at the bottom of the
+            sidebar, so recent conversations read as part of that nav entry. */}
+        {teamId ? null : (
+          <NavChats chats={recentChats ?? []} currentConversationId={params?.conversationId} />
+        )}
         <NavSections
           tree={tree}
           sections={sectionOptions}

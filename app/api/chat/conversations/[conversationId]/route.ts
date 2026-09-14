@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import type Anthropic from "@anthropic-ai/sdk";
 import { and, asc, eq } from "drizzle-orm";
+import { z } from "zod";
 
-import { activityLabelFor } from "@/lib/ai/tool-catalog";
+import { storedToolCalls, storedToolResults } from "@/lib/ai/history";
+import { clipArgs } from "@/lib/ai/tool-catalog";
 import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { chatMessages, conversations } from "@/lib/db/schema";
@@ -14,13 +15,13 @@ type RouteContext = { params: Promise<{ conversationId: string }> };
 async function findOwnedConversation(conversationId: string, uid: string) {
   return db.query.conversations.findFirst({
     where: and(eq(conversations.id, conversationId), eq(conversations.userId, uid)),
-    columns: { id: true, title: true },
+    columns: { id: true, title: true, updatedAt: true },
   });
 }
 
 // A conversation's messages in a render-friendly shape. Rows that contain only
-// tool_result blocks are folded away — their tool activity is derived from the
-// preceding assistant row's tool_use blocks instead.
+// tool results are folded away — their tool activity is derived from the
+// preceding assistant row’s tool calls instead.
 export async function GET(req: Request, context: RouteContext) {
   const session = await auth.api.getSession({ headers: req.headers });
   if (!session) {
@@ -44,32 +45,98 @@ export async function GET(req: Request, context: RouteContext) {
     .where(eq(chatMessages.conversationId, conversationId))
     .orderBy(asc(chatMessages.idx));
 
-  const messages = rows.flatMap((row) => {
-    const blocks = Array.isArray(row.content)
-      ? (row.content as Anthropic.ContentBlockParam[])
-      : [];
-    const toolCalls = blocks
-      .filter((block) => block.type === "tool_use")
-      .map((block) => ({
-        name: (block as Anthropic.ToolUseBlockParam).name,
-        label: activityLabelFor((block as Anthropic.ToolUseBlockParam).name),
-      }));
+  // Mirrors MAX_TOOL_RESULT_UI_CHARS in app/api/chat/route.ts, so a replayed
+  // row shows the same amount of result text a live one did.
+  const MAX_TOOL_RESULT_UI_CHARS = 2_000;
+
+  type RenderToolCall = {
+    id: string;
+    name: string;
+    args: Record<string, unknown>;
+    argsTruncated: boolean;
+    result: string | null;
+    resultTruncated: boolean;
+    state: "running" | "ok" | "error";
+    durationMs: number | null;
+  };
+
+  type RenderMessage = {
+    id: string;
+    role: "user" | "assistant";
+    text: string;
+    toolCalls: RenderToolCall[];
+  };
+
+  // One assistant turn spans several stored rows (a tool-call row per step, the
+  // row holding their results, and the closing text row). Merge consecutive
+  // assistant rows into a single bubble so a replayed conversation looks exactly
+  // like the live stream, which appends every call to one in-flight message.
+  //
+  // Results are resolved in the same forward pass, keyed by tool call id, and
+  // the map holds references to objects already pushed into `messages` — so a
+  // result arriving rows later still lands on the right call. The pass is
+  // deliberately role-agnostic: pre-migration Anthropic rows stored tool results
+  // under the `user` role (see lib/ai/history.ts), so checking for role "tool"
+  // would silently drop every legacy result.
+  const messages: RenderMessage[] = [];
+  const pending = new Map<string, RenderToolCall>();
+
+  for (const row of rows) {
+    for (const result of storedToolResults(row.content)) {
+      const call = pending.get(result.id);
+      // Orphaned result: the call was trimmed off the head, or the stream was
+      // aborted between the two rows.
+      if (!call) continue;
+      call.result = result.text.slice(0, MAX_TOOL_RESULT_UI_CHARS);
+      call.resultTruncated = result.text.length > MAX_TOOL_RESULT_UI_CHARS;
+      call.state = result.isError ? "error" : "ok";
+      call.durationMs = result.durationMs;
+      pending.delete(result.id);
+    }
+
+    const calls = storedToolCalls(row.content);
     const text = row.text ?? "";
 
-    // Skip synthetic user rows that only carry tool_result blocks.
-    if (row.role === "user" && !text) return [];
-    // Skip assistant rows with neither text nor tool calls.
-    if (!text && toolCalls.length === 0) return [];
+    // Rows that only carried tool results contribute no bubble of their own,
+    // and so do assistant rows with neither text nor tool calls (reasoning-only).
+    if (!text && calls.length === 0) continue;
+    if (row.role === "user" && !text) continue;
 
-    return [
-      {
-        id: row.id,
-        role: row.role as "user" | "assistant",
-        text,
-        toolCalls,
-      },
-    ];
-  });
+    const toolCalls: RenderToolCall[] = calls.map((call) => {
+      const { args, truncated } = clipArgs(call.args);
+      const view: RenderToolCall = {
+        id: call.id,
+        name: call.name,
+        args,
+        argsTruncated: truncated,
+        result: null,
+        resultTruncated: false,
+        // Optimistic: corrected when this call's result row is reached. A call
+        // whose result never arrives stays "ok" with no result, which is what
+        // the UI showed for replayed conversations before results existed.
+        state: "ok",
+        durationMs: null,
+      };
+      pending.set(call.id, view);
+      return view;
+    });
+
+    const previous = messages[messages.length - 1];
+    if (row.role === "assistant" && previous?.role === "assistant") {
+      // push preserves object identity, so `pending` still points at these.
+      previous.toolCalls.push(...toolCalls);
+      previous.text = previous.text ? `${previous.text}
+${text}` : text;
+      continue;
+    }
+
+    messages.push({
+      id: row.id,
+      role: row.role as "user" | "assistant",
+      text,
+      toolCalls,
+    });
+  }
 
   return NextResponse.json({
     conversation: { id: conversation.id, title: conversation.title },
@@ -77,7 +144,9 @@ export async function GET(req: Request, context: RouteContext) {
   });
 }
 
-// Delete a conversation (messages cascade via FK).
+// Delete a conversation. Its messages go with it via
+// ChatMessage_conversationId_Conversation_id_fk (ON DELETE cascade) — restored
+// by scripts/apply-chat-fks.mjs, which the live database was missing.
 export async function DELETE(req: Request, context: RouteContext) {
   const session = await auth.api.getSession({ headers: req.headers });
   if (!session) {
@@ -92,4 +161,37 @@ export async function DELETE(req: Request, context: RouteContext) {
 
   await db.delete(conversations).where(eq(conversations.id, conversationId));
   return NextResponse.json({ ok: true });
+}
+
+const renameSchema = z.object({ title: z.string().trim().min(1).max(120) });
+
+// Rename a conversation. Titles are auto-derived from the first message
+// (lib/ai/title.ts); this is the manual override from the sidebar row menu.
+export async function PATCH(req: Request, context: RouteContext) {
+  const session = await auth.api.getSession({ headers: req.headers });
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { conversationId } = await context.params;
+  const conversation = await findOwnedConversation(conversationId, session.user.id);
+  if (!conversation) {
+    return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+  }
+
+  let title: string;
+  try {
+    ({ title } = renameSchema.parse(await req.json()));
+  } catch {
+    return NextResponse.json({ error: "Title must be 1-120 characters." }, { status: 400 });
+  }
+
+  // updatedAt drives the sidebar ordering, so a rename must not reshuffle the
+  // list — set it back to what it was ($onUpdate would otherwise bump it).
+  await db
+    .update(conversations)
+    .set({ title, updatedAt: conversation.updatedAt })
+    .where(eq(conversations.id, conversationId));
+
+  return NextResponse.json({ ok: true, title });
 }
