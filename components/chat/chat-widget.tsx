@@ -2,24 +2,92 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { Expand, MessageCircle, X } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Expand, History, MessageCircle, SquarePen, X } from "lucide-react";
 
+import type { ChatComposerHandle } from "@/components/chat/chat-composer";
 import { ChatPanel } from "@/components/chat/chat-panel";
+import { ConversationList } from "@/components/chat/conversation-list";
+import { TEMPLATES } from "@/components/chat/templates";
 import { useChat } from "@/components/chat/use-chat";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { useChatPreferences } from "@/hooks/use-chat-preferences";
 
-// Floating mini-chat available on every workspace page. Hidden on /chat itself
-// (the full page owns that surface). Keeps its own conversation state.
+// Floating mini-chat available on every workspace page. Hidden on the /chat
+// routes (the full page owns that surface). It is the same assistant as the
+// page — same conversations, same settings — in a smaller frame, so it keeps
+// its own in-flight state but reads and writes the same server data.
 export function ChatWidget() {
   const pathname = usePathname();
+  const router = useRouter();
   const [open, setOpen] = React.useState(false);
-  const chat = useChat();
+  const [historyOpen, setHistoryOpen] = React.useState(false);
+  // ConversationList fetches as soon as it mounts, and this widget is on every
+  // workspace page — so it is not mounted until the user actually asks for it.
+  const [historyMounted, setHistoryMounted] = React.useState(false);
+  const [listRefreshKey, setListRefreshKey] = React.useState(0);
+  const composerRef = React.useRef<ChatComposerHandle>(null);
 
-  if (pathname === "/chat") {
+  const chat = useChat({
+    onConversationCreated: () => {
+      // Without this a chat started from the widget would not show up in the
+      // sidebar's recent list (server-rendered) until a full reload.
+      setListRefreshKey((key) => key + 1);
+      router.refresh();
+    },
+  });
+
+  // Same per-browser settings the /chat page uses, so a model or tool change in
+  // one surface applies to the other.
+  const preferences = useChatPreferences();
+
+  if (pathname.startsWith("/chat")) {
     return null;
   }
+
+  const send = (text: string) =>
+    chat.send(text, {
+      enabledTools: preferences.enabledTools,
+      autoSelect: preferences.autoSelect,
+      model: preferences.model,
+    });
+
+  const startNewChat = () => {
+    chat.reset();
+    setHistoryOpen(false);
+  };
+
+  const openHistory = () => {
+    setHistoryMounted(true);
+    setHistoryOpen(true);
+  };
+
+  const emptyState = (
+    <div className="flex h-full flex-col justify-center gap-3 px-1">
+      <p className="text-center text-sm text-muted-foreground">
+        Ask me to create, update or move things on your boards.
+      </p>
+      <div className="space-y-1.5">
+        {TEMPLATES.map((template) => (
+          <button
+            key={template.label}
+            type="button"
+            onClick={() => {
+              // Same split as the hero: only the fully-formed prompt sends; the
+              // rest prefill so the user completes the sentence.
+              if (template.autoSend) void send(template.prompt);
+              else composerRef.current?.setDraft(template.prompt);
+            }}
+            className="flex w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left text-sm transition-colors hover:bg-accent"
+          >
+            <template.icon className="size-4 shrink-0 text-muted-foreground" />
+            <span className="min-w-0 truncate">{template.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
 
   return (
     <>
@@ -34,9 +102,43 @@ export function ChatWidget() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
+                      aria-label="New chat"
+                      onClick={startNewChat}
+                      disabled={chat.messages.length === 0}
+                    />
+                  }
+                >
+                  <SquarePen className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent>New chat</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Conversation history"
+                      onClick={openHistory}
+                    />
+                  }
+                >
+                  <History className="size-3.5" />
+                </TooltipTrigger>
+                <TooltipContent>History</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
                       aria-label="Open full chat page"
-                      nativeButton={false}
-                      render={<Link href="/chat" />}
+                      render={
+                        <Link
+                          href={chat.conversationId ? `/chat/${chat.conversationId}` : "/chat"}
+                        />
+                      }
                     />
                   }
                 >
@@ -57,8 +159,19 @@ export function ChatWidget() {
           <ChatPanel
             messages={chat.messages}
             isStreaming={chat.isStreaming}
+            isLoading={chat.isLoading}
             error={chat.error}
-            onSend={(text) => chat.send(text)}
+            emptyState={emptyState}
+            composerRef={composerRef}
+            onSend={send}
+            onStop={chat.stop}
+            disabledTools={preferences.disabledTools}
+            onToggleTool={preferences.toggleTool}
+            onToggleTools={preferences.toggleTools}
+            autoSelect={preferences.autoSelect}
+            onAutoSelectChange={preferences.setAutoSelect}
+            model={preferences.model}
+            onModelChange={preferences.setModel}
           />
         </div>
       ) : (
@@ -71,6 +184,23 @@ export function ChatWidget() {
           <MessageCircle className="size-5" />
         </Button>
       )}
+
+      {/* Rendered outside the panel so the drawer is not clipped by its
+          overflow-hidden frame. */}
+      {historyMounted ? (
+        <ConversationList
+          activeId={chat.conversationId}
+          refreshKey={listRefreshKey}
+          onSelect={(id) => {
+            void chat.loadConversation(id);
+            setHistoryOpen(false);
+            setOpen(true);
+          }}
+          onNew={startNewChat}
+          open={historyOpen}
+          onOpenChange={setHistoryOpen}
+        />
+      ) : null}
     </>
   );
 }

@@ -1,65 +1,33 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Check, CircleAlert, Loader2, Sparkles, X } from "lucide-react";
+import { ArrowDown, CircleAlert, Loader2, Sparkles } from "lucide-react";
 
-import type { ChatMessageView, ToolChip } from "@/components/chat/types";
-import { Badge } from "@/components/ui/badge";
+import {
+  ChatComposer,
+  type ChatComposerHandle,
+  type ComposerSettings,
+} from "@/components/chat/chat-composer";
+import { Markdown } from "@/components/chat/markdown";
+import { ToolCallRow } from "@/components/chat/tool-call-row";
+import { ToolSelectionRow } from "@/components/chat/tool-selection-row";
+import type { ChatMessageView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
-// Dependency-free inline formatter: **bold** and `code` spans only.
-function formatInline(text: string): React.ReactNode[] {
-  const nodes: React.ReactNode[] = [];
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g;
-  let lastIndex = 0;
-  let match: RegExpExecArray | null;
-  let key = 0;
-  while ((match = pattern.exec(text)) !== null) {
-    if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
-    }
-    const token = match[0];
-    if (token.startsWith("**")) {
-      nodes.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
-    } else {
-      nodes.push(
-        <code key={key++} className="rounded bg-muted px-1 py-0.5 font-mono text-[0.85em]">
-          {token.slice(1, -1)}
-        </code>,
-      );
-    }
-    lastIndex = match.index + token.length;
-  }
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
-  }
-  return nodes;
-}
+// How close to the bottom the user must be for the view to keep following a
+// streaming reply.
+const SNAP_TO_BOTTOM_PX = 80;
 
-function ToolChipBadge({ chip }: { chip: ToolChip }) {
-  return (
-    <Badge
-      variant="secondary"
-      className={cn(
-        "gap-1 font-normal",
-        chip.state === "error" && "text-destructive",
-      )}
-    >
-      {chip.state === "running" ? (
-        <Loader2 className="size-3 animate-spin" />
-      ) : chip.state === "ok" ? (
-        <Check className="size-3" />
-      ) : (
-        <X className="size-3" />
-      )}
-      {chip.label}
-    </Badge>
-  );
-}
-
-function MessageBubble({ message, streaming }: { message: ChatMessageView; streaming: boolean }) {
+// Memoized: a paced stream re-renders on every word, and updateAssistant keeps
+// object identity for untouched messages, so only the streaming bubble repaints.
+const MessageBubble = React.memo(function MessageBubble({
+  message,
+  streaming,
+}: {
+  message: ChatMessageView;
+  streaming: boolean;
+}) {
   if (message.role === "user") {
     return (
       <div className="flex justify-end">
@@ -75,17 +43,18 @@ function MessageBubble({ message, streaming }: { message: ChatMessageView; strea
       <div className="mt-1 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
         <Sparkles className="size-3.5" />
       </div>
-      <div className="min-w-0 flex-1 space-y-2">
-        {message.toolCalls.length > 0 ? (
-          <div className="flex flex-wrap gap-1.5">
-            {message.toolCalls.map((chip, index) => (
-              <ToolChipBadge key={`${chip.name}-${index}`} chip={chip} />
-            ))}
-          </div>
-        ) : null}
-        {message.text || streaming ? (
-          <div className="text-sm leading-relaxed whitespace-pre-wrap">
-            {formatInline(message.text)}
+      <div className="min-w-0 flex-1 space-y-1">
+        {message.selection ? <ToolSelectionRow selection={message.selection} /> : null}
+        {message.toolCalls.map((call) => (
+          <ToolCallRow key={call.id} call={call} />
+        ))}
+        {streaming && !message.text ? (
+          // The model reasons for a second or two before the first token; an
+          // empty bubble with a caret reads as frozen.
+          <p className="animate-pulse px-1.5 pt-1 text-sm text-muted-foreground">Thinking…</p>
+        ) : message.text ? (
+          <div className="px-1.5 pt-1 text-sm leading-relaxed">
+            <Markdown text={message.text} />
             {streaming ? (
               <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse rounded-full bg-foreground/70 align-text-bottom" />
             ) : null}
@@ -94,17 +63,20 @@ function MessageBubble({ message, streaming }: { message: ChatMessageView; strea
       </div>
     </div>
   );
-}
+});
 
-type ChatPanelProps = {
+type ChatPanelProps = ComposerSettings & {
   messages: ChatMessageView[];
   isStreaming: boolean;
   isLoading?: boolean;
   error: string | null;
   onSend: (text: string) => void;
+  onStop?: () => void;
   placeholder?: string;
   emptyState?: React.ReactNode;
-  composerAccessory?: React.ReactNode;
+  // Lets the caller prefill the composer — used by the widget's quick-start
+  // buttons, which fill in a sentence rather than sending a half-written one.
+  composerRef?: React.Ref<ChatComposerHandle>;
   className?: string;
 };
 
@@ -116,31 +88,49 @@ export function ChatPanel({
   isLoading,
   error,
   onSend,
+  onStop,
   placeholder = "Ask about your workspace…",
   emptyState,
-  composerAccessory,
+  composerRef,
   className,
+  ...settings
 }: ChatPanelProps) {
-  const [draft, setDraft] = React.useState("");
   const scrollRef = React.useRef<HTMLDivElement>(null);
+  // Tracked from real scroll events rather than measured in the effect: by the
+  // time the effect runs the new content is already in the DOM, so "distance
+  // from the bottom" would always read as far. Mirrored into state so the
+  // jump-to-latest pill can render off it.
+  const stickToBottomRef = React.useRef(true);
+  const [atBottom, setAtBottom] = React.useState(true);
+
+  const scrollToBottom = React.useCallback(() => {
+    const node = scrollRef.current;
+    if (!node) return;
+    node.scrollTo({ top: node.scrollHeight, behavior: "smooth" });
+    stickToBottomRef.current = true;
+    setAtBottom(true);
+  }, []);
 
   React.useEffect(() => {
     const node = scrollRef.current;
-    if (node) node.scrollTop = node.scrollHeight;
+    if (node && stickToBottomRef.current) node.scrollTop = node.scrollHeight;
   }, [messages, isStreaming]);
-
-  const submit = () => {
-    const text = draft.trim();
-    if (!text || isStreaming) return;
-    setDraft("");
-    onSend(text);
-  };
 
   const lastMessage = messages[messages.length - 1];
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      <div ref={scrollRef} className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4">
+      <div
+        ref={scrollRef}
+        onScroll={(event) => {
+          const node = event.currentTarget;
+          const stuck =
+            node.scrollHeight - node.scrollTop - node.clientHeight < SNAP_TO_BOTTOM_PX;
+          stickToBottomRef.current = stuck;
+          setAtBottom(stuck);
+        }}
+        className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4"
+      >
         {isLoading ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
             <Loader2 className="mr-2 size-4 animate-spin" /> Loading conversation…
@@ -153,7 +143,7 @@ export function ChatPanel({
             </div>
           )
         ) : (
-          <div className="space-y-4">
+          <div className="mx-auto w-full max-w-3xl space-y-4">
             {messages.map((message) => (
               <MessageBubble
                 key={message.id}
@@ -172,31 +162,31 @@ export function ChatPanel({
         </div>
       ) : null}
 
-      <div className="border-t p-3">
-        <div className="flex items-end gap-2 rounded-xl border bg-background p-2 focus-within:ring-1 focus-within:ring-ring">
-          {composerAccessory}
-          <Textarea
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey) {
-                event.preventDefault();
-                submit();
-              }
-            }}
-            placeholder={placeholder}
-            rows={1}
-            className="max-h-32 min-h-9 flex-1 resize-none border-0 bg-transparent p-1.5 shadow-none focus-visible:ring-0"
-          />
-          <Button
-            size="icon-sm"
-            onClick={submit}
-            disabled={!draft.trim() || isStreaming}
-            aria-label="Send message"
-          >
-            {isStreaming ? <Loader2 className="size-4 animate-spin" /> : <ArrowUp className="size-4" />}
-          </Button>
-        </div>
+      <div className="relative border-t p-3">
+        {!atBottom && messages.length > 0 ? (
+          <div className="pointer-events-none absolute inset-x-0 -top-5 flex justify-center">
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={scrollToBottom}
+              className="pointer-events-auto h-8 gap-1.5 rounded-full px-3 shadow-md"
+            >
+              <ArrowDown className="size-3.5" />
+              <span className="text-xs">Jump to latest</span>
+            </Button>
+          </div>
+        ) : null}
+
+        <ChatComposer
+          {...settings}
+          ref={composerRef}
+          onSubmit={onSend}
+          onStop={onStop}
+          isStreaming={isStreaming}
+          placeholder={placeholder}
+          size="inline"
+          className="mx-auto w-full max-w-3xl"
+        />
       </div>
     </div>
   );
