@@ -5,7 +5,7 @@ import { SiteHeader } from "@/components/site-header";
 import { SpaceProvider } from "@/components/space-context";
 import type { SwitcherTeam } from "@/components/space-switcher";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
-import type { SectionNode, SectionProject } from "@/lib/data";
+import type { RecentConversation, SectionNode, SectionProject } from "@/lib/data";
 
 type AppShellProps = {
   children: React.ReactNode;
@@ -17,6 +17,8 @@ type AppShellProps = {
   role?: "owner" | "member" | null;
   teams: SwitcherTeam[];
   unreadCount: number;
+  // Personal space only — the assistant cannot see team boards.
+  recentChats?: RecentConversation[];
 };
 
 export function AppShell({
@@ -28,6 +30,7 @@ export function AppShell({
   role = null,
   teams,
   unreadCount,
+  recentChats,
 }: AppShellProps) {
   return (
     <SpaceProvider teamId={teamId} role={role}>
@@ -39,6 +42,7 @@ export function AppShell({
             sectionOptions={sectionOptions}
             teams={teams}
             unreadCount={unreadCount}
+            recentChats={recentChats}
           />
           <SidebarInset className="min-h-svh min-w-0 overflow-hidden">
             <SiteHeader basePath={teamId ? `/teams/${teamId}` : ""} unreadCount={unreadCount} />

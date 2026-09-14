@@ -3,7 +3,16 @@ import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import type { MutationSpace } from "@/lib/db/mutations";
-import { columns, PRIORITY_VALUES, projects, sections, storyTasks, tags, tasks } from "@/lib/db/schema";
+import {
+  columns,
+  conversations,
+  PRIORITY_VALUES,
+  projects,
+  sections,
+  storyTasks,
+  tags,
+  tasks,
+} from "@/lib/db/schema";
 import { getSpaceContext } from "@/lib/space";
 
 type Priority = (typeof PRIORITY_VALUES)[number];
@@ -768,4 +777,32 @@ export async function getTaskForSheet(taskId: string, teamId?: string) {
   });
 
   return { projectId: task.projectId, task, columns: projectColumns };
+}
+
+export type RecentConversation = { id: string; title: string; updatedAt: Date };
+
+// Most recently used chats, for the sidebar. The assistant is personal-space
+// only (see lib/ai/tools.ts), so this is scoped by user id and never by team —
+// callers in a team space should not render it at all.
+export async function getRecentConversations(limit = 8): Promise<RecentConversation[]> {
+  const space = await getSpaceContext();
+  return db.query.conversations.findMany({
+    where: eq(conversations.userId, space.uid),
+    orderBy: (conversations) => [desc(conversations.updatedAt)],
+    limit,
+    columns: { id: true, title: true, updatedAt: true },
+  });
+}
+
+// Every chat the user owns, for the /chats index. Capped rather than unbounded:
+// the page filters client-side, and a user with thousands of chats would
+// otherwise ship all of them to the browser.
+export async function getAllConversations(limit = 500): Promise<RecentConversation[]> {
+  const space = await getSpaceContext();
+  return db.query.conversations.findMany({
+    where: eq(conversations.userId, space.uid),
+    orderBy: (conversations) => [desc(conversations.updatedAt)],
+    limit,
+    columns: { id: true, title: true, updatedAt: true },
+  });
 }
