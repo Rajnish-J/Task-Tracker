@@ -1,16 +1,34 @@
 // Shared view-model types for the chat UI (page + floating widget).
 
-export type ToolChip = {
+export type ToolCallView = {
+  // The provider's tool call id. Unique per call, so two parallel calls of the
+  // same tool resolve independently — matching by name did not.
+  id: string;
   name: string;
-  label: string;
+  args: Record<string, unknown>;
+  argsTruncated: boolean;
+  // null while running, and for a replayed call whose result was never stored.
+  result: string | null;
+  resultTruncated: boolean;
   state: "running" | "ok" | "error";
+  durationMs: number | null;
+};
+
+// The trace behind "Selected 7 of 22 tools" when auto-select narrowed the list.
+// Live-stream only: it describes the request, not the conversation, so it is
+// not persisted and does not come back on replay.
+export type ToolSelectionView = {
+  selected: { name: string; label: string; category: string }[];
+  total: number;
+  reason: string;
 };
 
 export type ChatMessageView = {
   id: string;
   role: "user" | "assistant";
   text: string;
-  toolCalls: ToolChip[];
+  toolCalls: ToolCallView[];
+  selection?: ToolSelectionView;
 };
 
 export type ConversationSummary = {
