@@ -21,7 +21,9 @@ export async function TimelineView({ taskId, teamId }: { taskId?: string; teamId
   const selectedProject = selected?.project ?? null;
 
   return (
-    <div className="flex h-full flex-1 flex-col">
+    // overflow-hidden defeats the flex "min-height: auto" trap — see the note
+    // on project-board-view.tsx's root.
+    <div className="flex h-full flex-1 flex-col overflow-hidden">
       <HeaderBreadcrumb>
         <span className="text-foreground">Timeline</span>
       </HeaderBreadcrumb>

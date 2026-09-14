@@ -44,7 +44,16 @@ export function AppShell({
             unreadCount={unreadCount}
             recentChats={recentChats}
           />
-          <SidebarInset className="min-h-svh min-w-0 overflow-hidden">
+          {/* h-svh (not min-h-svh) is load-bearing: every page's own root
+              (dashboard-shell, project-board-view, chat-panel, …) sizes itself
+              with h-full and manages its own overflow-y-auto region assuming
+              this container is clamped to the viewport. min-h-svh only sets a
+              floor, so with no explicit height a flex column sizes to its
+              content instead of the viewport — a tall message list (or any
+              page with more than one screen of content) grew this container
+              past the viewport and pushed the composer down with it, so the
+              whole document scrolled instead of just each page's own region. */}
+          <SidebarInset className="h-svh min-w-0 overflow-hidden">
             <SiteHeader basePath={teamId ? `/teams/${teamId}` : ""} unreadCount={unreadCount} />
             {children}
           </SidebarInset>

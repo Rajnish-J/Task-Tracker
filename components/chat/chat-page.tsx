@@ -78,7 +78,17 @@ export function ChatPage({ conversationId, openHistory = false }: ChatPageProps)
     !conversationId && chat.messages.length === 0 && !chat.isLoading && !chat.conversationId;
 
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col">
+    // overflow-hidden here matches every sibling page (dashboard-shell,
+    // settings-view, project-board-view, …): a flex item's default
+    // min-height is "auto", which for a flex column with content resolves to
+    // that content's own natural height, not 0 — so without this, this div
+    // refuses to shrink to fit SidebarInset's now-clamped h-svh. The message
+    // list would then overflow this div instead of its own scroll region, and
+    // with the ancestor's overflow-hidden the excess (composer included) got
+    // silently clipped instead of scrollable. overflow-hidden resets the
+    // auto-minimum to 0, so ChatPanel's own overflow-y-auto region is what
+    // ends up absorbing the growth, exactly as intended.
+    <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
       <HeaderTrailing>
         <Button
           variant="ghost"
