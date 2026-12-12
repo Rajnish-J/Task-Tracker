@@ -87,7 +87,7 @@ Create the value sets used by both the Postgres enums and the UI so labels and v
 **Acceptance criteria**
 
 - [x] `health-schema.ts` imports the value arrays instead of re-declaring them.
-- [x] No UI file hard-codes a raw enum string such as `"breakfast"`.
+- [x] No UI file hard-codes a raw enum string such as `"breakfast"`. _(no health UI exists yet; a grep of `app/`, `components/` and `hooks/` finds no raw health enum strings)_
 - [x] `tsc --noEmit` passes.
 
 **Validation / edge cases**
@@ -135,7 +135,7 @@ One row per account holding body stats, goal, and computed targets. The row is c
 
 **Acceptance criteria**
 
-- [x] Two concurrent onboarding submits cannot create two profiles.
+- [x] Two concurrent onboarding submits cannot create two profiles. _(enforced by the `HealthProfile_userId_key` unique constraint; a duplicate insert with `ON CONFLICT DO NOTHING` was verified to be a no-op)_
 - [x] Deleting a user removes the profile.
 - [x] `db.query.healthProfiles.findFirst({ where: eq(userId) })` works.
 
@@ -187,14 +187,14 @@ The catalog stores nutrition **per 100 base units** (g for solids, ml for liquid
   - `FoodItem_ownerUserId_idx`
   - `FoodItem_category_idx`
   - `FoodImportBatch_userId_createdAt_idx`
-- [x] Add a unique index for global catalog dedupe: `(nameNormalized, coalesce(brand, '')) WHERE ownerUserId IS NULL` via raw SQL in the migration.
+- [x] Add a unique index for global catalog dedupe: `(nameNormalized, coalesce(brand, '')) WHERE ownerUserId IS NULL` via raw SQL in the migration. _(declared in the schema as an expression index, so drizzle-kit generates the SQL and `db:push` never drops it)_
 - [x] Add `foodItemsRelations` and `foodImportBatchesRelations`.
 
 **Acceptance criteria**
 
 - [x] A global food and two different users' custom foods can share the same name.
 - [x] Deleting a user deletes only their custom foods, never global rows.
-- [x] No row can have negative nutrient values (DB check + Zod).
+- [x] No row can have negative nutrient values (DB check + Zod). _(DB check done; the Zod schema is part of HT-VALID-01 in spec 10)_
 
 **Validation / edge cases**
 
