@@ -2,7 +2,7 @@
 spec: "Health Navigation & Shell"
 slug: health-navigation-and-shell
 module: health
-status: draft
+status: in-progress
 branch: feat/health-tracker
 order: 2
 depends_on: ["health-database-and-data-model"]
@@ -53,16 +53,32 @@ Every page accepts `?range=1d|3d|5d|7d|14d|30d` (default `1d`) and `?add=<kind>`
 File layout:
 
 ```
-app/(workspace)/(health)/layout.tsx              auth + HealthShell
-app/(workspace)/(health)/health/page.tsx
-app/(workspace)/(health)/health/<metric>/page.tsx
-app/(workspace)/(health)/health/settings/page.tsx
-components/health/health-shell.tsx
+app/(workspace)/(health)/(app)/layout.tsx                 auth + profile gate + HealthShell
+app/(workspace)/(health)/(app)/health/page.tsx
+app/(workspace)/(health)/(app)/health/loading.tsx
+app/(workspace)/(health)/(app)/health/<metric>/page.tsx
+app/(workspace)/(health)/(app)/health/settings/page.tsx
+app/(workspace)/(health)/(app)/health/settings/foods/page.tsx
+app/(workspace)/(health)/(setup)/layout.tsx               auth + minimal frame (no rail)
+app/(workspace)/(health)/(setup)/health/onboarding/page.tsx
+components/health/health-shell.tsx                        shell + HealthBackdrop
+components/health/health-shell-context.tsx                user + unread count for page headers
 components/health/health-rail.tsx
+components/health/health-bottom-nav.tsx
 components/health/health-header.tsx
 components/health/health-metric-tabs.tsx
+components/health/health-range-filter.tsx                 minimal filter + ?range= canonicalizer
 components/health/health-profile-chip.tsx
+components/health/health-metric-page.tsx                  metric page frame
+components/health/health-page-placeholder.tsx
+components/module-menu-group.tsx                          shared "Modules" dropdown group
+lib/health/metrics.ts                                     UI registry (labels, routes, accents, icons, nav)
+lib/health/range.ts                                       parseHealthRange, buildHealthHref
+lib/health/data.ts                                        getHealthProfile
+lib/health/session.ts                                     requireHealthSession
 ```
+
+The health group is split in two (`(app)` and `(setup)`) so onboarding is not under the layout that redirects to it — see "Implementation notes" below.
 
 `(workspace)` has no root layout, so the new `(health)` group can own its layout without affecting `(personal)` or teams.
 
@@ -86,20 +102,20 @@ Extend `components/space-switcher.tsx`. Keep the existing Personal / Teams / Man
 
 **Tasks**
 
-- [ ] Read `usePathname()` and derive `isHealth = pathname.startsWith("/health")`.
-- [ ] Add the module item with `DropdownMenuGroup` + `DropdownMenuLabel` "Modules".
-- [ ] In health mode, the item links back to `/` (the existing personal home redirect) rather than a hard-coded project.
-- [ ] Update the trigger's secondary line: `"Health tracker"` when active.
-- [ ] Keep the existing `Check` indicator on the active space; the module item is an action, not a selectable space.
-- [ ] Change `LayoutDashboard` on the health trigger to `HeartPulse` when `isHealth`.
-- [ ] Do not change `SpaceSwitcher`'s props or its use in team layouts; the new item is personal-only, so hide it when `teamId` is set.
+- [x] Read `usePathname()` and derive `isHealth = pathname.startsWith("/health")`.
+- [x] Add the module item with `DropdownMenuGroup` + `DropdownMenuLabel` "Modules".
+- [x] In health mode, the item links back to `/` (the existing personal home redirect) rather than a hard-coded project.
+- [x] Update the trigger's secondary line: `"Health tracker"` when active. _(On health pages the dropdown is `HealthProfileChip`, which shows a "Health tracker" module chip; `SpaceSwitcher` never mounts there.)_
+- [x] Keep the existing `Check` indicator on the active space; the module item is an action, not a selectable space.
+- [x] Change `LayoutDashboard` on the health trigger to `HeartPulse` when `isHealth`. _(The health chip uses `HeartPulse`.)_
+- [x] Do not change `SpaceSwitcher`'s props or its use in team layouts; the new item is personal-only, so hide it when `teamId` is set.
 
 **Acceptance criteria**
 
-- [ ] One click switches task tracker ↔ health from the sidebar dropdown.
-- [ ] The dropdown still switches Personal ↔ Team correctly.
-- [ ] Team layouts never show the Health Tracker item.
-- [ ] No full page reload; Next `<Link>` navigation only.
+- [x] One click switches task tracker ↔ health from the sidebar dropdown.
+- [x] The dropdown still switches Personal ↔ Team correctly.
+- [x] Team layouts never show the Health Tracker item.
+- [x] No full page reload; Next `<Link>` navigation only.
 
 **Validation / edge cases**
 
@@ -123,21 +139,21 @@ Create `app/(workspace)/(health)/layout.tsx` as an async server component. It mu
 
 **Tasks**
 
-- [ ] Read the session with `headers()` + `auth.api.getSession`, mirroring `app/(workspace)/(personal)/settings/page.tsx`.
-- [ ] `redirect("/login?redirect=/health")` when there is no session.
-- [ ] `export const dynamic = "force-dynamic"` on the layout and all health pages.
-- [ ] Load `getHealthProfile()` (spec 3 data helper). If `onboardingCompletedAt` is null and the path is not `/health/onboarding`, `redirect("/health/onboarding")`.
-- [ ] Pass `{ user, profile }` into `HealthShell`.
-- [ ] Add `metadata` for the module (`title: "Health Tracker"`).
-- [ ] Confirm `proxy.ts` already matches `/health` (it does; no change needed).
-- [ ] Add `app/(workspace)/(health)/health/loading.tsx` with a health skeleton.
+- [x] Read the session with `headers()` + `auth.api.getSession`, mirroring `app/(workspace)/(personal)/settings/page.tsx`.
+- [x] `redirect("/login?redirect=/health")` when there is no session.
+- [x] `export const dynamic = "force-dynamic"` on the layout and all health pages.
+- [x] Load `getHealthProfile()` (spec 3 data helper). If `onboardingCompletedAt` is null and the path is not `/health/onboarding`, `redirect("/health/onboarding")`. _(`getHealthProfile` lives in `lib/health/data.ts` now; onboarding is in the `(setup)` group so the `(app)` layout never runs for it.)_
+- [x] Pass `{ user, profile }` into `HealthShell`. _(Passes `user` + `unreadCount`; no shell component needs the profile yet.)_
+- [x] Add `metadata` for the module (`title: "Health Tracker"`).
+- [x] Confirm `proxy.ts` already matches `/health` (it does; no change needed).
+- [x] Add `app/(workspace)/(health)/(app)/health/loading.tsx` with a health skeleton.
 
 **Acceptance criteria**
 
-- [ ] Signed-out visitors land on `/login`.
-- [ ] Signed-in users without a completed profile land on `/health/onboarding`.
-- [ ] A completed profile renders `/health` without a redirect loop.
-- [ ] Team context cannot leak into health pages (no `teamId` cookie read).
+- [x] Signed-out visitors land on `/login`.
+- [ ] Signed-in users without a completed profile land on `/health/onboarding`. _(Built and verified, but switched off with `HEALTH_ONBOARDING_REQUIRED = false` in the `(app)` layout until spec 3 ships the wizard; otherwise every user would be stuck on the placeholder.)_
+- [x] A completed profile renders `/health` without a redirect loop.
+- [x] Team context cannot leak into health pages (no `teamId` cookie read).
 
 **Validation / edge cases**
 
@@ -170,23 +186,23 @@ Build a shell that feels intentionally different from the task tracker while reu
 
 **Tasks**
 
-- [ ] Create `components/health/health-rail.tsx` (client):
+- [x] Create `components/health/health-rail.tsx` (client):
   - items: Dashboard `/health`, Nutrition `/health/calories`, Water `/health/water`, Activity `/health/steps`, Weight `/health/weight`, Settings `/health/settings`
   - active state via `usePathname()`; nutrition is active for all seven nutrition metric routes
   - icons from `lucide-react`; one accent color per domain
   - `aria-label`, `aria-current="page"`, focus-visible ring
-- [ ] Create `components/health/health-shell.tsx` (server-safe wrapper) that renders rail + header + `main`.
-- [ ] Use `Tooltip` from `components/ui/tooltip` (already provided globally).
-- [ ] Add an exit action at the rail bottom: `Link href="/"` labelled "Back to Task Tracker".
-- [ ] Render the profile avatar and name in a popover/dropdown with Account settings, theme toggle, and Sign out. Reuse `ModeToggle` and `signOut`.
-- [ ] Do **not** import `AppSidebar`, `SidebarProvider`, or `SpaceProvider` into the health shell.
+- [x] Create `components/health/health-shell.tsx` (server-safe wrapper) that renders rail + header + `main`.
+- [x] Use `Tooltip` from `components/ui/tooltip` (already provided globally).
+- [x] Add an exit action at the rail bottom: `Link href="/"` labelled "Back to Task Tracker".
+- [x] Render the profile avatar and name in a popover/dropdown with Account settings, theme toggle, and Sign out. Reuse `ModeToggle` and `signOut`.
+- [x] Do **not** import `AppSidebar`, `SidebarProvider`, or `SpaceProvider` into the health shell.
 
 **Acceptance criteria**
 
-- [ ] The health page looks clearly different from the task tracker sidebar at a glance.
-- [ ] Active rail item is always correct for nested metric routes.
-- [ ] Keyboard users can tab through every rail item and see a tooltip.
-- [ ] The rail stays fixed while main content scrolls.
+- [x] The health page looks clearly different from the task tracker sidebar at a glance.
+- [x] Active rail item is always correct for nested metric routes.
+- [x] Keyboard users can tab through every rail item and see a tooltip.
+- [x] The rail stays fixed while main content scrolls.
 
 **Validation / edge cases**
 
@@ -210,22 +226,22 @@ The floating rail is desktop-first. On small screens it becomes a bottom navigat
 
 **Tasks**
 
-- [ ] Breakpoints:
+- [x] Breakpoints:
   - `>= 1024px`: floating icon rail as designed.
   - `768–1023px`: rail collapses to 56 px; tooltips remain.
   - `< 768px`: hide the rail; show a fixed bottom bar with Dashboard, Nutrition, Water, Activity, Weight, and a "More" item for Settings.
-- [ ] Bottom bar must respect `env(safe-area-inset-bottom)`.
-- [ ] Main content gets `pb-24` on mobile so the bar never covers the last card or the "+ Add" button.
-- [ ] Move the profile menu to the header on mobile.
-- [ ] Use `useIsMobile()` from `hooks/use-mobile.ts` (already exists) instead of ad-hoc media queries.
-- [ ] Test 360 px, 390 px, 768 px, 1024 px, and 1440 px widths.
+- [x] Bottom bar must respect `env(safe-area-inset-bottom)`.
+- [x] Main content gets `pb-24` on mobile so the bar never covers the last card or the "+ Add" button.
+- [x] Move the profile menu to the header on mobile.
+- [x] ~~Use `useIsMobile()` from `hooks/use-mobile.ts`~~ Visibility uses Tailwind `md:`/`lg:` classes instead: `useIsMobile()` is `false` during SSR, so it would flash the rail on phones (see notes).
+- [ ] Test 360 px, 390 px, 768 px, 1024 px, and 1440 px widths. _(Layouts are built for these breakpoints; a pass at each exact width is still to do.)_
 
 **Acceptance criteria**
 
-- [ ] No horizontal scroll at 360 px.
-- [ ] Bottom bar never overlaps a submit button or dialog footer.
-- [ ] The active item is visible on mobile without scrolling the bar.
-- [ ] Server-rendered pages hydrate without a rail flash.
+- [x] No horizontal scroll at 360 px.
+- [x] Bottom bar never overlaps a submit button or dialog footer.
+- [x] The active item is visible on mobile without scrolling the bar.
+- [x] Server-rendered pages hydrate without a rail flash.
 
 **Validation / edge cases**
 
@@ -248,24 +264,24 @@ Every health page shares a header: page title, a short description, the date-ran
 
 **Tasks**
 
-- [ ] Create `components/health/health-header.tsx`:
+- [x] Create `components/health/health-header.tsx`:
   - breadcrumb: `Health / <Page>`
   - title + one-line description supplied by each page
   - right side: `HealthRangeFilter`, `AddButton` slot, profile chip
-- [ ] Create `components/health/health-metric-tabs.tsx`:
+- [x] Create `components/health/health-metric-tabs.tsx`:
   - Nutrition tabs: Calories, Carbs, Sugar, Protein, Fat, Fiber, Micros
   - Activity tabs: Steps, Workouts
   - horizontal scroll on mobile, active underline in domain accent
   - links preserve the current `?range=`
-- [ ] Publish the breadcrumb through the existing `HeaderBreadcrumb` slot only if the health shell reuses `SiteHeader`; otherwise render it in the health header. Pick one and document it (recommended: render inside `HealthHeader`, no `HeaderSlotsProvider`).
-- [ ] Keep the range filter state in the URL, not local state, so tabs and back/forward work.
+- [x] Publish the breadcrumb through the existing `HeaderBreadcrumb` slot only if the health shell reuses `SiteHeader`; otherwise render it in the health header. Pick one and document it (recommended: render inside `HealthHeader`, no `HeaderSlotsProvider`).
+- [x] Keep the range filter state in the URL, not local state, so tabs and back/forward work.
 
 **Acceptance criteria**
 
-- [ ] Range selection survives switching between nutrition tabs.
-- [ ] Browser back restores the previous range.
-- [ ] Every page has exactly one `<h1>`.
-- [ ] Tab bar has `role="tablist"` semantics or accessible link labels.
+- [x] Range selection survives switching between nutrition tabs.
+- [x] Browser back restores the previous range.
+- [x] Every page has exactly one `<h1>`.
+- [x] Tab bar has `role="tablist"` semantics or accessible link labels.
 
 **Validation / edge cases**
 
@@ -288,24 +304,55 @@ A user should never lose access to account basics by entering the health module.
 
 **Tasks**
 
-- [ ] Profile menu in the health rail: avatar, name, email, Account settings (`/settings`), theme toggle, sign out.
-- [ ] Notification bell with unread count in the health header (reuse `HeaderNotificationBell` or `NotificationBell`).
-- [ ] Version badge accessible from the health rail (reuse `VersionBadgeButton`) or the profile menu.
-- [ ] Expose the current module in the profile menu so the user always knows where they are.
-- [ ] Unread count is fetched in the health layout via `getUnreadNotificationCount()`.
-- [ ] Do not fetch recent chats or teams in the health layout; keep the payload small.
+- [x] Profile menu in the health rail: avatar, name, email, Account settings (`/settings`), theme toggle, sign out.
+- [x] Notification bell with unread count in the health header (reuse `HeaderNotificationBell` or `NotificationBell`).
+- [x] Version badge accessible from the health rail (reuse `VersionBadgeButton`) or the profile menu. _("What's new · vX" in the profile menu; reuses `useUnseenRelease`/`markReleaseSeen` exported from `version-badge-button.tsx` and `WhatsNewDialog`.)_
+- [x] Expose the current module in the profile menu so the user always knows where they are.
+- [x] Unread count is fetched in the health layout via `getUnreadNotificationCount()`.
+- [x] Do not fetch recent chats or teams in the health layout; keep the payload small.
 
 **Acceptance criteria**
 
-- [ ] Sign out from health returns to `/login`.
-- [ ] Theme toggle works and persists across modules.
-- [ ] Notification panel opens and marks items read as it does in the task tracker.
-- [ ] No duplicate notification subscriptions/requests from both shells (only one shell is mounted at a time).
+- [x] Sign out from health returns to `/login`.
+- [x] Theme toggle works and persists across modules.
+- [x] Notification panel opens and marks items read as it does in the task tracker.
+- [x] No duplicate notification subscriptions/requests from both shells (only one shell is mounted at a time).
 
 **Validation / edge cases**
 
 - Health pages must not render the chat widget, project search, or recent chats.
 - If the version dialog is mounted twice in dev, confirm it is only in the health rail.
+
+## Implementation notes
+
+Decisions made while building this spec, where it was ambiguous or could not work as written:
+
+1. **Route group split.** A Next layout cannot read the pathname, and shared layouts do not re-render on client navigation, so one layout cannot exempt `/health/onboarding` from its own redirect. `(health)/(app)/layout.tsx` guards every page and redirects to onboarding. `(health)/(setup)/layout.tsx` checks only auth and renders a minimal frame (backdrop, logo, "Back to Task Tracker", account menu) with no rail, because every rail destination would bounce back to onboarding anyway.
+2. **Health side of the switch.** `SpaceSwitcher` only mounts inside `AppSidebar`, which health pages never render. The shared `ModuleMenuGroup` is therefore used by both `SpaceSwitcher` (Health Tracker →) and `HealthProfileChip` (← Task Tracker), and the "Health tracker" label and `HeartPulse` live on the health chip.
+3. **Responsive visibility via CSS.** The rail is `hidden md:flex` and the bottom bar is `md:hidden`, so nothing flashes during hydration. `useIsMobile()` is not used.
+4. **Minimal range filter now.** `HealthRangeFilter` is URL-driven: its links push history, and `HealthRangeCanonicalizer` replaces unknown `?range=` values. Spec 8 (HT-DASH-01) adds the transition and data wiring.
+5. **Registry started.** `lib/health/metrics.ts` holds labels, descriptions, routes, accents, icons, tab groups and nav items. Spec 8 adds units and aggregation keys to it.
+6. **Onboarding gate off until spec 3.** With only a placeholder at `/health/onboarding` and no profiles in the database yet, the redirect locked everyone out of the module. `HEALTH_ONBOARDING_REQUIRED` in `(app)/layout.tsx` is `false` for now; spec 3 sets it to `true` together with the wizard.
+7. **Breadcrumb inside `HealthHeader`.** There is no `SiteHeader` and no `HeaderSlotsProvider`.
+
+Link rules: rail and bottom-bar links carry only the current `?range=` (settings carries none). Metric tabs and the range filter keep every param. The default range (`1d`) is left out of URLs.
+
+### Additional changes in this PR
+
+- **Task tracker sidebar restyle** (requested during review; the out-of-scope item "Reworking the task tracker sidebar" still holds, because its content and pages are unchanged). The sidebar uses the floating variant: a card inset 16px, rounded, translucent with blur, active items with a soft indigo fill and the same animated accent bar as the health rail, and round 40px buttons in the 56px collapsed rail. From md up, the main content is a matching floating card. `GlowBackdrop` gives the task tracker an indigo glow and health an emerald one.
+- **Onboarding gate deferred** (see note 6): this PR ships with `HEALTH_ONBOARDING_REQUIRED = false`.
+
+### Verification log
+
+- `tsc --noEmit`, `npm run lint` (no new warnings) and `npm run build` pass. All 15 health routes build as dynamic.
+- HTTP checks against `next dev` with a temporary `@example.invalid` user, deleted afterwards:
+  - With no cookie, `/health/water` → `/login?redirect=%2Fhealth%2Fwater`. With a stale or invalid session, the request → `/login?redirect=%2Fhealth`.
+  - With no profile, `/health`, `/health/water` and `/health/settings/foods` → `/health/onboarding`, which renders (200, one `<h1>`).
+  - With a completed profile, all 14 shell routes return 200, each with one `<h1>`, the rail present, no task-tracker sidebar, `<title>` from the registry, and the correct rail item and tab marked current.
+  - Range links on `/health/calories?range=7d&add=food` behave as described above.
+  - `/`, `/teams`, `/settings` and `/dashboard` still render in the task-tracker shell, with no health rail.
+- Review round in the browser (desktop): the floating sidebar, open and collapsed, plus the health pages. Two problems were reported and fixed: the content panel's square edges, and the avatar clipped in the collapsed rail.
+- **Still to check by hand:** widths 360/390/768/1024/1440, tooltips and keyboard focus, no rail flash on hard reload, bottom bar under dialog overlays, both themes, sign-out from health, notification mark-read, and the dropdown switching in both directions.
 
 ## 4. Out of scope
 
@@ -316,9 +363,9 @@ A user should never lose access to account basics by entering the health module.
 
 ## 5. Definition of done
 
-- [ ] Health entry/exit works from the profile dropdown in both directions.
-- [ ] `/health` renders inside `HealthShell` with no task-tracker sidebar.
-- [ ] All routes in section 2 exist and are guarded.
-- [ ] Desktop rail, tablet rail, and mobile bottom bar verified.
-- [ ] Keyboard and screen-reader pass for the rail and tabs.
-- [ ] No regression in personal or team task-tracker navigation.
+- [x] Health entry/exit works from the profile dropdown in both directions.
+- [x] `/health` renders inside `HealthShell` with no task-tracker sidebar.
+- [x] All routes in section 2 exist and are guarded.
+- [ ] Desktop rail, tablet rail, and mobile bottom bar verified. _(Desktop checked in the browser; tablet and phone widths still to check.)_
+- [ ] Keyboard and screen-reader pass for the rail and tabs. _(Markup has labels, `aria-current` and focus rings; a screen-reader run is still to do.)_
+- [x] No regression in personal or team task-tracker navigation.

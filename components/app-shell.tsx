@@ -1,5 +1,6 @@
 import { AppSidebar } from "@/components/app-sidebar";
 import { ChatWidget } from "@/components/chat/chat-widget";
+import { GlowBackdrop } from "@/components/glow-backdrop";
 import { HeaderSlotsProvider } from "@/components/header-slots";
 import { SiteHeader } from "@/components/site-header";
 import { SpaceProvider } from "@/components/space-context";
@@ -35,7 +36,15 @@ export function AppShell({
   return (
     <SpaceProvider teamId={teamId} role={role}>
       <HeaderSlotsProvider>
-        <SidebarProvider defaultOpen>
+        {/* Floating sidebar (see AppSidebar): 18rem keeps the card's inner
+            width at 16rem after the 16px inset on each side; the collapsed
+            rail is 56px wide, matching the health rail on tablets. */}
+        <SidebarProvider
+          defaultOpen
+          className="relative isolate bg-background"
+          style={{ "--sidebar-width": "18rem", "--sidebar-width-icon": "3.5rem" } as React.CSSProperties}
+        >
+          <GlowBackdrop tone="tasks" />
           <AppSidebar
             tree={tree}
             ungroupedProjects={ungroupedProjects}
@@ -53,7 +62,11 @@ export function AppShell({
               page with more than one screen of content) grew this container
               past the viewport and pushed the composer down with it, so the
               whole document scrolled instead of just each page's own region. */}
-          <SidebarInset className="h-svh min-w-0 overflow-hidden">
+          {/* From md up the content is a floating card like the sidebar:
+              16px from the top, right and bottom (the sidebar's own inset
+              supplies the gap on the left), so the height is clamped to the
+              viewport minus 2rem instead of h-svh. */}
+          <SidebarInset className="h-svh min-w-0 overflow-hidden bg-transparent md:my-4 md:mr-4 md:h-[calc(100svh-2rem)] md:rounded-2xl md:border md:border-border/70 md:bg-background/80 md:shadow-lg md:shadow-black/5 md:backdrop-blur-xl dark:md:shadow-black/30">
             <SiteHeader basePath={teamId ? `/teams/${teamId}` : ""} unreadCount={unreadCount} />
             {children}
           </SidebarInset>

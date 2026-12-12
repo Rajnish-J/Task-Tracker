@@ -62,7 +62,7 @@ export function AppSidebar({
   const [collapseNonce, setCollapseNonce] = React.useState(0);
 
   return (
-    <Sidebar collapsible="icon" {...props}>
+    <Sidebar collapsible="icon" variant="floating" {...props}>
       <SidebarHeader>
         <SidebarMenu className="group-data-[collapsible=icon]:hidden">
           <SidebarMenuItem>
@@ -79,7 +79,7 @@ export function AppSidebar({
               trigger={
                 <Button
                   title="New Project"
-                  className="w-full justify-start gap-2 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0"
+                  className="w-full justify-start gap-2 group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:rounded-full group-data-[collapsible=icon]:p-0"
                 >
                   <FolderKanban className="size-4 shrink-0" />
                   <span className="group-data-[collapsible=icon]:hidden">New Project</span>
@@ -92,7 +92,7 @@ export function AppSidebar({
                 <Button
                   variant="outline"
                   title="New Section"
-                  className="w-full justify-start gap-2 group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:p-0"
+                  className="w-full justify-start gap-2 group-data-[collapsible=icon]:size-10 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:rounded-full group-data-[collapsible=icon]:p-0"
                 >
                   <FolderTree className="size-4 shrink-0" />
                   <span className="group-data-[collapsible=icon]:hidden">New Section</span>

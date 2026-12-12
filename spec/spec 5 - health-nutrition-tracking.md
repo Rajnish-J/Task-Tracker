@@ -169,7 +169,7 @@ The server action receives food ids, quantities, and units. It reloads each food
 
 **Tasks**
 
-- [ ] `app/(workspace)/(health)/health/calories/page.tsx` (server) calls `getNutritionDetail({ metric: "calories", range })`.
+- [ ] `app/(workspace)/(health)/(app)/health/calories/page.tsx` (server) calls `getNutritionDetail({ metric: "calories", range })`.
 - [ ] `getNutritionDetail` in `lib/health/data.ts` returns totals, target, per-day series, per-meal totals, top contributors, and entries grouped by date/meal.
 - [ ] Create `components/health/nutrition-detail-view.tsx` with the shared layout and a metric prop.
 - [ ] Entry edit opens the row editor; delete asks for confirmation.

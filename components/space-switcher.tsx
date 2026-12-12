@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Check, ChevronsUpDown, LayoutDashboard, Plus, Users } from "lucide-react";
 
+import { ModuleMenuGroup } from "@/components/module-menu-group";
 import { useSpace } from "@/components/space-context";
 import {
   DropdownMenu,
@@ -98,6 +99,13 @@ export function SpaceSwitcher({ teams }: { teams: SwitcherTeam[] }) {
             </DropdownMenuGroup>
           </>
         ) : null}
+        {/* The health module is personal-only, so team spaces don't offer it. */}
+        {teamId ? null : (
+          <>
+            <DropdownMenuSeparator />
+            <ModuleMenuGroup />
+          </>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem render={<Link href="/teams" />}>
           <Users className="size-4" />
