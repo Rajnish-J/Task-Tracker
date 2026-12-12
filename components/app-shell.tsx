@@ -62,7 +62,11 @@ export function AppShell({
               page with more than one screen of content) grew this container
               past the viewport and pushed the composer down with it, so the
               whole document scrolled instead of just each page's own region. */}
-          <SidebarInset className="h-svh min-w-0 overflow-hidden bg-transparent">
+          {/* From md up the content is a floating card like the sidebar:
+              16px from the top, right and bottom (the sidebar's own inset
+              supplies the gap on the left), so the height is clamped to the
+              viewport minus 2rem instead of h-svh. */}
+          <SidebarInset className="h-svh min-w-0 overflow-hidden bg-transparent md:my-4 md:mr-4 md:h-[calc(100svh-2rem)] md:rounded-2xl md:border md:border-border/70 md:bg-background/80 md:shadow-lg md:shadow-black/5 md:backdrop-blur-xl dark:md:shadow-black/30">
             <SiteHeader basePath={teamId ? `/teams/${teamId}` : ""} unreadCount={unreadCount} />
             {children}
           </SidebarInset>
