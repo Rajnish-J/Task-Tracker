@@ -68,7 +68,7 @@ Create the value sets used by both the Postgres enums and the UI so labels and v
 
 **Tasks**
 
-- [ ] Create `lib/health/constants.ts` with:
+- [x] Create `lib/health/constants.ts` with:
   - `SEX_VALUES = ["male", "female", "other"] as const`
   - `HEALTH_GOAL_VALUES = ["lose", "maintain", "gain"] as const`
   - `ACTIVITY_LEVEL_VALUES = ["sedentary", "light", "moderate", "active", "very_active"] as const`
@@ -80,15 +80,15 @@ Create the value sets used by both the Postgres enums and the UI so labels and v
   - `UNIT_SYSTEM_VALUES = ["metric"] as const` (imperial reserved for a later spec)
   - `HEALTH_RANGE_VALUES = ["1d", "3d", "5d", "7d", "14d", "30d"] as const`
   - Human labels for every value (`MEAL_TYPE_LABELS`, `ACTIVITY_TYPE_LABELS`, …).
-- [ ] Export types from the arrays (`type HealthGoal = (typeof HEALTH_GOAL_VALUES)[number]`).
-- [ ] Add `HEALTH_RANGE_DAYS: Record<HealthRange, number>` used by the aggregation layer.
-- [ ] Keep icons out of this file; icons live in the UI metric registry.
+- [x] Export types from the arrays (`type HealthGoal = (typeof HEALTH_GOAL_VALUES)[number]`).
+- [x] Add `HEALTH_RANGE_DAYS: Record<HealthRange, number>` used by the aggregation layer.
+- [x] Keep icons out of this file; icons live in the UI metric registry.
 
 **Acceptance criteria**
 
-- [ ] `health-schema.ts` imports the value arrays instead of re-declaring them.
-- [ ] No UI file hard-codes a raw enum string such as `"breakfast"`.
-- [ ] `tsc --noEmit` passes.
+- [x] `health-schema.ts` imports the value arrays instead of re-declaring them.
+- [x] No UI file hard-codes a raw enum string such as `"breakfast"`.
+- [x] `tsc --noEmit` passes.
 
 **Validation / edge cases**
 
@@ -111,7 +111,7 @@ One row per account holding body stats, goal, and computed targets. The row is c
 
 **Tasks**
 
-- [ ] Add `healthProfiles` (`"HealthProfile"`) with:
+- [x] Add `healthProfiles` (`"HealthProfile"`) with:
   - `id` text PK, `userId` text NOT NULL UNIQUE FK `user.id` ON DELETE CASCADE
   - `dateOfBirth` date nullable (onboarding completes it)
   - `sex` text NOT NULL default `"male"`
@@ -128,16 +128,16 @@ One row per account holding body stats, goal, and computed targets. The row is c
   - `unitSystem` text NOT NULL default `"metric"`
   - `onboardingCompletedAt` timestamp
   - `createdAt`, `updatedAt` (same `$onUpdate` pattern as the rest of the schema)
-- [ ] Add `HealthProfile_userId_key` unique constraint and `HealthProfile_userId_idx` index.
-- [ ] Add money-safe numeric checks: height 50–300 cm, weight 20–400 kg, targets > 0.
-- [ ] Add `healthProfilesRelations` → `user`.
-- [ ] Document that profile creation is idempotent (`INSERT … ON CONFLICT (userId) DO NOTHING`).
+- [x] Add `HealthProfile_userId_key` unique constraint and `HealthProfile_userId_idx` index. _(The unique constraint's own index serves userId lookups, so no separate `_idx` was added.)_
+- [x] Add money-safe numeric checks: height 50–300 cm, weight 20–400 kg, targets > 0.
+- [x] Add `healthProfilesRelations` → `user`.
+- [x] Document that profile creation is idempotent (`INSERT … ON CONFLICT (userId) DO NOTHING`).
 
 **Acceptance criteria**
 
-- [ ] Two concurrent onboarding submits cannot create two profiles.
-- [ ] Deleting a user removes the profile.
-- [ ] `db.query.healthProfiles.findFirst({ where: eq(userId) })` works.
+- [x] Two concurrent onboarding submits cannot create two profiles.
+- [x] Deleting a user removes the profile.
+- [x] `db.query.healthProfiles.findFirst({ where: eq(userId) })` works.
 
 **Validation / edge cases**
 
@@ -161,7 +161,7 @@ The catalog stores nutrition **per 100 base units** (g for solids, ml for liquid
 
 **Tasks**
 
-- [ ] Add `foodItems` (`"FoodItem"`):
+- [x] Add `foodItems` (`"FoodItem"`):
   - `id` text PK
   - `name` text NOT NULL
   - `nameNormalized` text NOT NULL (lowercase, trimmed, punctuation collapsed)
@@ -180,21 +180,21 @@ The catalog stores nutrition **per 100 base units** (g for solids, ml for liquid
   - `ownerUserId` text nullable FK `user.id` ON DELETE CASCADE (null = global catalog)
   - `searchText` text NOT NULL (name + brand + aliases, lowercase)
   - `createdAt`, `updatedAt`
-- [ ] Add `foodImportBatches` (`"FoodImportBatch"`):
+- [x] Add `foodImportBatches` (`"FoodImportBatch"`):
   - `id`, `userId` FK cascade, `fileName` text, `format` text, `totalRows`, `insertedRows`, `updatedRows`, `skippedRows`, `errorRows` integer, `status` text (`completed` | `failed`), `errors` jsonb, `createdAt`.
-- [ ] Add indexes:
+- [x] Add indexes:
   - `FoodItem_nameNormalized_idx`
   - `FoodItem_ownerUserId_idx`
   - `FoodItem_category_idx`
   - `FoodImportBatch_userId_createdAt_idx`
-- [ ] Add a unique index for global catalog dedupe: `(nameNormalized, coalesce(brand, '')) WHERE ownerUserId IS NULL` via raw SQL in the migration.
-- [ ] Add `foodItemsRelations` and `foodImportBatchesRelations`.
+- [x] Add a unique index for global catalog dedupe: `(nameNormalized, coalesce(brand, '')) WHERE ownerUserId IS NULL` via raw SQL in the migration.
+- [x] Add `foodItemsRelations` and `foodImportBatchesRelations`.
 
 **Acceptance criteria**
 
-- [ ] A global food and two different users' custom foods can share the same name.
-- [ ] Deleting a user deletes only their custom foods, never global rows.
-- [ ] No row can have negative nutrient values (DB check + Zod).
+- [x] A global food and two different users' custom foods can share the same name.
+- [x] Deleting a user deletes only their custom foods, never global rows.
+- [x] No row can have negative nutrient values (DB check + Zod).
 
 **Validation / edge cases**
 
@@ -219,11 +219,11 @@ A `MealLog` groups entries for one meal on one date. A `FoodEntry` stores both t
 
 **Tasks**
 
-- [ ] Add `mealLogs` (`"MealLog"`):
+- [x] Add `mealLogs` (`"MealLog"`):
   - `id`, `userId` FK cascade, `logDate` date NOT NULL, `mealType` text NOT NULL
   - `notes` text, `createdAt`, `updatedAt`
   - index `MealLog_userId_logDate_idx`
-- [ ] Add `foodEntries` (`"FoodEntry"`):
+- [x] Add `foodEntries` (`"FoodEntry"`):
   - `id`, `userId` FK cascade
   - `mealLogId` text NOT NULL FK `MealLog.id` ON DELETE CASCADE
   - `foodItemId` text nullable FK `FoodItem.id` ON DELETE SET NULL
@@ -231,19 +231,19 @@ A `MealLog` groups entries for one meal on one date. A `FoodEntry` stores both t
   - `quantity` real NOT NULL, `unit` text NOT NULL (`g` | `ml` | `piece`)
   - `quantityInBase` real NOT NULL (g or ml after conversion)
   - `calories` real NOT NULL
-  - `proteinG`, `carbsG`, `sugarG`, `fatG`, `saturatedFatG`, `fiberG` real NOT NULL default 0
+  - `proteinG`, `carbsG`, `sugarG`, `fatG`, `saturatedFatG`, `transFatG`, `fiberG` real NOT NULL default 0 _(`transFatG` added so the snapshot covers every catalog macro)_
   - `sodiumMg`, `potassiumMg`, `calciumMg`, `ironMg`, `magnesiumMg`, `zincMg` real NOT NULL default 0
   - `vitaminAMcg`, `vitaminCMg`, `vitaminDMcg`, `vitaminB12Mcg`, `folateMcg` real NOT NULL default 0
   - `createdAt`
   - index `FoodEntry_mealLogId_idx`, `FoodEntry_userId_createdAt_idx`
-- [ ] Add `mealLogsRelations` (entries) and `foodEntriesRelations` (meal, foodItem).
-- [ ] Add DB checks: `quantity > 0`, `quantityInBase > 0`, `calories >= 0`.
+- [x] Add `mealLogsRelations` (entries) and `foodEntriesRelations` (meal, foodItem).
+- [x] Add DB checks: `quantity > 0`, `quantityInBase > 0`, `calories >= 0`.
 
 **Acceptance criteria**
 
-- [ ] Deleting a meal log deletes its entries.
-- [ ] Deleting a catalog item keeps its entries (snapshot intact, `foodItemId` becomes null).
-- [ ] Dashboard totals can be computed from `FoodEntry` alone, without joining `FoodItem`.
+- [x] Deleting a meal log deletes its entries.
+- [x] Deleting a catalog item keeps its entries (snapshot intact, `foodItemId` becomes null).
+- [x] Dashboard totals can be computed from `FoodEntry` alone, without joining `FoodItem`.
 
 **Validation / edge cases**
 
@@ -267,8 +267,8 @@ One table per logged domain, all keyed by `userId` and a calendar date so range 
 
 **Tasks**
 
-- [ ] Add `waterLogs` (`"WaterLog"`): `id`, `userId` FK cascade, `logDate` date NOT NULL, `amountMl` integer NOT NULL, `loggedAt` timestamp default now, `createdAt`; index `(userId, logDate)`, check `amountMl between 1 and 5000`.
-- [ ] Add `activityLogs` (`"ActivityLog"`):
+- [x] Add `waterLogs` (`"WaterLog"`): `id`, `userId` FK cascade, `logDate` date NOT NULL, `amountMl` integer NOT NULL, `loggedAt` timestamp default now, `createdAt`; index `(userId, logDate)`, check `amountMl between 1 and 5000`.
+- [x] Add `activityLogs` (`"ActivityLog"`):
   - `id`, `userId` FK cascade, `logDate` date NOT NULL
   - `type` text NOT NULL
   - `steps` integer, `durationMin` integer, `distanceKm` real
@@ -276,20 +276,20 @@ One table per logged domain, all keyed by `userId` and a calendar date so range 
   - `caloriesBurned` integer
   - `notes` text, `createdAt`, `updatedAt`
   - index `(userId, logDate)`, checks for non-negative values
-- [ ] Add `bodyMetrics` (`"BodyMetric"`):
+- [x] Add `bodyMetrics` (`"BodyMetric"`):
   - `id`, `userId` FK cascade, `logDate` date NOT NULL
   - `weightKg` real NOT NULL
   - `bodyFatPct`, `waistCm`, `chestCm`, `hipCm` real nullable
   - `notes` text, `createdAt`
   - unique `(userId, logDate)` so a second weigh-in on the same day upserts
   - check `weightKg between 20 and 400`
-- [ ] Add relations for all three tables to `user`.
+- [x] Add relations for all three tables to `user`.
 
 **Acceptance criteria**
 
-- [ ] Water quick-adds create separate rows (15 × 250 ml is visible as 15 events).
-- [ ] Activity rows can represent steps-only (`steps` set, `durationMin` null) or a timed workout.
-- [ ] A second body metric for the same day updates the existing row instead of failing.
+- [x] Water quick-adds create separate rows (15 × 250 ml is visible as 15 events).
+- [x] Activity rows can represent steps-only (`steps` set, `durationMin` null) or a timed workout.
+- [x] A second body metric for the same day updates the existing row instead of failing.
 
 **Validation / edge cases**
 
@@ -313,28 +313,28 @@ Harden the schema and make sure Drizzle's relational query builder can traverse 
 
 **Tasks**
 
-- [ ] Add indexes used by the dashboard and detail pages:
+- [x] Add indexes used by the dashboard and detail pages:
   - `FoodEntry (userId, createdAt)` for history
   - `MealLog (userId, logDate)` for range joins
   - `WaterLog (userId, logDate)`
   - `ActivityLog (userId, logDate)`
-  - `BodyMetric (userId, logDate)`
-- [ ] Add `check()` constraints for positive quantities and bounded ranges listed in HT-DB-02/03/05.
-- [ ] Add `pg_trgm` extension and a GIN index on `FoodItem.searchText` for search:
+  - `BodyMetric (userId, logDate)` _(served by the `BodyMetric_userId_logDate_key` unique constraint's index)_
+- [x] Add `check()` constraints for positive quantities and bounded ranges listed in HT-DB-02/03/05.
+- [x] Add `pg_trgm` extension and a GIN index on `FoodItem.searchText` for search:
   ```sql
   CREATE EXTENSION IF NOT EXISTS pg_trgm;
   CREATE INDEX "FoodItem_searchText_trgm_idx"
     ON "FoodItem" USING gin ("searchText" gin_trgm_ops);
   ```
-- [ ] Wire relations: `user` ← profile/meal/water/activity/body/custom foods; `mealLogs` ↔ `foodEntries`; `foodItems` ↔ `foodEntries`.
-- [ ] Re-export everything from `lib/db/schema.ts`.
-- [ ] Document cascade behavior in the section comment at the top of `health-schema.ts`.
+- [x] Wire relations: `user` ← profile/meal/water/activity/body/custom foods; `mealLogs` ↔ `foodEntries`; `foodItems` ↔ `foodEntries`.
+- [x] Re-export everything from `lib/db/schema.ts`.
+- [x] Document cascade behavior in the section comment at the top of `health-schema.ts`.
 
 **Acceptance criteria**
 
-- [ ] `drizzle-kit generate` produces no unexpected diffs after the migration is applied.
-- [ ] Query plans use the user/date indexes for 30-day reads (verified with `EXPLAIN`).
-- [ ] Deleting a user leaves no orphan health rows.
+- [x] `drizzle-kit generate` produces no unexpected diffs after the migration is applied.
+- [x] Query plans use the user/date indexes for 30-day reads (verified with `EXPLAIN`).
+- [x] Deleting a user leaves no orphan health rows.
 
 **Validation / edge cases**
 
@@ -357,29 +357,50 @@ Ship the schema as a repeatable migration and prove it works on an empty databas
 
 **Tasks**
 
-- [ ] Run `npm run db:generate` to create `drizzle/0005_health_module.sql`; review it for the trigram extension and partial unique index.
-- [ ] Add `scripts/apply-health-schema.mjs` following `scripts/apply-teams-schema.mjs` (idempotent statements, `node --env-file=.env`).
-- [ ] Add `npm run db:health` script pointing at the apply script.
-- [ ] Add `scripts/seed-health-foods.ts` with 15–25 common foods (roti, steamed rice, dal, idli, dosa, poha, paneer, curd, chai, banana, samosa, veg biryani, etc.) using realistic per-100 values.
-- [ ] Add `npm run db:seed:health` script (`tsx scripts/seed-health-foods.ts`).
+- [x] Run `npm run db:generate` to create `drizzle/0005_health_module.sql`; review it for the trigram extension and partial unique index.
+- [x] Add `scripts/apply-health-schema.mjs` following `scripts/apply-teams-schema.mjs` (idempotent statements, `node --env-file=.env`).
+- [x] Add `npm run db:health` script pointing at the apply script.
+- [x] Add `scripts/seed-health-foods.ts` with 15–25 common foods (roti, steamed rice, dal, idli, dosa, poha, paneer, curd, chai, banana, samosa, veg biryani, etc.) using realistic per-100 values.
+- [x] Add `npm run db:seed:health` script (`tsx scripts/seed-health-foods.ts`).
 - [ ] Verify:
-  - fresh DB → generate/apply → seed → query dashboard totals
-  - existing DB with users → apply → no data loss
-  - delete a test user → all health rows cascade
-- [ ] Document the commands in the PR description and this spec.
+  - fresh DB → generate/apply → seed → query dashboard totals _(pending: not yet run on an empty database)_
+  - existing DB with users → apply → no data loss _(done: row counts of existing tables unchanged)_
+  - delete a test user → all health rows cascade _(done: `npm run db:health:verify`)_
+- [x] Document the commands in the PR description and this spec.
 
 **Acceptance criteria**
 
-- [ ] `drizzle/meta/_journal.json` contains entry `0005`.
-- [ ] Running the apply script twice succeeds.
-- [ ] Seed script is idempotent (upsert by normalized name + brand).
-- [ ] Rollback steps are documented (drop tables in dependency order + `pg_trgm` only if no other feature uses it).
+- [x] `drizzle/meta/_journal.json` contains entry `0005`.
+- [x] Running the apply script twice succeeds.
+- [x] Seed script is idempotent (upsert by normalized name + brand).
+- [x] Rollback steps are documented (drop tables in dependency order + `pg_trgm` only if no other feature uses it).
 
 **Validation / edge cases**
 
 - Do not seed by truncating tables; upsert so re-running is safe.
 - Seed values are dev fixtures only; real imported data lives in `FoodItem` via spec 4.
 - Keep the migration additive; no existing table is altered.
+
+### Commands & rollback
+
+| Command | What it does |
+|---|---|
+| `npm run db:generate` | Regenerate migrations from `lib/db/schema.ts` (should report no changes) |
+| `npm run db:health` | Apply `drizzle/0005_health_module.sql` statement by statement; idempotent (`node --env-file=.env scripts/apply-health-schema.mjs`) |
+| `npm run db:seed:health` | Upsert the 24 dev-fixture global foods; idempotent (`tsx --env-file=.env scripts/seed-health-foods.ts`) |
+| `npm run db:health:verify` | Constraint, upsert, cascade, relational-query and index checks inside a temporary user that is always deleted (`tsx --env-file=.env scripts/verify-health-schema.ts`) |
+
+Order on a new database: `db:health` → `db:seed:health` → `db:health:verify`.
+
+Rollback (dependency order; drop `pg_trgm` only if no other feature uses it):
+
+```sql
+DROP TABLE IF EXISTS "FoodEntry", "MealLog", "FoodImportBatch", "FoodItem",
+  "WaterLog", "ActivityLog", "BodyMetric", "HealthProfile";
+DROP EXTENSION IF EXISTS pg_trgm;
+```
+
+Then delete `drizzle/0005_health_module.sql`, `drizzle/meta/0005_snapshot.json` and the `0005` entry in `drizzle/meta/_journal.json`.
 
 ## 5. Out of scope
 
@@ -390,9 +411,9 @@ Ship the schema as a repeatable migration and prove it works on an empty databas
 
 ## 6. Definition of done
 
-- [ ] All seven sub-issues complete.
-- [ ] Migration applied on a fresh database and the current dev database.
-- [ ] `db.query.*` works for every new table.
-- [ ] Cascade and unique constraints verified with a script or SQL checks.
-- [ ] Seed data visible through Drizzle Studio.
-- [ ] Spec 2 can start without further schema changes.
+- [ ] All seven sub-issues complete. _(HT-DB-07 waits on the fresh-DB run)_
+- [ ] Migration applied on a fresh database and the current dev database. _(dev DB done; fresh DB pending)_
+- [x] `db.query.*` works for every new table.
+- [x] Cascade and unique constraints verified with a script or SQL checks.
+- [ ] Seed data visible through Drizzle Studio. _(seed verified by query; Studio not opened)_
+- [x] Spec 2 can start without further schema changes.
