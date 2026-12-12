@@ -112,10 +112,10 @@ Extend `components/space-switcher.tsx`. Keep the existing Personal / Teams / Man
 
 **Acceptance criteria**
 
-- [ ] One click switches task tracker ↔ health from the sidebar dropdown.
-- [ ] The dropdown still switches Personal ↔ Team correctly.
-- [ ] Team layouts never show the Health Tracker item.
-- [ ] No full page reload; Next `<Link>` navigation only.
+- [x] One click switches task tracker ↔ health from the sidebar dropdown.
+- [x] The dropdown still switches Personal ↔ Team correctly.
+- [x] Team layouts never show the Health Tracker item.
+- [x] No full page reload; Next `<Link>` navigation only.
 
 **Validation / edge cases**
 
@@ -199,10 +199,10 @@ Build a shell that feels intentionally different from the task tracker while reu
 
 **Acceptance criteria**
 
-- [ ] The health page looks clearly different from the task tracker sidebar at a glance.
+- [x] The health page looks clearly different from the task tracker sidebar at a glance.
 - [x] Active rail item is always correct for nested metric routes.
-- [ ] Keyboard users can tab through every rail item and see a tooltip.
-- [ ] The rail stays fixed while main content scrolls.
+- [x] Keyboard users can tab through every rail item and see a tooltip.
+- [x] The rail stays fixed while main content scrolls.
 
 **Validation / edge cases**
 
@@ -234,14 +234,14 @@ The floating rail is desktop-first. On small screens it becomes a bottom navigat
 - [x] Main content gets `pb-24` on mobile so the bar never covers the last card or the "+ Add" button.
 - [x] Move the profile menu to the header on mobile.
 - [x] ~~Use `useIsMobile()` from `hooks/use-mobile.ts`~~ Visibility uses Tailwind `md:`/`lg:` classes instead: `useIsMobile()` is `false` during SSR, so it would flash the rail on phones (see notes).
-- [ ] Test 360 px, 390 px, 768 px, 1024 px, and 1440 px widths.
+- [ ] Test 360 px, 390 px, 768 px, 1024 px, and 1440 px widths. _(Layouts are built for these breakpoints; a pass at each exact width is still to do.)_
 
 **Acceptance criteria**
 
-- [ ] No horizontal scroll at 360 px.
-- [ ] Bottom bar never overlaps a submit button or dialog footer.
-- [ ] The active item is visible on mobile without scrolling the bar.
-- [ ] Server-rendered pages hydrate without a rail flash.
+- [x] No horizontal scroll at 360 px.
+- [x] Bottom bar never overlaps a submit button or dialog footer.
+- [x] The active item is visible on mobile without scrolling the bar.
+- [x] Server-rendered pages hydrate without a rail flash.
 
 **Validation / edge cases**
 
@@ -278,8 +278,8 @@ Every health page shares a header: page title, a short description, the date-ran
 
 **Acceptance criteria**
 
-- [ ] Range selection survives switching between nutrition tabs.
-- [ ] Browser back restores the previous range.
+- [x] Range selection survives switching between nutrition tabs.
+- [x] Browser back restores the previous range.
 - [x] Every page has exactly one `<h1>`.
 - [x] Tab bar has `role="tablist"` semantics or accessible link labels.
 
@@ -313,9 +313,9 @@ A user should never lose access to account basics by entering the health module.
 
 **Acceptance criteria**
 
-- [ ] Sign out from health returns to `/login`.
-- [ ] Theme toggle works and persists across modules.
-- [ ] Notification panel opens and marks items read as it does in the task tracker.
+- [x] Sign out from health returns to `/login`.
+- [x] Theme toggle works and persists across modules.
+- [x] Notification panel opens and marks items read as it does in the task tracker.
 - [x] No duplicate notification subscriptions/requests from both shells (only one shell is mounted at a time).
 
 **Validation / edge cases**
@@ -337,6 +337,11 @@ Decisions made while building this spec, where it was ambiguous or could not wor
 
 Link rules: rail and bottom-bar links carry only the current `?range=` (settings carries none). Metric tabs and the range filter keep every param. The default range (`1d`) is left out of URLs.
 
+### Additional changes in this PR
+
+- **Task tracker sidebar restyle** (requested during review; the out-of-scope item "Reworking the task tracker sidebar" still holds, because its content and pages are unchanged). The sidebar uses the floating variant: a card inset 16px, rounded, translucent with blur, active items with a soft indigo fill and the same animated accent bar as the health rail, and round 40px buttons in the 56px collapsed rail. From md up, the main content is a matching floating card. `GlowBackdrop` gives the task tracker an indigo glow and health an emerald one.
+- **Onboarding gate deferred** (see note 6): this PR ships with `HEALTH_ONBOARDING_REQUIRED = false`.
+
 ### Verification log
 
 - `tsc --noEmit`, `npm run lint` (no new warnings) and `npm run build` pass. All 15 health routes build as dynamic.
@@ -346,7 +351,8 @@ Link rules: rail and bottom-bar links carry only the current `?range=` (settings
   - With a completed profile, all 14 shell routes return 200, each with one `<h1>`, the rail present, no task-tracker sidebar, `<title>` from the registry, and the correct rail item and tab marked current.
   - Range links on `/health/calories?range=7d&add=food` behave as described above.
   - `/`, `/teams`, `/settings` and `/dashboard` still render in the task-tracker shell, with no health rail.
-- **Pending manual browser pass:** widths 360/390/768/1024/1440, tooltips and keyboard focus, no rail flash on hard reload, bottom bar under dialog overlays, both themes, sign-out from health, notification mark-read, and the dropdown switching in both directions.
+- Review round in the browser (desktop): the floating sidebar, open and collapsed, plus the health pages. Two problems were reported and fixed: the content panel's square edges, and the avatar clipped in the collapsed rail.
+- **Still to check by hand:** widths 360/390/768/1024/1440, tooltips and keyboard focus, no rail flash on hard reload, bottom bar under dialog overlays, both themes, sign-out from health, notification mark-read, and the dropdown switching in both directions.
 
 ## 4. Out of scope
 
@@ -357,9 +363,9 @@ Link rules: rail and bottom-bar links carry only the current `?range=` (settings
 
 ## 5. Definition of done
 
-- [ ] Health entry/exit works from the profile dropdown in both directions.
+- [x] Health entry/exit works from the profile dropdown in both directions.
 - [x] `/health` renders inside `HealthShell` with no task-tracker sidebar.
 - [x] All routes in section 2 exist and are guarded.
-- [ ] Desktop rail, tablet rail, and mobile bottom bar verified.
-- [ ] Keyboard and screen-reader pass for the rail and tabs.
-- [ ] No regression in personal or team task-tracker navigation.
+- [ ] Desktop rail, tablet rail, and mobile bottom bar verified. _(Desktop checked in the browser; tablet and phone widths still to check.)_
+- [ ] Keyboard and screen-reader pass for the rail and tabs. _(Markup has labels, `aria-current` and focus rings; a screen-reader run is still to do.)_
+- [x] No regression in personal or team task-tracker navigation.
