@@ -1,0 +1,60 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { HeartPulse, LayoutDashboard } from "lucide-react";
+
+import { HealthProfileChip } from "@/components/health/health-profile-chip";
+import { HealthBackdrop } from "@/components/health/health-shell";
+import { HealthShellProvider } from "@/components/health/health-shell-context";
+import { requireHealthSession } from "@/lib/health/session";
+
+export const dynamic = "force-dynamic";
+
+export const metadata: Metadata = {
+  title: { default: "Health Tracker", template: "%s · Health Tracker" },
+};
+
+// First-run frame: no rail (every destination would bounce back here until
+// the profile exists), just the health canvas, the way back to the task
+// tracker and the account menu.
+export default async function HealthSetupLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  const session = await requireHealthSession();
+
+  return (
+    <HealthShellProvider
+      user={{
+        name: session.user.name,
+        email: session.user.email,
+        image: session.user.image ?? null,
+      }}
+      unreadCount={0}
+    >
+      <div className="relative isolate flex min-h-svh flex-1 flex-col bg-background">
+        <HealthBackdrop />
+        <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-4 md:px-6">
+          <div className="flex items-center gap-2.5">
+            <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/25">
+              <HeartPulse className="size-5" />
+            </span>
+            <span className="font-semibold tracking-tight">Health Tracker</span>
+          </div>
+          <div className="flex items-center gap-1">
+            <Link
+              href="/"
+              className="flex h-9 items-center gap-2 rounded-full px-3 text-sm text-muted-foreground outline-none transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              <LayoutDashboard className="size-4" />
+              <span className="hidden sm:inline">Back to Task Tracker</span>
+              <span className="sr-only sm:hidden">Back to Task Tracker</span>
+            </Link>
+            <HealthProfileChip side="bottom" align="end" />
+          </div>
+        </header>
+        <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-10 pt-4 md:px-6">{children}</main>
+      </div>
+    </HealthShellProvider>
+  );
+}
