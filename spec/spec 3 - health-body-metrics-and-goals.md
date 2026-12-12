@@ -85,7 +85,7 @@ A four-step wizard that creates the profile and the first body metric.
 
 **Tasks**
 
-- [ ] `app/(workspace)/(health)/health/onboarding/page.tsx` (server) loads any partial profile and renders the client wizard.
+- [ ] `app/(workspace)/(health)/(setup)/health/onboarding/page.tsx` (the `(setup)` group, outside the `(app)` layout's onboarding redirect; see spec 2 notes) (server) loads any partial profile and renders the client wizard.
 - [ ] `components/health/onboarding-wizard.tsx`:
   - stepper with back/next, progress indicator, keyboard support
   - Step 1: DOB (date picker, must imply age 13–120), sex, height cm, current weight kg

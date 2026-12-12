@@ -291,7 +291,7 @@ The dashboard should never flash empty content or show a blank screen during a r
 
 **Tasks**
 
-- [ ] Add `app/(workspace)/(health)/health/loading.tsx` using `HealthDashboardSkeleton`.
+- [ ] Add `app/(workspace)/(health)/(app)/health/loading.tsx` (replace spec 2's generic skeleton) using `HealthDashboardSkeleton`.
 - [ ] On range change, keep the previous content mounted with `opacity-60` + pointer-events-off while the skeleton is not yet needed; prefer the existing `isPending ? skeleton : children` approach for consistency.
 - [ ] Empty state when the user has zero logs in the range: a single card with "Nothing logged yet" plus the three primary add actions (Food, Water, Activity).
 - [ ] Error boundary `error.tsx` for the health group with a retry button (`reset()`).
