@@ -12,7 +12,10 @@
     "lint": "eslint",
     "db:generate": "drizzle-kit generate",
     "db:push": "drizzle-kit push",
-    "db:studio": "drizzle-kit studio"
+    "db:studio": "drizzle-kit studio",
+    "db:health": "node --env-file=.env scripts/apply-health-schema.mjs",
+    "db:seed:health": "tsx --env-file=.env scripts/seed-health-foods.ts",
+    "db:health:verify": "tsx --env-file=.env scripts/verify-health-schema.ts"
   },
   "dependencies": {
     "@ai-sdk/groq": "^4.0.41",
@@ -57,6 +60,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
     "tailwindcss": "^4",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

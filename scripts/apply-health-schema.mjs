@@ -1,0 +1,80 @@
+// Data-preserving apply of the health module schema (spec 1).
+// Runs every statement of drizzle/0005_health_module.sql individually, so the
+// generated migration stays the single source of truth. The migration is purely
+// additive (new tables, indexes, the pg_trgm extension); no existing table is
+// altered, so existing users/projects/tasks are untouched.
+// Idempotent: "already exists" on a re-run is logged as SKIP, not a failure.
+// `npm run db:push` reaches the same tables on a fresh database (but needs the
+// pg_trgm extension to exist first); this script is the data-preserving path.
+// Run with:  npm run db:health   (node --env-file=.env scripts/apply-health-schema.mjs)
+//
+// Rollback (drop in dependency order; keep pg_trgm if anything else uses it):
+//   DROP TABLE IF EXISTS "FoodEntry", "MealLog", "FoodImportBatch", "FoodItem",
+//     "WaterLog", "ActivityLog", "BodyMetric", "HealthProfile";
+//   DROP EXTENSION IF EXISTS pg_trgm;
+import { readFile } from "node:fs/promises";
+
+import { neonConfig, Pool } from "@neondatabase/serverless";
+import ws from "ws";
+
+neonConfig.webSocketConstructor = ws;
+neonConfig.poolQueryViaFetch = true;
+
+const MIGRATION = new URL("../drizzle/0005_health_module.sql", import.meta.url);
+
+// Postgres SQLSTATEs meaning "this object is already there".
+const ALREADY_EXISTS = new Set(["42P07", "42710", "42P06", "42723"]);
+// Raised when the role may not create the extension.
+const NO_PRIVILEGE = new Set(["42501"]);
+
+const TRGM_INDEX = "FoodItem_searchText_trgm_idx";
+const TRGM_FALLBACK = `CREATE INDEX IF NOT EXISTS "FoodItem_searchText_idx" ON "FoodItem" USING btree ("searchText");`;
+
+function label(statement) {
+  const firstLine = statement.split("\n")[0];
+  return firstLine.length > 100 ? `${firstLine.slice(0, 97)}...` : firstLine;
+}
+
+const raw = await readFile(MIGRATION, "utf8");
+const statements = raw
+  .split("--> statement-breakpoint")
+  .map((chunk) =>
+    chunk
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("--"))
+      .join("\n")
+      .trim(),
+  )
+  .filter(Boolean);
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+let trgmAvailable = true;
+
+try {
+  for (let statement of statements) {
+    if (!trgmAvailable && statement.includes(`"${TRGM_INDEX}"`)) {
+      console.log(`WARN pg_trgm unavailable; using a plain B-tree index on searchText (degraded search).`);
+      statement = TRGM_FALLBACK;
+    }
+    try {
+      await pool.query(statement);
+      console.log(`OK   ${label(statement)}`);
+    } catch (err) {
+      const code = err?.code;
+      const msg = String(err?.message ?? err);
+      if (ALREADY_EXISTS.has(code) || /already exists/i.test(msg)) {
+        console.log(`SKIP ${label(statement)} (already applied)`);
+      } else if (/CREATE EXTENSION/i.test(statement) && (NO_PRIVILEGE.has(code) || /permission denied/i.test(msg))) {
+        trgmAvailable = false;
+        console.log(`WARN ${label(statement)}: ${msg}`);
+      } else {
+        console.error(`FAIL ${label(statement)}: ${msg}`);
+        throw err;
+      }
+    }
+  }
+} finally {
+  await pool.end();
+}
+
+console.log("Done.");

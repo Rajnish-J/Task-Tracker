@@ -14,6 +14,21 @@ import {
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 
+import {
+  activityLogs,
+  bodyMetrics,
+  foodEntries,
+  foodImportBatches,
+  foodItems,
+  healthProfiles,
+  mealLogs,
+  waterLogs,
+} from "./health-schema";
+
+// Health module tables/relations, re-exported so lib/db/index.ts registers them
+// (db.query.healthProfiles etc.) and drizzle-kit picks them up from this entry.
+export * from "./health-schema";
+
 export const PRIORITY_VALUES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
 
 export const priorityEnum = pgEnum("Priority", PRIORITY_VALUES);
@@ -608,6 +623,21 @@ export const notificationsRelations = relations(notifications, ({ one }) => ({
     fields: [notifications.userId],
     references: [user.id],
   }),
+}));
+
+// User -> personal health rows. Defined here rather than in health-schema.ts:
+// relations(user, ...) reads `user` at load time, which would hit the import
+// cycle if health-schema.ts were evaluated first. The health tables are only
+// read inside the callback, so this side of the cycle is safe.
+export const userRelations = relations(user, ({ one, many }) => ({
+  healthProfile: one(healthProfiles),
+  customFoods: many(foodItems),
+  foodImportBatches: many(foodImportBatches),
+  mealLogs: many(mealLogs),
+  foodEntries: many(foodEntries),
+  waterLogs: many(waterLogs),
+  activityLogs: many(activityLogs),
+  bodyMetrics: many(bodyMetrics),
 }));
 
 export const storyTasksRelations = relations(storyTasks, ({ one }) => ({
