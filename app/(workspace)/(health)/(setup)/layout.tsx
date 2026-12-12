@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { HeartPulse, LayoutDashboard } from "lucide-react";
 
+import { GlowBackdrop } from "@/components/glow-backdrop";
 import { HealthProfileChip } from "@/components/health/health-profile-chip";
-import { HealthBackdrop } from "@/components/health/health-shell";
 import { HealthShellProvider } from "@/components/health/health-shell-context";
 import { requireHealthSession } from "@/lib/health/session";
 
@@ -33,7 +33,7 @@ export default async function HealthSetupLayout({
       unreadCount={0}
     >
       <div className="relative isolate flex min-h-svh flex-1 flex-col bg-background">
-        <HealthBackdrop />
+        <GlowBackdrop tone="health" />
         <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-4 md:px-6">
           <div className="flex items-center gap-2.5">
             <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/25">

@@ -1,5 +1,6 @@
 import { AppSidebar } from "@/components/app-sidebar";
 import { ChatWidget } from "@/components/chat/chat-widget";
+import { GlowBackdrop } from "@/components/glow-backdrop";
 import { HeaderSlotsProvider } from "@/components/header-slots";
 import { SiteHeader } from "@/components/site-header";
 import { SpaceProvider } from "@/components/space-context";
@@ -35,7 +36,15 @@ export function AppShell({
   return (
     <SpaceProvider teamId={teamId} role={role}>
       <HeaderSlotsProvider>
-        <SidebarProvider defaultOpen>
+        {/* Floating sidebar (see AppSidebar): 18rem keeps the card's inner
+            width at 16rem after the 16px inset on each side; the collapsed
+            rail is 56px wide, matching the health rail on tablets. */}
+        <SidebarProvider
+          defaultOpen
+          className="relative isolate bg-background"
+          style={{ "--sidebar-width": "18rem", "--sidebar-width-icon": "3.5rem" } as React.CSSProperties}
+        >
+          <GlowBackdrop tone="tasks" />
           <AppSidebar
             tree={tree}
             ungroupedProjects={ungroupedProjects}
@@ -53,7 +62,7 @@ export function AppShell({
               page with more than one screen of content) grew this container
               past the viewport and pushed the composer down with it, so the
               whole document scrolled instead of just each page's own region. */}
-          <SidebarInset className="h-svh min-w-0 overflow-hidden">
+          <SidebarInset className="h-svh min-w-0 overflow-hidden bg-transparent">
             <SiteHeader basePath={teamId ? `/teams/${teamId}` : ""} unreadCount={unreadCount} />
             {children}
           </SidebarInset>
