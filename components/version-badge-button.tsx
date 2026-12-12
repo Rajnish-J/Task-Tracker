@@ -25,20 +25,29 @@ function getServerSnapshot() {
   return false;
 }
 
+// True while the current release hasn't been opened in the release history.
+// useSyncExternalStore (not a lazy useState initializer) so the SSR pass and
+// the client's first render agree on `false` — reading localStorage directly
+// during a client render would mismatch the server-rendered HTML.
+export function useUnseenRelease(): boolean {
+  return React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+}
+
+export function markReleaseSeen() {
+  localStorage.setItem(SEEN_VERSION_KEY, CURRENT_VERSION);
+}
+
 // Static app-identity row in the sidebar header: name + version pill. Clicking
 // it opens the release history and marks the current version as seen, which
 // clears the "unseen release" dot on the pill.
 export function VersionBadgeButton() {
   const [open, setOpen] = React.useState(false);
-  // useSyncExternalStore (not a lazy useState initializer) so the SSR pass and
-  // the client's first render agree on `false` — reading localStorage directly
-  // during a client render would mismatch the server-rendered HTML.
-  const hasUnseen = React.useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const hasUnseen = useUnseenRelease();
 
   const handleOpenChange = (next: boolean) => {
     setOpen(next);
     if (next) {
-      localStorage.setItem(SEEN_VERSION_KEY, CURRENT_VERSION);
+      markReleaseSeen();
     }
   };
 
