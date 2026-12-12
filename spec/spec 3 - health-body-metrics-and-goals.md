@@ -102,6 +102,7 @@ A four-step wizard that creates the profile and the first body metric.
   - redirect `/health`
 - [ ] Preserve entered values on a server validation error (return field errors or use a client-side store).
 - [ ] Redirect to `/health` if onboarding is already complete.
+- [ ] Set `HEALTH_ONBOARDING_REQUIRED = true` in `app/(workspace)/(health)/(app)/layout.tsx` so incomplete profiles are sent to the wizard (spec 2 left it off).
 
 **Acceptance criteria**
 

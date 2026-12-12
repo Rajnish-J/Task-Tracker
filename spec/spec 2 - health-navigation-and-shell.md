@@ -151,7 +151,7 @@ Create `app/(workspace)/(health)/layout.tsx` as an async server component. It mu
 **Acceptance criteria**
 
 - [x] Signed-out visitors land on `/login`.
-- [x] Signed-in users without a completed profile land on `/health/onboarding`.
+- [ ] Signed-in users without a completed profile land on `/health/onboarding`. _(Built and verified, but switched off with `HEALTH_ONBOARDING_REQUIRED = false` in the `(app)` layout until spec 3 ships the wizard; otherwise every user would be stuck on the placeholder.)_
 - [x] A completed profile renders `/health` without a redirect loop.
 - [x] Team context cannot leak into health pages (no `teamId` cookie read).
 
@@ -332,7 +332,8 @@ Decisions made while building this spec, where it was ambiguous or could not wor
 3. **Responsive visibility via CSS.** The rail is `hidden md:flex` and the bottom bar is `md:hidden`, so nothing flashes during hydration. `useIsMobile()` is not used.
 4. **Minimal range filter now.** `HealthRangeFilter` is URL-driven: its links push history, and `HealthRangeCanonicalizer` replaces unknown `?range=` values. Spec 8 (HT-DASH-01) adds the transition and data wiring.
 5. **Registry started.** `lib/health/metrics.ts` holds labels, descriptions, routes, accents, icons, tab groups and nav items. Spec 8 adds units and aggregation keys to it.
-6. **Breadcrumb inside `HealthHeader`.** There is no `SiteHeader` and no `HeaderSlotsProvider`.
+6. **Onboarding gate off until spec 3.** With only a placeholder at `/health/onboarding` and no profiles in the database yet, the redirect locked everyone out of the module. `HEALTH_ONBOARDING_REQUIRED` in `(app)/layout.tsx` is `false` for now; spec 3 sets it to `true` together with the wizard.
+7. **Breadcrumb inside `HealthHeader`.** There is no `SiteHeader` and no `HeaderSlotsProvider`.
 
 Link rules: rail and bottom-bar links carry only the current `?range=` (settings carries none). Metric tabs and the range filter keep every param. The default range (`1d`) is left out of URLs.
 
