@@ -8,8 +8,10 @@ import { getCurrentUserId } from "@/lib/auth-session";
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
 import type { Sex } from "@/lib/health/constants";
 import { getHealthProfile } from "@/lib/health/data";
+import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import {
   applyRecalculatedTargetsCore,
+  createCustomFoodCore,
   deleteBodyMetricCore,
   HealthMutationError,
   saveBodyMetricCore,
@@ -20,6 +22,7 @@ import {
 import {
   activitySettingsSchema,
   bodyMetricSchema,
+  foodItemSchema,
   formDataToObject,
   goalSettingsSchema,
   HEALTH_SETTINGS_SECTIONS,
@@ -32,7 +35,8 @@ import {
 } from "@/lib/health/schemas";
 import { getHealthToday, getLatestAllowedLogDate } from "@/lib/health/today";
 
-// Server actions for the health profile, targets and body metrics (spec 3).
+// Server actions for the health profile, targets and body metrics (spec 3)
+// and the food catalog (spec 4).
 // Thin wrappers over lib/health/mutations.ts: parse FormData with the shared
 // Zod schemas, take the user from the session (never from the form), run the
 // core, revalidate every health page.
@@ -191,6 +195,29 @@ export async function applyRecalculatedTargets(): Promise<HealthActionResult<Hea
     const result = await applyRecalculatedTargetsCore(userId, await getHealthToday());
     revalidateHealth();
     return { ok: true, data: pickTargets(result) };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Food catalog (spec 4)
+// ---------------------------------------------------------------------------
+
+// Creates one of the user's own foods and returns it in the search-result
+// shape, so the combobox can select it straight away. Aliases arrive as one
+// comma-separated field; source and owner are never taken from the form.
+export async function createCustomFood(formData: FormData): Promise<HealthActionResult<FoodSearchResult>> {
+  const userId = await getCurrentUserId();
+  const raw = formDataToObject(formData);
+  const aliases = typeof raw.aliases === "string" ? raw.aliases.split(/[,;|]/).map((alias) => alias.trim()).filter(Boolean) : [];
+  const parsed = foodItemSchema.safeParse({ ...raw, aliases, source: null, sourceRef: null });
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+
+  try {
+    const food = await createCustomFoodCore(userId, parsed.data);
+    revalidatePath("/health/settings/foods");
+    return { ok: true, data: food };
   } catch (error) {
     return fromMutationError(error);
   }

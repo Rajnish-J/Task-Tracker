@@ -1,7 +1,7 @@
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { bodyMetrics, healthProfiles, type BodyMetric, type HealthProfile } from "@/lib/db/schema";
+import { bodyMetrics, foodItems, healthProfiles, type BodyMetric, type HealthProfile } from "@/lib/db/schema";
 import {
   calculateHealthTargets,
   HealthCalculationError,
@@ -11,11 +11,15 @@ import {
   type TargetCalculation,
 } from "@/lib/health/calculations";
 import type { ActivityLevel, HealthGoal, Sex, UnitSystem } from "@/lib/health/constants";
+import { toNormalizedFoodRow } from "@/lib/health/food-import";
+import { CUSTOM_FOOD_SOURCE, toFoodItemRow } from "@/lib/health/food-import-service";
+import { toSearchResult, type FoodSearchResult } from "@/lib/health/food-ranking";
 import {
   calorieFloorIssue,
   goalWeightIssue,
   type BodyMetricValues,
   type FieldErrors,
+  type FoodItemValues,
   type OnboardingValues,
 } from "@/lib/health/schemas";
 
@@ -209,4 +213,30 @@ export async function applyRecalculatedTargetsCore(userId: string, today: string
     .set({ ...pickTargets(result), targetsWeightKg: result.weightKg, targetsCalculatedAt: new Date() })
     .where(eq(healthProfiles.userId, userId));
   return result;
+}
+
+// ---------------------------------------------------------------------------
+// Custom foods (spec 4)
+// ---------------------------------------------------------------------------
+
+// Creates one of the user's own foods. ownerUserId always comes from the
+// caller, never the form. A second food with the same name and brand hits the
+// per-owner unique index and is reported on the name field.
+export async function createCustomFoodCore(userId: string, values: FoodItemValues): Promise<FoodSearchResult> {
+  const row = toNormalizedFoodRow(0, values, false);
+  const [created] = await db
+    .insert(foodItems)
+    .values({ ...toFoodItemRow(row, userId), source: CUSTOM_FOOD_SOURCE, sourceRef: null })
+    .onConflictDoNothing()
+    .returning();
+  if (!created) {
+    const message = `You already have a food called "${row.name}"${row.brand ? ` (${row.brand})` : ""}.`;
+    throw new HealthMutationError("invalid", message, { name: message });
+  }
+  return toSearchResult({
+    ...created,
+    category: row.category,
+    baseUnit: row.baseUnit,
+    isCustom: true,
+  });
 }

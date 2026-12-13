@@ -541,8 +541,13 @@ export function normalizeFoodRow(
   return { values: out, errors, warnings };
 }
 
-// Builds the stored row from validated values.
-function toNormalizedRow(row: number, values: ReturnType<typeof foodItemSchema.parse>, isVerified: boolean): NormalizedFoodRow {
+// Builds the stored row from validated foodItemSchema values. Also used by the
+// custom-food form, so both derive nameNormalized and searchText the same way.
+export function toNormalizedFoodRow(
+  row: number,
+  values: ReturnType<typeof foodItemSchema.parse>,
+  isVerified: boolean,
+): NormalizedFoodRow {
   const nutrients = Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, values[key] as number])) as Nutrients;
   return {
     row,
@@ -594,7 +599,7 @@ export function validateFoodRow(
   if (hasAllZeroNutrients(parsed.data as unknown as Partial<Nutrients>)) {
     warnings.push({ row: raw.row, message: "Every nutrient is 0. Check the values." });
   }
-  return { row: toNormalizedRow(raw.row, parsed.data, parseBoolean(raw.values.isVerified)), errors: [], warnings };
+  return { row: toNormalizedFoodRow(raw.row, parsed.data, parseBoolean(raw.values.isVerified)), errors: [], warnings };
 }
 
 // ---------------------------------------------------------------------------
