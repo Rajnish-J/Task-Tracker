@@ -1,12 +1,16 @@
-// Data-preserving apply of the health module schema (specs 1, 3 and 4).
+// Data-preserving apply of the health module schema (specs 1, 3, 4 and 7).
 // Runs every statement of each health migration individually, in order, so the
 // generated migrations stay the single source of truth:
 //   0005_health_module.sql        new tables, indexes, the pg_trgm extension
 //   0006_health_targets_basis.sql HealthProfile.targetsWeightKg/targetsCalculatedAt
 //   0007_health_food_import.sql   FoodImportBatch.userId nullable + per-owner
 //                                 custom-food unique index
-// All are additive (0007 only relaxes a NOT NULL); no task-tracker table is altered, so existing
-// users/projects/tasks are untouched.
+//   0008_health_activity.sql      ActivityLog.caloriesBurnedManual + bounded
+//                                 range and steps-or-duration CHECKs
+// 0005–0007 are additive (0007 only relaxes a NOT NULL). 0008 tightens
+// ActivityLog's CHECKs: it fails, changing nothing, if an existing row breaks
+// them (durationMin 0, or neither steps nor duration); fix those rows first.
+// No task-tracker table is altered, so existing users/projects/tasks are untouched.
 // Idempotent: "already exists" on a re-run is logged as SKIP, not a failure.
 // `npm run db:push` reaches the same tables on a fresh database (but needs the
 // pg_trgm extension to exist first); this script is the data-preserving path.
@@ -18,6 +22,13 @@
 // Rollback 0007 only (fails if a batch row has a null userId; delete those first):
 //   DROP INDEX IF EXISTS "FoodItem_owner_nameNormalized_brand_key";
 //   ALTER TABLE "FoodImportBatch" ALTER COLUMN "userId" SET NOT NULL;
+// Rollback 0008 only:
+//   ALTER TABLE "ActivityLog" DROP CONSTRAINT IF EXISTS "ActivityLog_steps_or_duration_check",
+//     DROP CONSTRAINT IF EXISTS "ActivityLog_values_range_check",
+//     DROP COLUMN IF EXISTS "caloriesBurnedManual";
+//   ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_values_nonnegative_check" CHECK (
+//     ("steps" is null or "steps" >= 0) and ("durationMin" is null or "durationMin" >= 0)
+//     and ("distanceKm" is null or "distanceKm" >= 0) and ("caloriesBurned" is null or "caloriesBurned" >= 0));
 // Rollback everything (drop in dependency order; keep pg_trgm if anything else uses it):
 //   DROP TABLE IF EXISTS "FoodEntry", "MealLog", "FoodImportBatch", "FoodItem",
 //     "WaterLog", "ActivityLog", "BodyMetric", "HealthProfile";
@@ -34,6 +45,7 @@ const MIGRATIONS = [
   new URL("../drizzle/0005_health_module.sql", import.meta.url),
   new URL("../drizzle/0006_health_targets_basis.sql", import.meta.url),
   new URL("../drizzle/0007_health_food_import.sql", import.meta.url),
+  new URL("../drizzle/0008_health_activity.sql", import.meta.url),
 ];
 
 // Postgres SQLSTATEs meaning "this object is already there".

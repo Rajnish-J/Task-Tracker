@@ -1,0 +1,616 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { Dumbbell, Footprints, Plus } from "lucide-react";
+import { toast } from "sonner";
+
+import { addActivity, updateActivity } from "@/app/health-actions";
+import { ChoiceGroup } from "@/components/health/choice-group";
+import { UnitInput } from "@/components/health/unit-input";
+import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
+import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  activityFields,
+  describeActivity,
+  describeFields,
+  incompatibleFields,
+  suggestDistanceKm,
+  type ActivityEntryRow,
+  type ActivityFieldKey,
+} from "@/lib/health/activity";
+import {
+  ACTIVITY_TYPE_LABELS,
+  ACTIVITY_TYPE_VALUES,
+  HEALTH_LIMITS,
+  INTENSITY_LABELS,
+  INTENSITY_VALUES,
+  type ActivityType,
+  type Intensity,
+} from "@/lib/health/constants";
+import { formatIsoDate } from "@/lib/health/dates";
+import { activityLogSchema, toFieldErrors, type FieldErrors } from "@/lib/health/schemas";
+import { isRedirectError } from "@/lib/toast-action";
+import { cn } from "@/lib/utils";
+
+// Log a walk's steps or a workout (spec 7 HT-ACT-01). One form for both: the
+// fields follow the chosen type (steps for walking/jogging/running; a required
+// duration and an intensity for workouts; no distance for gym or yoga).
+// Switching to a type that doesn't use a filled field asks before clearing it.
+// `?add=steps` and `?add=workout` open the add dialog; closing it removes the
+// parameter and keeps the range.
+
+const ACTIVITY = HEALTH_LIMITS.activity;
+
+export type ActivityDialogMode = "steps" | "workout";
+
+type FormState = {
+  type: ActivityType | null;
+  logDate: string;
+  steps: string;
+  durationMin: string;
+  distanceKm: string;
+  intensity: Intensity;
+  caloriesBurned: string;
+  notes: string;
+};
+
+function emptyState(today: string, type: ActivityType | null): FormState {
+  return {
+    type,
+    logDate: today,
+    steps: "",
+    durationMin: "",
+    distanceKm: "",
+    intensity: "moderate",
+    caloriesBurned: "",
+    notes: "",
+  };
+}
+
+function stateFromEntry(entry: ActivityEntryRow): FormState {
+  const text = (value: number | null) => (value === null ? "" : String(value));
+  return {
+    type: entry.type,
+    logDate: entry.logDate,
+    steps: text(entry.steps),
+    durationMin: text(entry.durationMin),
+    distanceKm: text(entry.distanceKm),
+    intensity: entry.intensity,
+    caloriesBurned: entry.caloriesBurnedManual ? text(entry.caloriesBurned) : "",
+    notes: entry.notes ?? "",
+  };
+}
+
+// What the server receives: only the fields the type uses.
+function toPayload(state: FormState, id?: string): Record<string, string> {
+  const fields = state.type ? activityFields(state.type) : null;
+  const payload: Record<string, string> = {
+    logDate: state.logDate,
+    type: state.type ?? "",
+    durationMin: state.durationMin,
+    intensity: state.intensity,
+    caloriesBurned: state.caloriesBurned,
+    notes: state.notes,
+  };
+  if (fields?.steps) payload.steps = state.steps;
+  if (fields?.distance) payload.distanceKm = state.distanceKm;
+  if (id) payload.id = id;
+  return payload;
+}
+
+function toFormData(payload: Record<string, string>): FormData {
+  const formData = new FormData();
+  for (const [key, value] of Object.entries(payload)) formData.set(key, value);
+  return formData;
+}
+
+function NumberField({
+  id,
+  label,
+  optional,
+  unit,
+  value,
+  onChange,
+  error,
+  hint,
+  inputMode = "numeric",
+  step,
+  autoFocus,
+}: {
+  id: string;
+  label: string;
+  optional?: boolean;
+  unit: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+  hint?: React.ReactNode;
+  inputMode?: "numeric" | "decimal";
+  step?: number;
+  autoFocus?: boolean;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        {label}
+        {optional ? <span className="ml-1 font-normal text-muted-foreground">(optional)</span> : null}
+      </label>
+      <UnitInput
+        id={id}
+        unit={unit}
+        inputMode={inputMode}
+        step={step}
+        min={0}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        autoFocus={autoFocus}
+        aria-invalid={Boolean(error)}
+        aria-describedby={error || hint ? `${id}-message` : undefined}
+      />
+      {error ? (
+        <p id={`${id}-message`} role="alert" className="text-xs text-destructive">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-message`} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+// The form body shared by the add and edit dialogs.
+function ActivityForm({
+  formId,
+  today,
+  state,
+  setState,
+  errors,
+}: {
+  formId: string;
+  today: string;
+  state: FormState;
+  setState: React.Dispatch<React.SetStateAction<FormState>>;
+  errors: FieldErrors;
+}) {
+  const [pendingSwitch, setPendingSwitch] = React.useState<{ type: ActivityType; clears: ActivityFieldKey[] } | null>(null);
+  const fields = state.type ? activityFields(state.type) : null;
+  const durationSet = state.durationMin.trim() !== "";
+  const showIntensity = fields !== null && (fields.durationRequired || durationSet);
+
+  const update = <K extends keyof FormState>(key: K, value: FormState[K]) =>
+    setState((current) => ({ ...current, [key]: value }));
+
+  function switchType(next: ActivityType, clears: readonly ActivityFieldKey[]) {
+    setPendingSwitch(null);
+    setState((current) => {
+      const out = { ...current, type: next };
+      for (const field of clears) out[field] = "";
+      return out;
+    });
+  }
+
+  function chooseType(next: ActivityType) {
+    if (next === state.type) return;
+    const clears = incompatibleFields(state, next);
+    if (clears.length === 0) switchType(next, clears);
+    else setPendingSwitch({ type: next, clears });
+  }
+
+  const stepsValue = Number(state.steps);
+  const suggestion =
+    fields?.steps && fields.distance && state.distanceKm.trim() === "" && state.steps.trim() !== "" && stepsValue > 0
+      ? suggestDistanceKm(stepsValue)
+      : null;
+
+  return (
+    <div className="space-y-5">
+      <ChoiceGroup
+        name="type"
+        legend="Activity"
+        variant="pill"
+        columns={4}
+        options={ACTIVITY_TYPE_VALUES.map((value) => ({ value, label: ACTIVITY_TYPE_LABELS[value] }))}
+        value={state.type ?? undefined}
+        onValueChange={chooseType}
+        error={errors.type}
+        errorId={`${formId}-type-error`}
+      />
+
+      {pendingSwitch ? (
+        <div role="alert" className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+          <p>
+            {ACTIVITY_TYPE_LABELS[pendingSwitch.type]} doesn&apos;t use {describeFields(pendingSwitch.clears)}. Switching
+            clears {pendingSwitch.clears.length === 1 ? "it" : "them"}.
+          </p>
+          <div className="flex gap-2">
+            <Button type="button" size="sm" onClick={() => switchType(pendingSwitch.type, pendingSwitch.clears)}>
+              Switch and clear
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setPendingSwitch(null)}>
+              Keep {state.type ? ACTIVITY_TYPE_LABELS[state.type] : "current"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <div className="space-y-1.5">
+        <label htmlFor={`${formId}-date`} className="text-sm font-medium">
+          Date
+        </label>
+        <DatePicker
+          id={`${formId}-date`}
+          name="logDate"
+          value={state.logDate}
+          onValueChange={(value) => update("logDate", value || today)}
+          max={today}
+          aria-invalid={Boolean(errors.logDate)}
+        />
+        {errors.logDate ? <p className="text-xs text-destructive">{errors.logDate}</p> : null}
+      </div>
+
+      {fields ? (
+        <div className="grid gap-4 sm:grid-cols-2">
+          {fields.steps ? (
+            <NumberField
+              id={`${formId}-steps`}
+              label="Steps"
+              optional={durationSet}
+              unit="steps"
+              value={state.steps}
+              onChange={(value) => update("steps", value)}
+              error={errors.steps}
+            />
+          ) : null}
+          <NumberField
+            id={`${formId}-duration`}
+            label="Duration"
+            optional={!fields.durationRequired}
+            unit="min"
+            value={state.durationMin}
+            onChange={(value) => update("durationMin", value)}
+            error={errors.durationMin}
+          />
+          {fields.distance ? (
+            <NumberField
+              id={`${formId}-distance`}
+              label="Distance"
+              optional
+              unit="km"
+              inputMode="decimal"
+              step={0.1}
+              value={state.distanceKm}
+              onChange={(value) => update("distanceKm", value)}
+              error={errors.distanceKm}
+              hint={
+                suggestion !== null ? (
+                  <>
+                    About {suggestion} km from your steps.{" "}
+                    <button
+                      type="button"
+                      className="font-medium text-foreground underline underline-offset-2"
+                      onClick={() => update("distanceKm", String(suggestion))}
+                    >
+                      Use it
+                    </button>
+                  </>
+                ) : null
+              }
+            />
+          ) : null}
+          <NumberField
+            id={`${formId}-calories`}
+            label="Calories burned"
+            optional
+            unit="kcal"
+            value={state.caloriesBurned}
+            onChange={(value) => update("caloriesBurned", value)}
+            error={errors.caloriesBurned}
+          />
+        </div>
+      ) : (
+        <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
+          Choose an activity to see its fields.
+        </p>
+      )}
+
+      {showIntensity ? (
+        <ChoiceGroup
+          name="intensity"
+          legend="Intensity"
+          variant="pill"
+          columns={3}
+          options={INTENSITY_VALUES.map((value) => ({ value, label: INTENSITY_LABELS[value] }))}
+          value={state.intensity}
+          onValueChange={(value) => update("intensity", value)}
+          error={errors.intensity}
+          errorId={`${formId}-intensity-error`}
+        />
+      ) : null}
+
+      {fields ? (
+        <div className="space-y-1.5">
+          <label htmlFor={`${formId}-notes`} className="text-sm font-medium">
+            Notes
+            <span className="ml-1 font-normal text-muted-foreground">
+              {state.type === "other" ? "(say what it was)" : "(optional)"}
+            </span>
+          </label>
+          <Textarea
+            id={`${formId}-notes`}
+            value={state.notes}
+            maxLength={ACTIVITY.notesMaxLength}
+            rows={2}
+            onChange={(event) => update("notes", event.target.value)}
+            aria-invalid={Boolean(errors.notes)}
+          />
+          <p className={cn("text-xs", errors.notes ? "text-destructive" : "text-muted-foreground")}>
+            {errors.notes ?? `${state.notes.length}/${ACTIVITY.notesMaxLength}`}
+          </p>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+// State, client-side validation and submit for one dialog.
+function useActivityForm({
+  today,
+  initial,
+  entryId,
+  onSaved,
+}: {
+  today: string;
+  initial: () => FormState;
+  entryId?: string;
+  onSaved: () => void;
+}) {
+  const router = useRouter();
+  const [state, setState] = React.useState<FormState>(initial);
+  const [serverErrors, setServerErrors] = React.useState<FieldErrors>({});
+  const [submitted, setSubmitted] = React.useState(false);
+  const [pending, startTransition] = React.useTransition();
+
+  const payload = toPayload(state, entryId);
+  const parsed = activityLogSchema(today).safeParse(payload);
+  const clientErrors = parsed.success ? {} : toFieldErrors(parsed.error);
+  // Before the first submit, only show errors for fields that hold something
+  // (a bad number), not "required" messages for fields not reached yet.
+  const visibleClientErrors = submitted
+    ? clientErrors
+    : Object.fromEntries(
+        Object.entries(clientErrors).filter(([key]) => (payload[key] ?? "").toString().trim() !== ""),
+      );
+  const errors = { ...visibleClientErrors, ...serverErrors };
+  const firstMissing = parsed.success ? null : (Object.values(clientErrors)[0] ?? null);
+
+  // A changed field drops the server's message for it.
+  const setStateAndClear: React.Dispatch<React.SetStateAction<FormState>> = (next) => {
+    setServerErrors({});
+    setState(next);
+  };
+
+  function reset(next: FormState) {
+    setState(next);
+    setServerErrors({});
+    setSubmitted(false);
+  }
+
+  function submit(event: React.FormEvent) {
+    event.preventDefault();
+    setSubmitted(true);
+    if (!parsed.success || pending) return;
+    const label = describeActivity(parsed.data);
+    startTransition(async () => {
+      try {
+        const formData = toFormData(payload);
+        const result = entryId ? await updateActivity(formData) : await addActivity(formData);
+        if (!result.ok) {
+          setServerErrors(result.fieldErrors);
+          if (Object.keys(result.fieldErrors).length === 0) toast.error(result.message);
+          return;
+        }
+        toast.success(entryId ? `Updated ${label}` : `Logged ${label}`);
+        onSaved();
+        router.refresh();
+      } catch (error) {
+        if (isRedirectError(error)) throw error;
+        toast.error("Couldn't save the activity. Please try again.");
+      }
+    });
+  }
+
+  return { state, setState: setStateAndClear, reset, errors, submit, pending, canSave: parsed.success && !pending, firstMissing, submitted };
+}
+
+function DialogBody({
+  formId,
+  title,
+  icon,
+  description,
+  today,
+  form,
+  submitLabel,
+  onCancel,
+}: {
+  formId: string;
+  title: string;
+  icon: React.ReactNode;
+  description: React.ReactNode;
+  today: string;
+  form: ReturnType<typeof useActivityForm>;
+  submitLabel: string;
+  onCancel: () => void;
+}) {
+  return (
+    <DialogContent
+      className={cn(
+        "flex max-h-[92dvh] flex-col gap-0 p-0 sm:max-w-lg",
+        // Phones: a full-height sheet.
+        "max-sm:top-0 max-sm:left-0 max-sm:h-dvh max-sm:max-h-none max-sm:max-w-none max-sm:translate-x-0 max-sm:translate-y-0 max-sm:rounded-none",
+      )}
+    >
+      <DialogHeader className="border-b p-4">
+        <DialogTitle className="flex items-center gap-2">
+          {icon}
+          {title}
+        </DialogTitle>
+        <DialogDescription>{description}</DialogDescription>
+      </DialogHeader>
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="max-h-[calc(92dvh-9rem)] max-sm:max-h-none">
+        <form id={formId} onSubmit={form.submit} noValidate className="p-4">
+          <ActivityForm formId={formId} today={today} state={form.state} setState={form.setState} errors={form.errors} />
+        </form>
+      </ScrollArea>
+      <DialogFooter className="m-0 shrink-0 items-center gap-2 rounded-b-xl border-t bg-muted/40 p-4">
+        {!form.canSave && !form.pending && form.firstMissing && !form.submitted ? (
+          <p className="mr-auto text-xs text-muted-foreground">{form.firstMissing}</p>
+        ) : null}
+        <Button type="button" variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" form={formId} disabled={!form.canSave}>
+          {form.pending ? "Saving..." : submitLabel}
+        </Button>
+      </DialogFooter>
+    </DialogContent>
+  );
+}
+
+// "+ Add steps" (walking, steps field first) or "+ Add workout" (no type
+// chosen, so nothing is logged by accident).
+export function ActivityLogDialog({
+  today,
+  mode,
+  deepLink = false,
+  trigger,
+}: {
+  today: string;
+  mode: ActivityDialogMode;
+  deepLink?: boolean;
+  // Replaces the default "Add steps" / "Add workout" button.
+  trigger?: React.ReactElement;
+}) {
+  const [addParam, clearAddParam] = useHealthDeepLink("add");
+  const [innerOpen, setInnerOpen] = React.useState(false);
+  const deepLinked = deepLink && addParam === mode;
+  const open = innerOpen || deepLinked;
+  const presetType = (): ActivityType | null => (mode === "steps" ? "walking" : null);
+
+  function setOpen(next: boolean) {
+    setInnerOpen(next);
+    if (!next && deepLinked) clearAddParam();
+  }
+
+  const form = useActivityForm({
+    today,
+    initial: () => emptyState(today, presetType()),
+    onSaved: () => setOpen(false),
+  });
+
+  // Fresh state on every open (render-time adjustment, not an effect).
+  const [wasOpen, setWasOpen] = React.useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) form.reset(emptyState(today, presetType()));
+  }
+
+  const formId = `activity-add-${mode}`;
+  const backfill = form.state.logDate !== today;
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger
+        render={
+          trigger ?? (
+            <Button size="sm">
+              <Plus />
+              {mode === "steps" ? "Add steps" : "Add workout"}
+            </Button>
+          )
+        }
+      />
+      <DialogBody
+        formId={formId}
+        title={mode === "steps" ? "Add steps" : "Add workout"}
+        icon={
+          mode === "steps" ? (
+            <Footprints className="size-4 text-violet-600 dark:text-violet-400" />
+          ) : (
+            <Dumbbell className="size-4 text-indigo-600 dark:text-indigo-400" />
+          )
+        }
+        description={
+          backfill
+            ? `Logging for ${formatIsoDate(form.state.logDate, { withYear: true })}.`
+            : mode === "steps"
+              ? "Enter today's steps. Add a duration or distance if you have them."
+              : "Pick what you did and how long it took."
+        }
+        today={today}
+        form={form}
+        submitLabel="Save"
+        onCancel={() => setOpen(false)}
+      />
+    </Dialog>
+  );
+}
+
+// Edits one entry: every field, the date included.
+export function ActivityEditDialog({
+  entry,
+  today,
+  open,
+  onOpenChange,
+}: {
+  entry: ActivityEntryRow | null;
+  today: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const form = useActivityForm({
+    today,
+    initial: () => (entry ? stateFromEntry(entry) : emptyState(today, null)),
+    entryId: entry?.id,
+    onSaved: () => onOpenChange(false),
+  });
+
+  // Fills the form from the row each time a (different) row is opened.
+  const [shownId, setShownId] = React.useState<string | null>(null);
+  const currentId = open ? (entry?.id ?? null) : null;
+  if (currentId !== shownId) {
+    setShownId(currentId);
+    if (entry && currentId) form.reset(stateFromEntry(entry));
+  }
+
+  return (
+    <Dialog open={open && entry !== null} onOpenChange={onOpenChange}>
+      {entry ? (
+        <DialogBody
+          formId={`activity-edit-${entry.id}`}
+          title="Edit activity"
+          icon={<Dumbbell className="size-4 text-muted-foreground" />}
+          description={`Logged ${formatIsoDate(entry.logDate, { withYear: true })}.`}
+          today={today}
+          form={form}
+          submitLabel="Save changes"
+          onCancel={() => onOpenChange(false)}
+        />
+      ) : null}
+    </Dialog>
+  );
+}

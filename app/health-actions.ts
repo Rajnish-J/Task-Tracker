@@ -21,6 +21,7 @@ import { importFoodRows, type FoodImportReport } from "@/lib/health/food-import-
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import { MASS_UNIT_VALUES, NUTRIENT_KEYS, NUTRIENTS, type MassUnit } from "@/lib/health/nutrients";
 import {
+  addActivityCore,
   addWaterCore,
   applyRecalculatedTargetsCore,
   createCustomFoodCore,
@@ -35,14 +36,17 @@ import {
   saveBodyMetricCore,
   saveOnboardingCore,
   updateFoodEntryCore,
+  updateActivityCore,
   updateHealthSettingsCore,
   updateMealLogCore,
   updateWaterCore,
   type HealthSettingsUpdate,
+  type SavedActivity,
   type SavedWater,
   type UpdatedEntry,
 } from "@/lib/health/mutations";
 import {
+  activityLogSchema,
   activitySettingsSchema,
   addWaterSchema,
   bodyMetricSchema,
@@ -70,7 +74,8 @@ import {
 } from "@/lib/health/undo-token";
 
 // Server actions for the health profile, targets and body metrics (spec 3),
-// the food catalog (spec 4), meal logging (spec 5) and water (spec 6).
+// the food catalog (spec 4), meal logging (spec 5), water (spec 6) and
+// activity (spec 7).
 // Thin wrappers over lib/health/mutations.ts: parse FormData with the shared
 // Zod schemas, take the user from the session (never from the form), run the
 // core, revalidate every health page.
@@ -578,4 +583,46 @@ export async function restoreWater(undoToken: string): Promise<HealthActionResul
   }
   revalidateHealth();
   return { ok: true, data: undefined };
+}
+
+// ---------------------------------------------------------------------------
+// Activity (spec 7)
+// ---------------------------------------------------------------------------
+//
+// Steps-only walks and timed workouts share one form and one table. Every
+// write revalidates the health layout, so the dashboard, /health/steps and
+// /health/activity all refresh.
+
+export type SaveActivityData = SavedActivity;
+
+async function parseActivity(formData: FormData) {
+  const [latest, today] = await Promise.all([getLatestAllowedLogDate(), getHealthToday()]);
+  return activityLogSchema(latest, today).safeParse(formDataToObject(formData));
+}
+
+export async function addActivity(formData: FormData): Promise<HealthActionResult<SaveActivityData>> {
+  const userId = await getCurrentUserId();
+  const parsed = await parseActivity(formData);
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  try {
+    const saved = await addActivityCore(userId, parsed.data);
+    revalidateHealth();
+    return { ok: true, data: saved };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function updateActivity(formData: FormData): Promise<HealthActionResult<SaveActivityData>> {
+  const userId = await getCurrentUserId();
+  const parsed = await parseActivity(formData);
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  if (!parsed.data.id) return invalid({}, "That entry no longer exists.");
+  try {
+    const saved = await updateActivityCore(userId, parsed.data);
+    revalidateHealth();
+    return { ok: true, data: saved };
+  } catch (error) {
+    return fromMutationError(error);
+  }
 }

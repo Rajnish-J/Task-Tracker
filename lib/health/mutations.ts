@@ -2,12 +2,14 @@ import { and, asc, count, desc, eq, inArray, isNull, lt, or, sql } from "drizzle
 
 import { db } from "@/lib/db";
 import {
+  activityLogs,
   bodyMetrics,
   foodEntries,
   foodItems,
   healthProfiles,
   mealLogs,
   waterLogs,
+  type ActivityLog,
   type BodyMetric,
   type FoodEntry,
   type FoodItem,
@@ -25,6 +27,7 @@ import {
 import {
   HEALTH_LIMITS,
   type ActivityLevel,
+  type ActivityType,
   type FoodBaseUnit,
   type FoodEntryUnit,
   type HealthGoal,
@@ -46,6 +49,7 @@ import {
 import {
   calorieFloorIssue,
   goalWeightIssue,
+  type ActivityLogValues,
   type AddWaterValues,
   type BodyMetricValues,
   type FieldErrors,
@@ -883,5 +887,89 @@ export async function restoreWaterCore(userId: string, water: DeletedWater): Pro
       .onConflictDoNothing()
       .returning({ id: waterLogs.id });
     return { restored: inserted.length > 0 };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Activity (spec 7)
+// ---------------------------------------------------------------------------
+//
+// One ActivityLog row per walk or workout; nothing is aggregated on write, so
+// day totals are sums over rows. Writes for one user take a transaction-scoped
+// advisory lock, so a merge never races an edit of the rows it merges.
+
+async function lockUserActivity(tx: Tx, userId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`health-activity:${userId}`}))`);
+}
+
+export type SavedActivity = {
+  id: string;
+  logDate: string;
+  type: ActivityType;
+  caloriesBurned: number | null;
+  caloriesBurnedManual: boolean;
+};
+
+// The columns an entry's form values set. Steps and minutes are already whole
+// numbers (the schema rounds them).
+function activityColumns(values: ActivityLogValues) {
+  const caloriesBurned = values.caloriesBurned ?? null;
+  return {
+    logDate: values.logDate,
+    type: values.type,
+    steps: values.steps ?? null,
+    durationMin: values.durationMin ?? null,
+    distanceKm: values.distanceKm ?? null,
+    intensity: values.intensity,
+    caloriesBurned,
+    caloriesBurnedManual: caloriesBurned !== null,
+    notes: values.notes ?? null,
+  };
+}
+
+function toSavedActivity(row: Pick<ActivityLog, "id" | "logDate" | "type" | "caloriesBurned" | "caloriesBurnedManual">): SavedActivity {
+  return {
+    id: row.id,
+    logDate: row.logDate,
+    type: row.type as ActivityType,
+    caloriesBurned: row.caloriesBurned,
+    caloriesBurnedManual: row.caloriesBurnedManual,
+  };
+}
+
+export async function addActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
+  return db.transaction(async (tx) => {
+    await lockUserActivity(tx, userId);
+    const [created] = await tx
+      .insert(activityLogs)
+      .values({ userId, ...activityColumns(values) })
+      .returning();
+    return toSavedActivity(created);
+  });
+}
+
+async function loadOwnedActivity(tx: Tx, userId: string, id: string): Promise<ActivityLog> {
+  const [row] = await tx
+    .select()
+    .from(activityLogs)
+    .where(and(eq(activityLogs.id, id), eq(activityLogs.userId, userId)))
+    .limit(1);
+  if (!row) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  return row;
+}
+
+// Replaces every field of one of the user's entries.
+export async function updateActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
+  if (!values.id) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  const id = values.id;
+  return db.transaction(async (tx) => {
+    await lockUserActivity(tx, userId);
+    const row = await loadOwnedActivity(tx, userId, id);
+    const [updated] = await tx
+      .update(activityLogs)
+      .set(activityColumns(values))
+      .where(eq(activityLogs.id, row.id))
+      .returning();
+    return toSavedActivity(updated);
   });
 }

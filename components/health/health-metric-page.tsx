@@ -8,10 +8,13 @@ import { HEALTH_METRICS, type HealthMetricKey } from "@/lib/health/metrics";
 export function HealthMetricPage({
   metric,
   comingIn,
+  actions,
 }: {
   metric: HealthMetricKey;
   // Which later spec fills this page, e.g. "spec 5".
   comingIn: string;
+  // Header actions, e.g. an add button that works before the page does.
+  actions?: React.ReactNode;
 }) {
   const config = HEALTH_METRICS[metric];
   const tabs =
@@ -19,7 +22,7 @@ export function HealthMetricPage({
 
   return (
     <>
-      <HealthHeader title={config.label} description={config.description} tabs={tabs} />
+      <HealthHeader title={config.label} description={config.description} tabs={tabs} actions={actions} />
       <HealthPagePlaceholder
         icon={config.icon}
         accent={config.accent}

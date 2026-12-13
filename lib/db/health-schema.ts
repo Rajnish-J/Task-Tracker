@@ -425,7 +425,12 @@ export const waterLogs = pgTable(
 );
 
 // Steps-only rows (steps set, durationMin null) and timed workouts share this
-// table. Cross-field consistency is enforced in spec 10.
+// table. The bounds match HEALTH_LIMITS.activity (migration 0008); speed and
+// cadence rules need several fields and live in lib/health/activity.ts.
+//
+// caloriesBurnedManual: false means caloriesBurned is the server's MET
+// estimate (or null when there is nothing to estimate from) and is recomputed
+// when the entry changes; true means the user typed it and it is kept as is.
 export const activityLogs = pgTable(
   "ActivityLog",
   {
@@ -438,6 +443,7 @@ export const activityLogs = pgTable(
     distanceKm: real("distanceKm"),
     intensity: text("intensity").notNull().default("moderate"), // Intensity
     caloriesBurned: integer("caloriesBurned"),
+    caloriesBurnedManual: boolean("caloriesBurnedManual").notNull().default(false),
     notes: text("notes"),
     ...timestamps(),
   },
@@ -446,12 +452,13 @@ export const activityLogs = pgTable(
     check("ActivityLog_type_check", inValues(table.type, ACTIVITY_TYPE_VALUES)),
     check("ActivityLog_intensity_check", inValues(table.intensity, INTENSITY_VALUES)),
     check(
-      "ActivityLog_values_nonnegative_check",
-      sql`${nullOr(table.steps, sql`${table.steps} >= 0`)}
-        and ${nullOr(table.durationMin, sql`${table.durationMin} >= 0`)}
-        and ${nullOr(table.distanceKm, sql`${table.distanceKm} >= 0`)}
-        and ${nullOr(table.caloriesBurned, sql`${table.caloriesBurned} >= 0`)}`,
+      "ActivityLog_values_range_check",
+      sql`${nullOr(table.steps, sql`${table.steps} between 0 and 100000`)}
+        and ${nullOr(table.durationMin, sql`${table.durationMin} between 1 and 1440`)}
+        and ${nullOr(table.distanceKm, sql`${table.distanceKm} between 0 and 500`)}
+        and ${nullOr(table.caloriesBurned, sql`${table.caloriesBurned} between 0 and 10000`)}`,
     ),
+    check("ActivityLog_steps_or_duration_check", sql`${table.steps} is not null or ${table.durationMin} is not null`),
   ],
 );
 
