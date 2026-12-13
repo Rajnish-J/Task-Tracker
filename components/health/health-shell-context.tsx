@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { HealthRangeTransitionProvider } from "@/components/health/health-range-transition";
 import { HealthTzSync } from "@/components/health/health-tz-sync";
 
 export type HealthShellUser = {
@@ -29,7 +30,7 @@ export function HealthShellProvider({
   return (
     <HealthShellContext.Provider value={value}>
       <HealthTzSync />
-      {children}
+      <HealthRangeTransitionProvider>{children}</HealthRangeTransitionProvider>
     </HealthShellContext.Provider>
   );
 }
