@@ -85,6 +85,12 @@
   --sidebar-ring: oklch(0.708 0 0);
 }
 
+/* User-selected app font (Settings → Appearance, see components/font-provider.tsx).
+   No data-font attribute means the Ubuntu default from :root above. */
+:root[data-font="poppins"] {
+  --font-sans: var(--font-poppins), "Segoe UI", Arial, sans-serif;
+}
+
 .dark {
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
