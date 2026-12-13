@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   aboutYouSchema,
+  addWaterSchema,
   bodyMetricSchema,
   foodEntrySchema,
   foodEntryUpdateSchema,
@@ -11,6 +12,7 @@ import {
   profileSettingsSchema,
   targetsSchemaFor,
   toFieldErrors,
+  updateWaterSchema,
 } from "@/lib/health/schemas";
 
 const TODAY = "2026-12-12";
@@ -236,5 +238,44 @@ describe("foodEntrySchema", () => {
     expect(errorsOf(foodEntryUpdateSchema.safeParse({ entryId: "", quantity: "1", unit: "piece", mealType: "dinner" }))).toHaveProperty(
       "entryId",
     );
+  });
+});
+
+describe("addWaterSchema", () => {
+  it("accepts a whole amount from 1 to 5,000 ml and defaults the date to today", () => {
+    expect(addWaterSchema(TODAY).safeParse({ amountMl: "500" })).toMatchObject({
+      success: true,
+      data: { amountMl: 500, logDate: TODAY },
+    });
+    expect(addWaterSchema(TODAY).safeParse({ amountMl: "1", logDate: "" }).success).toBe(true);
+    expect(addWaterSchema(TODAY).safeParse({ amountMl: 5000 }).success).toBe(true);
+  });
+
+  it("rejects zero, negative, too large, decimal and text amounts", () => {
+    for (const amountMl of ["0", "-250", "5001", "250.5", "abc", ""]) {
+      expect(errorsOf(addWaterSchema(TODAY).safeParse({ amountMl }))).toHaveProperty("amountMl");
+    }
+  });
+
+  it("allows a backfill but not a future date", () => {
+    expect(addWaterSchema(TODAY).safeParse({ amountMl: "250", logDate: "2026-12-11" }).success).toBe(true);
+    expect(errorsOf(addWaterSchema(TODAY).safeParse({ amountMl: "250", logDate: "2026-12-13" }))).toMatchObject({
+      logDate: "The date can't be in the future.",
+    });
+  });
+
+  it("defaults to the user's today even when the latest allowed date is later", () => {
+    expect(addWaterSchema("2026-12-13", TODAY).safeParse({ amountMl: "250" })).toMatchObject({
+      success: true,
+      data: { logDate: TODAY },
+    });
+  });
+});
+
+describe("updateWaterSchema", () => {
+  it("needs an id and a valid amount", () => {
+    expect(updateWaterSchema.safeParse({ id: "w1", amountMl: "750" })).toMatchObject({ success: true, data: { amountMl: 750 } });
+    expect(errorsOf(updateWaterSchema.safeParse({ id: "", amountMl: "750" }))).toHaveProperty("id");
+    expect(errorsOf(updateWaterSchema.safeParse({ id: "w1", amountMl: "0" }))).toHaveProperty("amountMl");
   });
 });
