@@ -2,24 +2,33 @@
 
 import * as React from "react";
 
+import { HealthAddChooserDialog } from "@/components/health/health-add-chooser";
 import { ADD_REGISTRY, type HealthAddData } from "@/components/health/health-add-registry";
 import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
-import { parseAddParam, type HealthAddTarget } from "@/lib/health/metrics";
+import { parseAddParam, type AddKind, type HealthAddTarget } from "@/lib/health/metrics";
 
 // Owns the one add dialog of the health module (spec 9 HT-ADD-01). Every
 // "+ Add" calls openAdd(); the provider mounts only the requested dialog, so
 // two add dialogs can never stack, and unmounts it once its close animation
 // ends. Focus then goes back to the button that opened it.
+//
+// openAdd() with no target starts at the "What are you adding?" step
+// (HT-ADD-02); choosing swaps the chooser for that form inside the same
+// flow, and the form's back arrow returns to the chooser.
+
+type OpenStatus = "open" | "closing";
 
 type AddState =
   | { status: "idle" }
   // "closing" keeps the dialog mounted while it animates out.
-  | { status: "open" | "closing"; target: HealthAddTarget; fromLink: boolean };
+  | { status: OpenStatus; step: "choose"; fromLink: boolean }
+  | { status: OpenStatus; step: "form"; target: HealthAddTarget; fromChooser: boolean; fromLink: boolean };
 
 type HealthAddContextValue = {
   // True while a dialog is open: add buttons disable themselves.
   isOpen: boolean;
-  openAdd: (target: HealthAddTarget) => void;
+  // No target: the dashboard chooser.
+  openAdd: (target?: HealthAddTarget) => void;
 };
 
 const HealthAddContext = React.createContext<HealthAddContextValue | null>(null);
@@ -47,15 +56,38 @@ export function HealthAddProvider({ data, children }: { data: HealthAddData; chi
     const target = parseAddParam(addParam);
     if (!target) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- opening from the URL has to wait for mount
-    setState((current) => (current.status === "idle" ? { status: "open", target, fromLink: true } : current));
+    setState((current) =>
+      current.status === "idle" ? { status: "open", step: "form", target, fromChooser: false, fromLink: true } : current,
+    );
   }, [addParam]);
 
-  const openAdd = React.useCallback((target: HealthAddTarget) => {
+  const openAdd = React.useCallback((target?: HealthAddTarget) => {
     const now = Date.now();
     if (now - lastOpenAt.current < REOPEN_GUARD_MS) return;
     lastOpenAt.current = now;
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    setState((current) => (current.status === "idle" ? { status: "open", target, fromLink: false } : current));
+    setState((current) => {
+      if (current.status !== "idle") return current;
+      return target
+        ? { status: "open", step: "form", target, fromChooser: false, fromLink: false }
+        : { status: "open", step: "choose", fromLink: false };
+    });
+  }, []);
+
+  const choose = React.useCallback((kind: AddKind) => {
+    setState((current) =>
+      current.status === "open" && current.step === "choose"
+        ? { status: "open", step: "form", target: { kind }, fromChooser: true, fromLink: current.fromLink }
+        : current,
+    );
+  }, []);
+
+  const backToChooser = React.useCallback(() => {
+    setState((current) =>
+      current.status === "open" && current.step === "form" && current.fromChooser
+        ? { status: "open", step: "choose", fromLink: current.fromLink }
+        : current,
+    );
   }, []);
 
   const onOpenChange = React.useCallback(
@@ -77,20 +109,34 @@ export function HealthAddProvider({ data, children }: { data: HealthAddData; chi
 
   const value = React.useMemo(() => ({ isOpen: state.status === "open", openAdd }), [state.status, openAdd]);
 
-  const Dialog = state.status === "idle" ? null : ADD_REGISTRY[state.target.kind];
+  let dialog: React.ReactNode = null;
+  if (state.status !== "idle" && state.step === "choose") {
+    dialog = (
+      <HealthAddChooserDialog
+        open={state.status === "open"}
+        onOpenChange={onOpenChange}
+        onOpenChangeComplete={onOpenChangeComplete}
+        onChoose={choose}
+      />
+    );
+  } else if (state.status !== "idle") {
+    const Form = ADD_REGISTRY[state.target.kind];
+    dialog = (
+      <Form
+        target={state.target}
+        data={data}
+        open={state.status === "open"}
+        onOpenChange={onOpenChange}
+        onOpenChangeComplete={onOpenChangeComplete}
+        onBack={state.fromChooser ? backToChooser : undefined}
+      />
+    );
+  }
 
   return (
     <HealthAddContext.Provider value={value}>
       {children}
-      {Dialog && state.status !== "idle" ? (
-        <Dialog
-          target={state.target}
-          data={data}
-          open={state.status === "open"}
-          onOpenChange={onOpenChange}
-          onOpenChangeComplete={onOpenChangeComplete}
-        />
-      ) : null}
+      {dialog}
     </HealthAddContext.Provider>
   );
 }

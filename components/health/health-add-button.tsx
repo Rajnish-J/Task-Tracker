@@ -4,10 +4,10 @@ import * as React from "react";
 import { usePathname } from "next/navigation";
 import { Plus } from "lucide-react";
 
-import { HealthAddChooser } from "@/components/health/health-add-chooser";
 import { useHealthAdd } from "@/components/health/health-add-provider";
 import { preloadAddDialog } from "@/components/health/health-add-registry";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
 import {
   HEALTH_ADD_OPTIONS,
   HEALTH_METRICS,
@@ -60,15 +60,14 @@ export function HealthAddButton({
   const preset = presetProp ?? fromMetric?.preset;
 
   if (isHealthAddHidden(pathname)) return null;
-  if (!kind) return <HealthAddChooser />;
 
-  const label = labelProp ?? fromMetric?.label ?? HEALTH_ADD_OPTIONS[kind].action;
+  const label = labelProp ?? fromMetric?.label ?? (kind ? HEALTH_ADD_OPTIONS[kind].action : "Add");
   const triggerProps = {
     disabled: isOpen,
     "aria-haspopup": "dialog" as const,
-    onClick: () => openAdd({ kind, preset }),
-    onPointerEnter: () => preloadAddDialog(kind),
-    onFocus: () => preloadAddDialog(kind),
+    onClick: () => openAdd(kind ? { kind, preset } : undefined),
+    onPointerEnter: () => kind && preloadAddDialog(kind),
+    onFocus: () => kind && preloadAddDialog(kind),
   };
 
   if (render) return React.cloneElement(render, triggerProps);
@@ -79,7 +78,8 @@ export function HealthAddButton({
       variant={variant}
       size={size ?? (iconOnly ? "icon-sm" : "sm")}
       aria-label={iconOnly ? label : undefined}
-      className={className}
+      // The dashboard's chooser button is the round pill of spec 8.
+      className={cn(!kind && "rounded-full", className)}
       {...triggerProps}
     >
       <Plus />
