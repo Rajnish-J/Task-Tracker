@@ -69,7 +69,7 @@ export default async function HealthDashboardPage({
         </div>
       </div>
       {/* Spec 8 (HT-DASH-03) moves this card into the dashboard card grid. */}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <WaterSummaryCard summary={summarizeWater(water, from, to, hydration.value)} target={hydration} range={range} />
       </div>
       <div className="mt-4">

@@ -35,7 +35,7 @@ export function WaterSummaryCard({
   const href = buildHealthHref(HEALTH_METRICS.water.href, new URLSearchParams({ range }));
 
   return (
-    <div className="relative rounded-xl border bg-card/80 text-card-foreground shadow-xs backdrop-blur">
+    <div className="relative min-w-0 rounded-xl border bg-card/80 text-card-foreground shadow-xs backdrop-blur">
       <Link
         href={href}
         className="group flex items-center gap-4 rounded-xl p-4 pr-14 outline-none transition-colors hover:bg-muted/30 focus-visible:ring-3 focus-visible:ring-ring/50"
