@@ -3,9 +3,14 @@ import { describe, expect, it } from "vitest";
 import {
   activityFields,
   describeActivity,
+  formatKm,
   formatMinutes,
   incompatibleFields,
+  stepHistoryFrom,
+  stepTarget,
   suggestDistanceKm,
+  summarizeSteps,
+  type ActivityEntryRow,
 } from "@/lib/health/activity";
 import {
   autoCaloriesBurned,
@@ -16,6 +21,7 @@ import {
   wasEstimatedFromSteps,
 } from "@/lib/health/calculations";
 import { ACTIVITY_TYPE_VALUES, INTENSITY_VALUES } from "@/lib/health/constants";
+import { addDaysIso } from "@/lib/health/dates";
 import { ACTIVITY_REQUIRED_MESSAGES, activityLogSchema, toFieldErrors } from "@/lib/health/schemas";
 
 const TODAY = "2026-12-13";
@@ -188,5 +194,126 @@ describe("burn weight and auto burn", () => {
     expect(wasEstimatedFromSteps({ durationMin: null, caloriesBurned: 245, caloriesBurnedManual: true })).toBe(false);
     expect(wasEstimatedFromSteps({ durationMin: 30, caloriesBurned: 245, caloriesBurnedManual: false })).toBe(false);
     expect(wasEstimatedFromSteps({ durationMin: null, caloriesBurned: null, caloriesBurnedManual: false })).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HT-ACT-03 · Steps detail page
+// ---------------------------------------------------------------------------
+
+let rowId = 0;
+function row(logDate: string, fields: Partial<ActivityEntryRow> = {}): ActivityEntryRow {
+  rowId += 1;
+  return {
+    id: `a${rowId}`,
+    logDate,
+    type: "walking",
+    steps: null,
+    durationMin: null,
+    distanceKm: null,
+    intensity: "moderate",
+    caloriesBurned: null,
+    caloriesBurnedManual: false,
+    notes: null,
+    createdAt: `${logDate}T0${rowId % 10}:00:00.000Z`,
+    ...fields,
+  };
+}
+
+const day = (offset: number) => addDaysIso(TODAY, offset);
+
+describe("summarizeSteps (HT-ACT-03)", () => {
+  it("sums several entries a day and zero-fills days without steps", () => {
+    const summary = summarizeSteps(
+      [row(day(0), { steps: 3000 }), row(day(0), { steps: 2500 }), row(day(-2), { steps: 9000 })],
+      day(-2),
+      day(0),
+      8000,
+    );
+    expect(summary.series).toEqual([
+      { date: day(-2), value: 9000 },
+      { date: day(-1), value: 0 },
+      { date: day(0), value: 5500 },
+    ]);
+    expect(summary.total).toBe(14500);
+    expect(summary.average).toBeCloseTo(14500 / 3);
+    expect(summary.entries.map((entry) => entry.steps)).toEqual([2500, 3000, 9000]);
+  });
+
+  it("ignores rows without steps (workouts)", () => {
+    const summary = summarizeSteps([row(day(0), { type: "gym", durationMin: 45 })], day(0), day(0), 8000);
+    expect(summary.total).toBe(0);
+    expect(summary.entries).toEqual([]);
+    expect(summary.best).toBeNull();
+  });
+
+  it("finds the best day and consistency for 7, 14 and 30 days", () => {
+    // Target met every third day, best day 10 days ago.
+    const rows = Array.from({ length: 30 }, (_, i) =>
+      row(day(-i), { steps: i === 10 ? 15000 : i % 3 === 0 ? 8000 : 4000 }),
+    );
+    const at = (days: number) => summarizeSteps(rows, day(-(days - 1)), day(0), 8000, stepHistoryFrom(day(-(days - 1)), day(0)));
+
+    const week = at(7);
+    expect(week.best).toEqual({ date: day(0), value: 8000 });
+    expect(week.daysMet).toBe(3); // days 0, 3, 6
+    expect(week.consistencyPct).toBe(43);
+
+    const fortnight = at(14);
+    expect(fortnight.best).toEqual({ date: day(-10), value: 15000 });
+    expect(fortnight.daysMet).toBe(6); // 0, 3, 6, 9, 10, 12
+    expect(fortnight.consistencyPct).toBe(43);
+
+    const month = at(30);
+    expect(month.daysMet).toBe(11); // ten multiples of 3 below 30, plus day 10
+    expect(month.consistencyPct).toBe(37);
+  });
+
+  it("counts the streak back from today, and a day without steps breaks it", () => {
+    const rows = [row(day(0), { steps: 9000 }), row(day(-1), { steps: 8000 }), row(day(-3), { steps: 12000 })];
+    const summary = summarizeSteps(rows, day(-6), day(0), 8000, day(-29));
+    expect(summary.streak).toBe(2);
+    expect(summary.streakCapped).toBe(false);
+  });
+
+  it("treats today as in progress for the streak", () => {
+    const rows = [row(day(0), { steps: 1200 }), row(day(-1), { steps: 8000 }), row(day(-2), { steps: 8100 })];
+    expect(summarizeSteps(rows, day(0), day(0), 8000, day(-29)).streak).toBe(2);
+  });
+
+  it("reports a streak that reaches the start of the loaded history as capped", () => {
+    const rows = Array.from({ length: 30 }, (_, i) => row(day(-i), { steps: 10000 }));
+    const summary = summarizeSteps(rows, day(-6), day(0), 8000, day(-29));
+    expect(summary.streak).toBe(30);
+    expect(summary.streakCapped).toBe(true);
+  });
+
+  it("averages the last 7 days from history, even for a 1-day range", () => {
+    const rows = Array.from({ length: 7 }, (_, i) => row(day(-i), { steps: 7000 }));
+    const summary = summarizeSteps(rows, day(0), day(0), 8000, stepHistoryFrom(day(0), day(0)));
+    expect(summary.total).toBe(7000);
+    expect(summary.average7).toBe(7000);
+    expect(summary.entries).toHaveLength(1);
+  });
+
+  it("flags a day above 100,000 steps as suspicious", () => {
+    const summary = summarizeSteps(
+      [row(day(0), { steps: 70000 }), row(day(0), { steps: 50000 })],
+      day(0),
+      day(0),
+      8000,
+    );
+    expect(summary.suspicious).toEqual([{ date: day(0), value: 120000 }]);
+  });
+
+  it("uses the profile's step target, or 8,000", () => {
+    expect(stepTarget({ stepTarget: 10000 })).toMatchObject({ value: 10000, source: "profile" });
+    expect(stepTarget(null)).toMatchObject({ value: 8000, source: "default" });
+  });
+
+  it("shows a missing distance as a dash, not 0 km", () => {
+    expect(formatKm(null)).toBe("—");
+    expect(formatKm(0)).toBe("0 km");
+    expect(formatKm(6.4)).toBe("6.4 km");
   });
 });

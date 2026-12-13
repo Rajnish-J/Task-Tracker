@@ -1,6 +1,6 @@
 import { ProgressRing } from "@/components/health/progress-ring";
 import { Card, CardContent } from "@/components/ui/card";
-import { HEALTH_ACCENT_CLASSES, type HealthAccent } from "@/lib/health/metrics";
+import { HEALTH_ACCENT_CLASSES, isWholeUnit, type HealthAccent } from "@/lib/health/metrics";
 import { targetProgress, type DailyTarget } from "@/lib/health/nutrition";
 import { cn } from "@/lib/utils";
 
@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 // negative "remaining".
 
 function format(value: number, unit: string): string {
-  const decimals = unit === "kcal" || unit === "ml" ? 0 : 1;
+  const decimals = isWholeUnit(unit) ? 0 : 1;
   return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: decimals }).format(value)} ${unit}`;
 }
 

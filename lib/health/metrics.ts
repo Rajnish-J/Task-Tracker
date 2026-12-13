@@ -337,3 +337,9 @@ export function matchesHealthRoute(pathname: string, route: string): boolean {
 export function isHealthNavItemActive(item: HealthNavItem, pathname: string): boolean {
   return item.routes.some((route) => matchesHealthRoute(pathname, route));
 }
+
+// Units shown as whole numbers in heroes and charts; nutrients in grams keep
+// one decimal.
+export function isWholeUnit(unit: string): boolean {
+  return unit === "kcal" || unit === "ml" || unit === "steps" || unit === "min";
+}

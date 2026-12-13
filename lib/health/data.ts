@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, max, or, sql } fro
 
 import { getCurrentUserId } from "@/lib/auth-session";
 import { db } from "@/lib/db";
+import { toActivityEntryRow, type ActivityEntryRow } from "@/lib/health/activity";
 import { resolveBurnWeight, type BurnWeight } from "@/lib/health/calculations";
 import {
   activityLogs,
@@ -459,6 +460,19 @@ export const getMealForEdit = cache(async (mealLogId: string): Promise<MealForEd
 export const getBurnWeight = cache(async (): Promise<BurnWeight> => {
   const [latest, profile] = await Promise.all([getLatestBodyMetric(), getHealthProfile()]);
   return resolveBurnWeight(latest?.weightKg, profile?.currentWeightKg);
+});
+
+// Every activity entry logged from–to (inclusive), oldest first. The steps
+// page, the workouts page and both dashboard cards summarise these rows, so
+// their totals always agree.
+export const getActivityLogs = cache(async (from: string, to: string): Promise<ActivityEntryRow[]> => {
+  const userId = await getCurrentUserId();
+  const rows = await db
+    .select()
+    .from(activityLogs)
+    .where(and(eq(activityLogs.userId, userId), gte(activityLogs.logDate, from), lte(activityLogs.logDate, to)))
+    .orderBy(asc(activityLogs.logDate), asc(activityLogs.createdAt), asc(activityLogs.id));
+  return rows.map(toActivityEntryRow);
 });
 
 // ---------------------------------------------------------------------------

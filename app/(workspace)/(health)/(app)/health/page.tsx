@@ -5,9 +5,13 @@ import { GoalProgressCard } from "@/components/health/goal-progress-card";
 import { HealthHeader } from "@/components/health/health-header";
 import { HealthInsights } from "@/components/health/health-insights";
 import { HealthPagePlaceholder } from "@/components/health/health-page-placeholder";
+import { StepsSummaryCard } from "@/components/health/steps-summary-card";
 import { WaterSummaryCard } from "@/components/health/water-summary-card";
+import { stepHistoryFrom, stepTarget, summarizeSteps } from "@/lib/health/activity";
 import { HEALTH_PROFILE_DEFAULTS, type HealthGoal } from "@/lib/health/constants";
 import {
+  getActivityLogs,
+  getBurnWeight,
   getDailyInsightTotals,
   getHealthProfile,
   getLatestBodyMetric,
@@ -34,14 +38,18 @@ export default async function HealthDashboardPage({
   const today = await getHealthToday();
   const insightFrom = addDaysIso(today, -(INSIGHT_WINDOW_DAYS - 1));
   const { from, to } = rangeBounds(range, today);
-  const [profile, history, latest, daily, water] = await Promise.all([
+  const activityFrom = stepHistoryFrom(from, to);
+  const [profile, history, latest, daily, water, activity, burnWeight] = await Promise.all([
     getHealthProfile(),
     getWeightHistory(),
     getLatestBodyMetric(),
     getDailyInsightTotals(insightFrom, today),
     getWaterLogs(from, to),
+    getActivityLogs(activityFrom, to),
+    getBurnWeight(),
   ]);
   const hydration = waterTarget(profile);
+  const steps = stepTarget(profile);
 
   const progress = goalProgress(
     {
@@ -68,9 +76,16 @@ export default async function HealthDashboardPage({
           <HealthInsights insights={insights} windowDays={INSIGHT_WINDOW_DAYS} />
         </div>
       </div>
-      {/* Spec 8 (HT-DASH-03) moves this card into the dashboard card grid. */}
+      {/* Spec 8 (HT-DASH-03) moves these cards into the dashboard card grid. */}
       <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <WaterSummaryCard summary={summarizeWater(water, from, to, hydration.value)} target={hydration} range={range} />
+        <StepsSummaryCard
+          summary={summarizeSteps(activity, from, to, steps.value, activityFrom)}
+          target={steps}
+          range={range}
+          today={today}
+          burnWeight={burnWeight}
+        />
       </div>
       <div className="mt-4">
         <HealthPagePlaceholder

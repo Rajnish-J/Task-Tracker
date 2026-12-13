@@ -1,10 +1,13 @@
 import {
   ACTIVITY_TYPE_LABELS,
   HEALTH_LIMITS,
+  HEALTH_PROFILE_DEFAULTS,
   isStepActivityType,
   type ActivityType,
   type Intensity,
 } from "./constants";
+import { addDaysIso, eachDayIso } from "./dates";
+import type { DailyTarget, DailyValue } from "./nutrition";
 
 // Pure activity rules and summaries (spec 7). The mutations, the steps and
 // workouts pages, the dashboard cards and the log dialog all go through these,
@@ -31,6 +34,35 @@ export type ActivityEntryRow = {
   // ISO timestamp.
   createdAt: string;
 };
+
+// A stored row as the pages and dialogs use it.
+export function toActivityEntryRow(row: {
+  id: string;
+  logDate: string;
+  type: string;
+  steps: number | null;
+  durationMin: number | null;
+  distanceKm: number | null;
+  intensity: string;
+  caloriesBurned: number | null;
+  caloriesBurnedManual: boolean;
+  notes: string | null;
+  createdAt: Date;
+}): ActivityEntryRow {
+  return {
+    id: row.id,
+    logDate: row.logDate,
+    type: row.type as ActivityType,
+    steps: row.steps,
+    durationMin: row.durationMin,
+    distanceKm: row.distanceKm,
+    intensity: row.intensity as Intensity,
+    caloriesBurned: row.caloriesBurned,
+    caloriesBurnedManual: row.caloriesBurnedManual,
+    notes: row.notes,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Form fields per type (HT-ACT-01)
@@ -122,4 +154,113 @@ export function describeActivity(entry: {
   if (entry.durationMin !== null) return `${formatMinutes(entry.durationMin)} of ${label.toLowerCase()}`;
   if (entry.steps !== null) return formatSteps(entry.steps);
   return label;
+}
+
+// Newest day first; within a day, the latest logged first.
+export function compareActivityEntriesDesc(a: ActivityEntryRow, b: ActivityEntryRow): number {
+  if (a.logDate !== b.logDate) return a.logDate < b.logDate ? 1 : -1;
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Steps (HT-ACT-03)
+// ---------------------------------------------------------------------------
+
+// The daily step target: the profile's, or 8,000 without a profile.
+export function stepTarget(profile: { stepTarget?: number | null } | null | undefined): DailyTarget {
+  const value = profile?.stepTarget;
+  if (typeof value === "number" && value > 0) return { value, kind: "target", source: "profile" };
+  return { value: HEALTH_PROFILE_DEFAULTS.stepTarget, kind: "target", source: "default" };
+}
+
+// Days loaded before the range so the 7-day average and the streak can look
+// back further than a short range.
+export const STEP_HISTORY_DAYS = 30;
+
+// The first day to load for a steps summary ending `to`.
+export function stepHistoryFrom(from: string, to: string): string {
+  const historyFrom = addDaysIso(to, -(STEP_HISTORY_DAYS - 1));
+  return historyFrom < from ? historyFrom : from;
+}
+
+export type StepsSummary = {
+  total: number;
+  // Per day over the range.
+  average: number;
+  days: number;
+  // Average of the last 7 days ending `to` (from the loaded history).
+  average7: number;
+  // One point per day from–to, 0 for a day without steps.
+  series: DailyValue[];
+  // The range's highest day (the latest of tied days), or null when no day
+  // has steps.
+  best: DailyValue | null;
+  // Days in the range at or above the target, and that as a % of all days.
+  daysMet: number;
+  consistencyPct: number;
+  // Consecutive days at or above the target, ending `to`. `to` itself counts
+  // as in progress: when it isn't met yet, the streak ends the day before.
+  streak: number;
+  // True when the streak reaches back to the start of the loaded history, so
+  // it may be longer ("30+ days").
+  streakCapped: boolean;
+  // Days above the suspicious-day line (e.g. 120,000 steps), newest first.
+  suspicious: DailyValue[];
+  // Entries with steps in the range, newest first.
+  entries: ActivityEntryRow[];
+};
+
+// Everything the steps page and the dashboard Steps card show, from one set of
+// rows. Several entries on one day are summed (morning + evening walks).
+// `historyFrom` is the first day the rows were loaded from (see
+// stepHistoryFrom); rows before `from` only feed the 7-day average and the
+// streak.
+export function summarizeSteps(
+  rows: readonly ActivityEntryRow[],
+  from: string,
+  to: string,
+  target: number,
+  historyFrom: string = from,
+): StepsSummary {
+  const historyStart = historyFrom < from ? historyFrom : from;
+  const stepRows = rows.filter((row) => row.steps !== null && row.logDate >= historyStart && row.logDate <= to);
+  const byDate = new Map<string, number>();
+  for (const row of stepRows) byDate.set(row.logDate, (byDate.get(row.logDate) ?? 0) + (row.steps ?? 0));
+
+  const dates = eachDayIso(from, to);
+  const series = dates.map((date) => ({ date, value: byDate.get(date) ?? 0 }));
+  const total = series.reduce((sum, point) => sum + point.value, 0);
+
+  const best = series.reduce<DailyValue | null>(
+    (top, point) => (point.value > 0 && (top === null || point.value >= top.value) ? point : top),
+    null,
+  );
+  const met = (value: number) => target > 0 && value >= target;
+  const daysMet = series.filter((point) => met(point.value)).length;
+
+  const last7 = eachDayIso(addDaysIso(to, -6), to);
+  const average7 = last7.reduce((sum, date) => sum + (byDate.get(date) ?? 0), 0) / last7.length;
+
+  let day = met(byDate.get(to) ?? 0) ? to : addDaysIso(to, -1);
+  let streak = 0;
+  while (day >= historyStart && met(byDate.get(day) ?? 0)) {
+    streak += 1;
+    day = addDaysIso(day, -1);
+  }
+
+  return {
+    total,
+    average: dates.length > 0 ? total / dates.length : 0,
+    days: dates.length,
+    average7,
+    series,
+    best,
+    daysMet,
+    consistencyPct: dates.length > 0 ? Math.round((daysMet / dates.length) * 100) : 0,
+    streak,
+    streakCapped: streak > 0 && day < historyStart,
+    suspicious: [...series].reverse().filter((point) => point.value > ACTIVITY.suspiciousDailySteps),
+    entries: stepRows.filter((row) => row.logDate >= from).sort(compareActivityEntriesDesc),
+  };
 }
