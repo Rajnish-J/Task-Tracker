@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Plus } from "lucide-react";
 
 import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
+import { HealthAddChooser } from "@/components/health/health-add-chooser";
 import { HealthAddDialogs } from "@/components/health/health-add-dialogs";
 import { GoalProgressCard } from "@/components/health/goal-progress-card";
 import { HealthDashboardCharts } from "@/components/health/health-charts";
@@ -10,6 +11,7 @@ import { HealthDashboardEmpty } from "@/components/health/health-dashboard-empty
 import { HealthDashboardSkeleton } from "@/components/health/health-dashboard-skeleton";
 import { HealthHeader } from "@/components/health/health-header";
 import { HealthInsights } from "@/components/health/health-insights";
+import { HealthRecentActivity } from "@/components/health/health-recent-activity";
 import { HealthRangeSummary } from "@/components/health/health-range-summary";
 import { HealthRangePending } from "@/components/health/health-range-transition";
 import { WaterQuickAddPopover } from "@/components/health/water-quick-add";
@@ -21,6 +23,7 @@ import {
   getDailyInsightTotals,
   getHealthDashboardData,
   getHealthProfile,
+  getHealthRecentActivity,
   getLatestBodyMetric,
   getRecentFoods,
   getWeightHistory,
@@ -28,7 +31,7 @@ import {
 import { addDaysIso } from "@/lib/health/dates";
 import { buildInsights, goalProgress, INSIGHT_WINDOW_DAYS } from "@/lib/health/progress";
 import { parseHealthRange } from "@/lib/health/range";
-import { getHealthToday } from "@/lib/health/today";
+import { getHealthTimeZone, getHealthToday } from "@/lib/health/today";
 import { toPrefill } from "@/lib/health/view-data";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +46,7 @@ export default async function HealthDashboardPage({
   const { range } = parseHealthRange((await searchParams).range);
   const today = await getHealthToday();
   const insightFrom = addDaysIso(today, -(INSIGHT_WINDOW_DAYS - 1));
-  const [data, profile, history, latest, daily, burnWeight, recentFoods] = await Promise.all([
+  const [data, profile, history, latest, daily, burnWeight, recentFoods, recent, timeZone] = await Promise.all([
     getHealthDashboardData(range),
     getHealthProfile(),
     getWeightHistory(),
@@ -51,6 +54,8 @@ export default async function HealthDashboardPage({
     getDailyInsightTotals(insightFrom, today),
     getBurnWeight(),
     getRecentFoods(),
+    getHealthRecentActivity(today),
+    getHealthTimeZone(),
   ]);
 
   const progress = goalProgress(
@@ -75,7 +80,11 @@ export default async function HealthDashboardPage({
 
   return (
     <>
-      <HealthHeader title="Dashboard" description="Your nutrition, hydration, activity and weight at a glance." />
+      <HealthHeader
+        title="Dashboard"
+        description="Your nutrition, hydration, activity and weight at a glance."
+        actions={<HealthAddChooser />}
+      />
       <HealthRangePending fallback={<HealthDashboardSkeleton />}>
         <HealthRangeSummary range={data.range} className="mb-4" />
         {data.hasLogs ? (
@@ -111,6 +120,9 @@ export default async function HealthDashboardPage({
             />
           </div>
         ) : null}
+        <div className="mt-6">
+          <HealthRecentActivity recent={recent} range={range} today={today} timeZone={timeZone} />
+        </div>
       </HealthRangePending>
       <HealthAddDialogs today={today} burnWeight={burnWeight} recentFoods={recentFoods} latestWeighIn={toPrefill(latest)} />
     </>

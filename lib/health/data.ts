@@ -629,3 +629,65 @@ export async function getHealthEntries({
     }
   }
 }
+
+// The newest logs of each kind, whatever the range (spec 8 HT-DASH-07): every
+// list is a bounded `order by … desc limit n` query, never the whole history.
+export type RecentMeal = { id: string; mealType: MealType; items: number; calories: number; createdAt: string };
+export type RecentWater = { id: string; logDate: string; amountMl: number; loggedAt: string };
+
+export type HealthRecentActivity = {
+  // Today's meals, earliest first.
+  meals: RecentMeal[];
+  water: RecentWater[];
+  // Steps entries and workouts alike, newest first.
+  activity: ActivityEntryRow[];
+  latestWeighIn: BodyMetric | null;
+};
+
+export const RECENT_LIMITS = { meals: 5, water: 5, activity: 3 } as const;
+
+export const getHealthRecentActivity = cache(async (today: string): Promise<HealthRecentActivity> => {
+  const userId = await getCurrentUserId();
+  const [meals, water, activity, latestWeighIn] = await Promise.all([
+    db
+      .select({
+        id: mealLogs.id,
+        mealType: mealLogs.mealType,
+        createdAt: mealLogs.createdAt,
+        items: sql<number>`count(${foodEntries.id})`.mapWith(Number),
+        calories: sumNumber(foodEntries.calories),
+      })
+      .from(mealLogs)
+      .leftJoin(foodEntries, eq(foodEntries.mealLogId, mealLogs.id))
+      .where(and(eq(mealLogs.userId, userId), eq(mealLogs.logDate, today)))
+      .groupBy(mealLogs.id)
+      .orderBy(asc(mealLogs.createdAt))
+      .limit(RECENT_LIMITS.meals),
+    db
+      .select({ id: waterLogs.id, logDate: waterLogs.logDate, amountMl: waterLogs.amountMl, loggedAt: waterLogs.loggedAt })
+      .from(waterLogs)
+      .where(eq(waterLogs.userId, userId))
+      .orderBy(desc(waterLogs.loggedAt), desc(waterLogs.id))
+      .limit(RECENT_LIMITS.water),
+    db
+      .select()
+      .from(activityLogs)
+      .where(eq(activityLogs.userId, userId))
+      .orderBy(desc(activityLogs.logDate), desc(activityLogs.createdAt), desc(activityLogs.id))
+      .limit(RECENT_LIMITS.activity),
+    getLatestBodyMetric(),
+  ]);
+
+  return {
+    meals: meals.map((meal) => ({
+      id: meal.id,
+      mealType: meal.mealType as MealType,
+      items: meal.items,
+      calories: meal.calories,
+      createdAt: meal.createdAt.toISOString(),
+    })),
+    water: water.map((row) => ({ ...row, loggedAt: row.loggedAt.toISOString() })),
+    activity: activity.map(toActivityEntryRow),
+    latestWeighIn,
+  };
+});
