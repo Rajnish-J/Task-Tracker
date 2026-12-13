@@ -15,6 +15,8 @@ import {
   HealthCalculationError,
   isBelowCalorieFloor,
   needsRecalculation,
+  roundNutrient,
+  scaleNutrients,
   tryCalculateHealthTargets,
   type TargetInput,
 } from "@/lib/health/calculations";
@@ -269,5 +271,47 @@ describe("calculateBmi", () => {
     expect(calculateBmi(78, 175)).toEqual({ value: 25.5, category: "overweight" });
     expect(calculateBmi(65, 175)).toEqual({ value: 21.2, category: "healthy" });
     expect(calculateBmi(0, 175)).toBeNull();
+  });
+});
+
+describe("scaleNutrients", () => {
+  const roti = { baseUnit: "g" as const, servingSizeG: 40, calories: 297, proteinG: 9.8, carbsG: 46.4, fatG: 7.5 };
+  const milk = { baseUnit: "ml" as const, servingSizeG: 200, calories: 58, proteinG: 3.1 };
+
+  it("converts pieces with the serving size", () => {
+    const result = scaleNutrients(roti, 2, "piece");
+    expect(result).toMatchObject({ ok: true, quantityInBase: 80 });
+    if (!result.ok) throw new Error("expected ok");
+    expect(result.calories).toBeCloseTo(237.6);
+    expect(roundNutrient("calories", result.calories!)).toBe(238);
+    expect(roundNutrient("proteinG", result.proteinG!)).toBe(7.8);
+  });
+
+  it("scales grams and ml in the food's base unit", () => {
+    expect(scaleNutrients(roti, 150, "g")).toMatchObject({ ok: true, quantityInBase: 150, calories: 445.5 });
+    expect(scaleNutrients(milk, 250, "ml")).toMatchObject({ ok: true, quantityInBase: 250, calories: 145 });
+  });
+
+  it("only returns the nutrients the food has", () => {
+    const result = scaleNutrients(milk, 100, "ml");
+    expect(result).not.toHaveProperty("fatG");
+  });
+
+  it("blocks a unit that doesn't match the base unit", () => {
+    expect(scaleNutrients(milk, 100, "g")).toMatchObject({ ok: false, reason: "unit_mismatch" });
+    expect(scaleNutrients(roti, 100, "ml")).toMatchObject({ ok: false, reason: "unit_mismatch" });
+  });
+
+  it("needs a serving size for pieces", () => {
+    expect(scaleNutrients({ ...roti, servingSizeG: null }, 1, "piece")).toMatchObject({ ok: false, reason: "no_serving_size" });
+  });
+
+  it("rejects quantities ≤ 0 and above 5,000 g/ml", () => {
+    expect(scaleNutrients(roti, 0, "g")).toMatchObject({ ok: false, reason: "quantity_out_of_range" });
+    expect(scaleNutrients(roti, -1, "g")).toMatchObject({ ok: false, reason: "quantity_out_of_range" });
+    expect(scaleNutrients(roti, Number.NaN, "g")).toMatchObject({ ok: false, reason: "quantity_out_of_range" });
+    expect(scaleNutrients(roti, 5001, "g")).toMatchObject({ ok: false, reason: "quantity_out_of_range" });
+    expect(scaleNutrients(roti, 126, "piece")).toMatchObject({ ok: false, reason: "quantity_out_of_range" });
+    expect(scaleNutrients(roti, 5000, "g")).toMatchObject({ ok: true });
   });
 });

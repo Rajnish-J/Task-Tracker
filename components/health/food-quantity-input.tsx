@@ -1,0 +1,174 @@
+"use client";
+
+import * as React from "react";
+import { AlertCircle } from "lucide-react";
+
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { scaleNutrients, type ScaledNutrients } from "@/lib/health/calculations";
+import { HEALTH_LIMITS, type FoodEntryUnit } from "@/lib/health/constants";
+import { formatNutrientValue } from "@/lib/health/food-format";
+import type { FoodSearchResult } from "@/lib/health/food-ranking";
+import type { NutrientKey } from "@/lib/health/nutrients";
+import { cn } from "@/lib/utils";
+
+// Quantity + unit for one selected food, with a live nutrient preview
+// (spec 4 HT-FOOD-06). Pieces convert through the food's serving size; g/ml
+// must match its base unit, and a mismatch is explained instead of guessed.
+// The parent receives every change; `scaled.ok` false means "don't submit".
+
+export type FoodQuantityValue = {
+  food: FoodSearchResult;
+  quantity: number;
+  unit: FoodEntryUnit;
+  scaled: ScaledNutrients;
+};
+
+const PREVIEW: { key: NutrientKey; label: string; unit: string }[] = [
+  { key: "calories", label: "Calories", unit: "kcal" },
+  { key: "proteinG", label: "Protein", unit: "g" },
+  { key: "carbsG", label: "Carbs", unit: "g" },
+  { key: "fatG", label: "Fat", unit: "g" },
+  { key: "sugarG", label: "Sugar", unit: "g" },
+  { key: "fiberG", label: "Fiber", unit: "g" },
+];
+
+function defaultsFor(food: FoodSearchResult): { quantity: string; unit: FoodEntryUnit } {
+  return food.servingSizeG ? { quantity: "1", unit: "piece" } : { quantity: "100", unit: food.baseUnit };
+}
+
+function parseQuantity(text: string): number {
+  return text.trim() === "" ? Number.NaN : Number(text);
+}
+
+export function FoodQuantityInput({
+  food,
+  onChange,
+  idPrefix = "food-quantity",
+  className,
+}: {
+  food: FoodSearchResult;
+  onChange?: (value: FoodQuantityValue) => void;
+  idPrefix?: string;
+  className?: string;
+}) {
+  const [state, setState] = React.useState(() => ({ foodId: food.id, ...defaultsFor(food) }));
+  // A different food resets to its defaults (render-time state adjustment).
+  if (state.foodId !== food.id) setState({ foodId: food.id, ...defaultsFor(food) });
+
+  const quantity = parseQuantity(state.quantity);
+  const scaled = React.useMemo(() => scaleNutrients(food, quantity, state.unit), [food, quantity, state.unit]);
+
+  const onChangeRef = React.useRef(onChange);
+  React.useEffect(() => {
+    onChangeRef.current = onChange;
+  });
+  React.useEffect(() => {
+    onChangeRef.current?.({ food, quantity, unit: state.unit, scaled });
+  }, [food, quantity, state.unit, scaled]);
+
+  const unitItems = [
+    { value: "g", label: "g" },
+    { value: "ml", label: "ml" },
+    ...(food.servingSizeG
+      ? [{ value: "piece", label: `${food.servingLabel?.replace(/^1\s+/, "") || "piece"} (${food.servingSizeG} ${food.baseUnit})` }]
+      : []),
+  ];
+
+  const chips: { label: string; quantity: string; unit: FoodEntryUnit }[] = [
+    { label: `50 ${food.baseUnit}`, quantity: "50", unit: food.baseUnit },
+    { label: `100 ${food.baseUnit}`, quantity: "100", unit: food.baseUnit },
+    ...(food.servingSizeG ? [{ label: food.servingLabel || "1 piece", quantity: "1", unit: "piece" as const }] : []),
+    ...(food.servingSizeG ? [{ label: "2 pieces", quantity: "2", unit: "piece" as const }] : []),
+  ];
+
+  const set = (patch: Partial<{ quantity: string; unit: FoodEntryUnit }>) => setState((prev) => ({ ...prev, ...patch }));
+  const quantityId = `${idPrefix}-quantity`;
+  const messageId = `${idPrefix}-message`;
+
+  return (
+    <div className={cn("space-y-3", className)}>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="space-y-1.5">
+          <label htmlFor={quantityId} className="text-sm font-medium">
+            Quantity
+          </label>
+          <Input
+            id={quantityId}
+            type="number"
+            inputMode="decimal"
+            min={0}
+            step="any"
+            max={HEALTH_LIMITS.food.quantity.max}
+            value={state.quantity}
+            aria-invalid={!scaled.ok || undefined}
+            aria-describedby={!scaled.ok ? messageId : undefined}
+            onChange={(event) => set({ quantity: event.target.value })}
+            className="h-9 w-28 tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+          />
+        </div>
+        <div className="space-y-1.5">
+          <span className="sr-only" id={`${idPrefix}-unit-label`}>
+            Unit
+          </span>
+          <Select items={unitItems} value={state.unit} onValueChange={(next) => next && set({ unit: next as FoodEntryUnit })}>
+            <SelectTrigger aria-labelledby={`${idPrefix}-unit-label`} className="h-9 min-w-24">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {unitItems.map((item) => (
+                <SelectItem key={item.value} value={item.value}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-wrap gap-1.5 pb-0.5">
+          {chips.map((chip) => {
+            const active = chip.quantity === state.quantity && chip.unit === state.unit;
+            return (
+              <button
+                key={chip.label}
+                type="button"
+                aria-pressed={active}
+                onClick={() => set({ quantity: chip.quantity, unit: chip.unit })}
+                className={cn(
+                  "h-7 rounded-full border px-2.5 text-xs font-medium transition-colors hover:bg-muted",
+                  active && "border-primary bg-primary/10 text-primary hover:bg-primary/15",
+                )}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {scaled.ok ? (
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            {formatNutrientValue("proteinG", scaled.quantityInBase)} {food.baseUnit}
+            {state.unit === "piece" ? ` (${state.quantity} × ${food.servingSizeG} ${food.baseUnit})` : ""}
+          </p>
+          <dl className="grid grid-cols-3 gap-2 sm:grid-cols-6" aria-live="polite">
+            {PREVIEW.map(({ key, label, unit }) => (
+              <div key={key} className="rounded-lg border bg-muted/30 px-2.5 py-2">
+                <dt className="text-[11px] text-muted-foreground">{label}</dt>
+                <dd className="text-sm font-semibold tabular-nums">
+                  {formatNutrientValue(key, scaled[key] ?? 0)}
+                  <span className="ml-0.5 text-xs font-normal text-muted-foreground">{unit}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ) : (
+        <p id={messageId} role="alert" className="flex items-center gap-2 text-sm text-destructive">
+          <AlertCircle className="size-4 shrink-0" />
+          {scaled.message}
+        </p>
+      )}
+    </div>
+  );
+}

@@ -2,17 +2,17 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Activity, AlertTriangle, Database, Download, Ruler, Scale, Target, Upload, UserRound } from "lucide-react";
+import { Activity, Database, Download, Ruler, Scale, Target, Upload, UserRound } from "lucide-react";
 
 import { updateHealthSettings } from "@/app/health-actions";
 import { BodyMetricDialog, type BodyMetricPrefill } from "@/components/health/body-metric-dialog";
 import { ChoiceGroup } from "@/components/health/choice-group";
+import { HealthSection, HealthWarning } from "@/components/health/health-section";
 import { FieldMessage, HealthField, HealthForm, HealthSubmitButton, useHealthField, useHealthForm } from "@/components/health/health-form";
 import { RecalculateHint, RecalculateTargetsDialog, type RecalculationPreview } from "@/components/health/recalculate-targets-dialog";
 import { TargetFields } from "@/components/health/target-fields";
 import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
 import { HEALTH_TARGET_KEYS, type HealthTargetKey } from "@/lib/health/calculations";
 import {
@@ -31,7 +31,6 @@ import {
   type Sex,
 } from "@/lib/health/constants";
 import { addDaysIso } from "@/lib/health/dates";
-import { cn } from "@/lib/utils";
 
 export type HealthSettingsData = {
   today: string;
@@ -68,7 +67,7 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
         </div>
       ) : null}
 
-      <Section icon={UserRound} title="Profile" description="Used to calculate your energy needs.">
+      <HealthSection icon={UserRound} title="Profile" description="Used to calculate your energy needs.">
         <HealthForm key={`profile-${version}`} action={updateHealthSettings} idPrefix="settings-profile" successMessage="Profile saved" className="space-y-5">
           <input type="hidden" name="section" value="profile" />
           <DobField today={today} defaultValue={profile.dateOfBirth ?? ""} />
@@ -99,17 +98,17 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
           </div>
           <SectionFooter />
         </HealthForm>
-      </Section>
+      </HealthSection>
 
-      <Section icon={Target} title="Goal" description="Changing your goal doesn't touch your targets until you recalculate.">
+      <HealthSection icon={Target} title="Goal" description="Changing your goal doesn't touch your targets until you recalculate.">
         <HealthForm key={`goal-${version}`} action={updateHealthSettings} idPrefix="settings-goal" successMessage="Goal saved" className="space-y-5">
           <input type="hidden" name="section" value="goal" />
           <GoalFields profile={profile} />
           <SectionFooter />
         </HealthForm>
-      </Section>
+      </HealthSection>
 
-      <Section
+      <HealthSection
         id="targets"
         className="xl:col-span-2"
         icon={Target}
@@ -120,10 +119,10 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
         <HealthForm key={`targets-${version}`} action={updateHealthSettings} idPrefix="settings-targets" successMessage="Targets saved" className="space-y-5">
           <input type="hidden" name="section" value="targets" />
           {belowFloor ? (
-            <Warning>
+            <HealthWarning>
               Your calorie target is below the safe minimum of {floor.toLocaleString("en-US")} kcal for your profile.
               Raise it or recalculate.
-            </Warning>
+            </HealthWarning>
           ) : null}
           {outOfDate && !belowFloor ? (
             <p className="text-xs text-muted-foreground">
@@ -134,9 +133,9 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
           <TargetsInputs targets={targets} calculated={preview} />
           <SectionFooter label="Save targets" />
         </HealthForm>
-      </Section>
+      </HealthSection>
 
-      <Section icon={Activity} title="Activity level" description="How active a typical week is.">
+      <HealthSection icon={Activity} title="Activity level" description="How active a typical week is.">
         <HealthForm key={`activity-${version}`} action={updateHealthSettings} idPrefix="settings-activity" successMessage="Activity level saved" className="space-y-5">
           <input type="hidden" name="section" value="activity" />
           <ErrorAwareChoice
@@ -152,10 +151,10 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
           />
           <SectionFooter />
         </HealthForm>
-      </Section>
+      </HealthSection>
 
       <div className="space-y-6">
-        <Section icon={Ruler} title="Units" description="Imperial units are planned for a later release.">
+        <HealthSection icon={Ruler} title="Units" description="Imperial units are planned for a later release.">
           {/* Metric is the only unit system today, so there is nothing to save. */}
           <fieldset className="space-y-2">
               <legend className="sr-only">Unit system</legend>
@@ -168,9 +167,9 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
                 Imperial (lb, in, fl oz) · coming later
               </label>
             </fieldset>
-        </Section>
+        </HealthSection>
 
-        <Section icon={Database} title="Data" description="Your health data stays personal to your account.">
+        <HealthSection icon={Database} title="Data" description="Your health data stays personal to your account.">
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
               <Upload />
@@ -185,45 +184,9 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
               Weigh-ins (CSV)
             </Button>
           </div>
-        </Section>
+        </HealthSection>
       </div>
     </div>
-  );
-}
-
-function Section({
-  id,
-  className,
-  icon: Icon,
-  title,
-  description,
-  action,
-  children,
-}: {
-  id?: string;
-  className?: string;
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  description: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <Card id={id} className={cn("scroll-mt-6 bg-card/80 backdrop-blur", className)}>
-      <CardHeader className="flex flex-row items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-500/15 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300">
-            <Icon className="size-4" />
-          </span>
-          <div>
-            <CardTitle className="text-base">{title}</CardTitle>
-            <CardDescription>{description}</CardDescription>
-          </div>
-        </div>
-        {action}
-      </CardHeader>
-      <CardContent>{children}</CardContent>
-    </Card>
   );
 }
 
@@ -232,15 +195,6 @@ function SectionFooter({ label = "Save" }: { label?: string }) {
     <div className="flex justify-end border-t pt-4">
       <HealthSubmitButton size="sm">{label}</HealthSubmitButton>
     </div>
-  );
-}
-
-function Warning({ children }: { children: React.ReactNode }) {
-  return (
-    <p role="status" className="flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200">
-      <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-      <span>{children}</span>
-    </p>
   );
 }
 
