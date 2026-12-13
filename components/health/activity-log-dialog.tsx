@@ -333,6 +333,7 @@ function ActivityForm({
   state,
   setState,
   errors,
+  autoFocusSteps = false,
 }: {
   formId: string;
   today: string;
@@ -340,6 +341,8 @@ function ActivityForm({
   state: FormState;
   setState: React.Dispatch<React.SetStateAction<FormState>>;
   errors: FieldErrors;
+  // "Add steps" opens with the cursor in the steps field.
+  autoFocusSteps?: boolean;
 }) {
   const [pendingSwitch, setPendingSwitch] = React.useState<{ type: ActivityType; clears: ActivityFieldKey[] } | null>(null);
   const fields = state.type ? activityFields(state.type) : null;
@@ -430,6 +433,7 @@ function ActivityForm({
               value={state.steps}
               onChange={(value) => update("steps", value)}
               error={errors.steps}
+              autoFocus={autoFocusSteps}
             />
           ) : null}
           <NumberField
@@ -628,6 +632,7 @@ function DialogBody({
   submitLabel,
   onCancel,
   onBack,
+  autoFocusSteps,
 }: {
   formId: string;
   title: string;
@@ -639,6 +644,7 @@ function DialogBody({
   submitLabel: string;
   onCancel: () => void;
   onBack?: () => void;
+  autoFocusSteps?: boolean;
 }) {
   return (
     <DialogContent
@@ -665,6 +671,7 @@ function DialogBody({
             state={form.state}
             setState={form.setState}
             errors={form.errors}
+            autoFocusSteps={autoFocusSteps}
           />
           {form.warnings.length > 0 ? (
             <p
@@ -702,12 +709,15 @@ export function ActivityLogDialog({
   onOpenChange,
   onOpenChangeComplete,
   onBack,
+  defaultLogDate,
   trigger,
 }: {
   today: string;
   // The weight the burn preview uses (the server uses the same).
   burnWeight: BurnWeight;
   mode: ActivityDialogMode;
+  // A page's preset date (applied on open); today otherwise.
+  defaultLogDate?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onOpenChangeComplete?: (open: boolean) => void;
@@ -740,7 +750,7 @@ export function ActivityLogDialog({
   const [wasOpen, setWasOpen] = React.useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) form.reset(emptyState(today, presetType()));
+    if (open) form.reset(emptyState(defaultLogDate ?? today, presetType()));
   }
 
   const formId = `activity-add-${mode}`;
@@ -783,6 +793,7 @@ export function ActivityLogDialog({
         submitLabel="Save"
         onCancel={() => setOpen(false)}
         onBack={onBack}
+        autoFocusSteps={mode === "steps"}
       />
     </Dialog>
   );

@@ -83,9 +83,12 @@ export function WaterLogDialog({
   onOpenChange,
   onOpenChangeComplete,
   onBack,
+  defaultLogDate,
   trigger,
 }: {
   today: string;
+  // A page's preset date (applied on open); today otherwise.
+  defaultLogDate?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onOpenChangeComplete?: (open: boolean) => void;
@@ -107,7 +110,7 @@ export function WaterLogDialog({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setLogDate(today);
+      setLogDate(defaultLogDate ?? today);
       setAmount("");
       setError(undefined);
     }

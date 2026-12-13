@@ -51,11 +51,12 @@ const BodyMetricDialog = dynamic(() => import("@/components/health/body-metric-d
 });
 
 // The open state every dialog takes from the provider.
-const control = ({ open, onOpenChange, onOpenChangeComplete, onBack }: AddDialogProps) => ({
+const control = ({ target, open, onOpenChange, onOpenChangeComplete, onBack }: AddDialogProps) => ({
   open,
   onOpenChange,
   onOpenChangeComplete,
   onBack,
+  defaultLogDate: target.defaults?.logDate,
   trigger: null,
 });
 

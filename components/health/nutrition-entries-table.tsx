@@ -6,6 +6,7 @@ import { Pencil, Utensils } from "lucide-react";
 
 import { FoodEntryEditDialog, type EditableEntry } from "@/components/health/food-entry-edit-dialog";
 import { FoodEntryRow } from "@/components/health/food-entry-row";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { MealLogDialog } from "@/components/health/meal-log-dialog";
 import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
 import { Button } from "@/components/ui/button";
@@ -98,18 +99,28 @@ export function NutritionEntriesTable({
             <p className="max-w-xs text-xs text-muted-foreground">
               Add what you ate and the totals, chart and targets here fill in.
             </p>
-            <MealLogDialog today={today} recentFoods={recentFoods} />
+            <HealthAddButton kind="food" />
           </div>
         ) : (
           days.map((day) => (
             <section key={day.date} aria-labelledby={`day-${day.date}`} className="space-y-3">
               <div className="flex items-baseline justify-between gap-2 border-b pb-1.5">
-                <h3 id={`day-${day.date}`} className="text-sm font-semibold">
+                <h3 id={`day-${day.date}`} className="flex-1 text-sm font-semibold">
                   {dayHeading(day.date)}
                 </h3>
                 <span className="text-xs text-muted-foreground tabular-nums">
                   {formatNutrientValue(nutrient, day.totals[nutrient])} {unit}
                 </span>
+                {/* Log straight into this day. */}
+                <HealthAddButton
+                  kind="food"
+                  defaults={{ logDate: day.date }}
+                  label={`Add food to ${dayHeading(day.date)}`}
+                  iconOnly
+                  variant="ghost"
+                  size="icon-xs"
+                  className="self-center"
+                />
               </div>
               {day.meals.map((meal) => (
                 <div key={meal.id} className="rounded-xl border bg-muted/20 px-3 py-1">

@@ -1,7 +1,7 @@
 import { CalendarCheck, Flame, Footprints, Trophy, TriangleAlert } from "lucide-react";
 
 import { ActivityEntriesTable } from "@/components/health/activity-entries-table";
-import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { MergeStepsButton } from "@/components/health/merge-steps-button";
 import { NutritionMetricSummary } from "@/components/health/nutrition-metric-summary";
 import { NutritionTrendChart } from "@/components/health/nutrition-trend-chart";
@@ -162,12 +162,7 @@ export function StepsDetailView({
                 <Footprints className="size-5" />
               </span>
               <p className="text-sm font-medium">No steps logged yet</p>
-              <ActivityLogDialog
-                today={today}
-                burnWeight={burnWeight}
-                mode="steps"
-                trigger={<Button size="sm">Log today&apos;s steps</Button>}
-              />
+              <HealthAddButton metric="steps" render={<Button size="sm">Log today&apos;s steps</Button>} />
             </div>
           ) : (
             <ActivityEntriesTable entries={summary.entries} variant="steps" today={today} burnWeight={burnWeight} />

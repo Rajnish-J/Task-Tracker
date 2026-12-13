@@ -49,9 +49,12 @@ export function BodyMetricDialog({
   onOpenChange,
   onOpenChangeComplete,
   onBack,
+  defaultLogDate,
   trigger,
 }: {
   today: string;
+  // A page's preset date (applied on open); today otherwise.
+  defaultLogDate?: string;
   // The most recent weigh-in, used to prefill the fields.
   latest?: BodyMetricPrefill | null;
   open?: boolean;
@@ -114,7 +117,7 @@ export function BodyMetricDialog({
           className="space-y-4"
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <DateField today={today} />
+            <DateField today={today} defaultValue={defaultLogDate ?? today} />
             <HealthField
               name="weightKg"
               label="Weight"
@@ -169,7 +172,7 @@ export function BodyMetricDialog({
   );
 }
 
-function DateField({ today }: { today: string }) {
+function DateField({ today, defaultValue }: { today: string; defaultValue: string }) {
   const field = useHealthField("logDate");
   return (
     <div className="space-y-1.5">
@@ -179,7 +182,7 @@ function DateField({ today }: { today: string }) {
       <DatePicker
         id={field.id}
         name="logDate"
-        defaultValue={today}
+        defaultValue={defaultValue}
         max={today}
         aria-invalid={Boolean(field.error)}
         aria-describedby={field.error ? `${field.id}-error` : undefined}

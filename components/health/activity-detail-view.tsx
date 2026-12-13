@@ -1,7 +1,7 @@
 import { Dumbbell, Flame, Timer, Trophy } from "lucide-react";
 
 import { ActivityEntriesTable } from "@/components/health/activity-entries-table";
-import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { ActivityTrendChart } from "@/components/health/activity-trend-chart";
 import { ActivityTypeFilter } from "@/components/health/activity-type-filter";
 import { ProgressRing } from "@/components/health/progress-ring";
@@ -163,12 +163,7 @@ export function ActivityDetailView({
                 <Trophy className="size-5" />
               </span>
               <p className="text-sm font-medium">No workouts logged yet</p>
-              <ActivityLogDialog
-                today={today}
-                burnWeight={burnWeight}
-                mode="workout"
-                trigger={<Button size="sm">Log a workout</Button>}
-              />
+              <HealthAddButton metric="activity" render={<Button size="sm">Log a workout</Button>} />
             </div>
           ) : (
             <ActivityEntriesTable entries={summary.entries} variant="workouts" today={today} burnWeight={burnWeight} />

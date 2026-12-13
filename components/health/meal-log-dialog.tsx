@@ -134,10 +134,13 @@ export function MealLogDialog({
   onOpenChange,
   onOpenChangeComplete,
   onBack,
+  defaultLogDate,
   trigger,
 }: {
   today: string;
   recentFoods?: FoodSearchResult[];
+  // A page's preset date for a new meal (applied on open); today otherwise.
+  defaultLogDate?: string;
   // Edit mode: hydrate from this meal.
   meal?: MealForEdit;
   // Controlled mode (the add provider, an edit row); otherwise the trigger
@@ -155,7 +158,7 @@ export function MealLogDialog({
   const open = openProp ?? innerOpen;
 
   const [rows, dispatch] = React.useReducer(rowsReducer, meal, rowsFromMeal);
-  const [logDate, setLogDate] = React.useState(meal?.logDate ?? today);
+  const [logDate, setLogDate] = React.useState(meal?.logDate ?? defaultLogDate ?? today);
   const [mealType, setMealType] = React.useState<MealType>(meal?.mealType ?? defaultMealType(new Date().getHours()));
   const [notes, setNotes] = React.useState(meal?.notes ?? "");
   const [dirty, setDirty] = React.useState(false);
@@ -172,7 +175,7 @@ export function MealLogDialog({
     setWasOpen(open);
     if (open) {
       dispatch({ type: "reset", rows: rowsFromMeal(meal) });
-      setLogDate(meal?.logDate ?? today);
+      setLogDate(meal?.logDate ?? defaultLogDate ?? today);
       setMealType(meal?.mealType ?? defaultMealType(new Date().getHours()));
       setNotes(meal?.notes ?? "");
       setDirty(false);

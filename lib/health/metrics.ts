@@ -402,7 +402,11 @@ export type AddKind = (typeof HEALTH_ADD_KINDS)[number];
 // on a workout (the last type used).
 export type ActivityAddPreset = "steps" | "workout";
 
-export type HealthAddTarget = { kind: AddKind; preset?: ActivityAddPreset };
+// Values a page can preset in the form it opens (HT-ADD-03). They apply when
+// the dialog opens and never overwrite what the user then types.
+export type HealthAddDefaults = { logDate?: string };
+
+export type HealthAddTarget = { kind: AddKind; preset?: ActivityAddPreset; defaults?: HealthAddDefaults };
 
 export type HealthAddOption = {
   // The chooser card's title, and the action a direct button names.

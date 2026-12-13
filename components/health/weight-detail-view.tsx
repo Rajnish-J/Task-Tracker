@@ -5,7 +5,7 @@ import { Scale, Trash2, TrendingDown, TrendingUp } from "lucide-react";
 import { toast } from "sonner";
 
 import { deleteBodyMetric } from "@/app/health-actions";
-import { BodyMetricDialog } from "@/components/health/body-metric-dialog";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { RecalculateHint, type RecalculationPreview } from "@/components/health/recalculate-targets-dialog";
 import { WeightChart } from "@/components/health/weight-chart";
 import { Button } from "@/components/ui/button";
@@ -81,7 +81,7 @@ export function WeightDetailView({ data }: { data: WeightDetailData }) {
           <p className="max-w-sm text-sm text-muted-foreground">
             Weigh yourself at the same time each day for the clearest trend.
           </p>
-          <BodyMetricDialog today={data.today} />
+          <HealthAddButton metric="weight" />
         </CardContent>
       </Card>
     );

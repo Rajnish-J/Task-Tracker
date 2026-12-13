@@ -14,6 +14,7 @@ import {
   isHealthAddHidden,
   type ActivityAddPreset,
   type AddKind,
+  type HealthAddDefaults,
   type HealthMetricAdd,
   type HealthMetricKey,
 } from "@/lib/health/metrics";
@@ -30,6 +31,8 @@ export type HealthAddButtonProps = {
   metric?: HealthMetricKey;
   kind?: AddKind;
   preset?: ActivityAddPreset;
+  // Presets for the form, e.g. the day a nutrition section is about.
+  defaults?: HealthAddDefaults;
   label?: string;
   variant?: ButtonProps["variant"];
   size?: ButtonProps["size"];
@@ -45,6 +48,7 @@ export function HealthAddButton({
   metric,
   kind: kindProp,
   preset: presetProp,
+  defaults,
   label: labelProp,
   variant = "default",
   size,
@@ -65,7 +69,7 @@ export function HealthAddButton({
   const triggerProps = {
     disabled: isOpen,
     "aria-haspopup": "dialog" as const,
-    onClick: () => openAdd(kind ? { kind, preset } : undefined),
+    onClick: () => openAdd(kind ? { kind, preset, defaults } : undefined),
     onPointerEnter: () => kind && preloadAddDialog(kind),
     onFocus: () => kind && preloadAddDialog(kind),
   };
