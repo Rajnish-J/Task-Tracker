@@ -4,6 +4,7 @@ import {
   aboutYouSchema,
   addWaterSchema,
   bodyMetricSchema,
+  customWaterAmountSchema,
   foodEntrySchema,
   foodEntryUpdateSchema,
   goalWeightIssue,
@@ -277,5 +278,16 @@ describe("updateWaterSchema", () => {
     expect(updateWaterSchema.safeParse({ id: "w1", amountMl: "750" })).toMatchObject({ success: true, data: { amountMl: 750 } });
     expect(errorsOf(updateWaterSchema.safeParse({ id: "", amountMl: "750" }))).toHaveProperty("id");
     expect(errorsOf(updateWaterSchema.safeParse({ id: "w1", amountMl: "0" }))).toHaveProperty("amountMl");
+  });
+});
+
+describe("customWaterAmountSchema", () => {
+  it("takes whole amounts in steps of 50 ml", () => {
+    expect(customWaterAmountSchema.safeParse("350")).toMatchObject({ success: true, data: 350 });
+    expect(customWaterAmountSchema.safeParse("5000").success).toBe(true);
+    expect(customWaterAmountSchema.safeParse("330").error?.issues[0]?.message).toBe("Use steps of 50 ml.");
+    for (const value of ["0", "-50", "50.5", "abc", "5050"]) {
+      expect(customWaterAmountSchema.safeParse(value).success).toBe(false);
+    }
   });
 });

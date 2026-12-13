@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   dailyCapCheck,
   formatMl,
+  isDuplicateWaterAdd,
   summarizeWater,
   WATER_DAILY_CAP_MESSAGE,
   waterRatio,
@@ -99,5 +100,25 @@ describe("formatMl", () => {
     expect(formatMl(1250)).toBe("1,250 ml");
     expect(formatMl(1250, { litres: true })).toBe("1.25 L");
     expect(formatMl(750, { litres: true })).toBe("750 ml");
+  });
+});
+
+describe("isDuplicateWaterAdd", () => {
+  const first = new Date("2026-12-13T08:00:00.000Z");
+  const after = (ms: number) => new Date(first.getTime() + ms);
+
+  it("treats a repeat within 1.5 s as the same tap", () => {
+    expect(isDuplicateWaterAdd(first, after(0))).toBe(true);
+    expect(isDuplicateWaterAdd(first, after(400))).toBe(true);
+    expect(isDuplicateWaterAdd(first, after(1500))).toBe(true);
+  });
+
+  it("treats a later add as a new drink", () => {
+    expect(isDuplicateWaterAdd(first, after(1501))).toBe(false);
+    expect(isDuplicateWaterAdd(first, after(60_000))).toBe(false);
+  });
+
+  it("ignores a row from the future (clock skew)", () => {
+    expect(isDuplicateWaterAdd(first, after(-1))).toBe(false);
   });
 });

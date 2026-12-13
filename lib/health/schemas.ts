@@ -554,6 +554,13 @@ export const updateWaterSchema = z.object({
 
 export type UpdateWaterValues = z.output<typeof updateWaterSchema>;
 
+// The custom amount and edit inputs: the same bounds in steps of 50 ml. The
+// server accepts any whole amount from 1 to 5,000 ml; the step is a UI rule.
+export const customWaterAmountSchema = waterAmountField.refine(
+  (value) => typeof value === "number" && value % WATER.customStepMl === 0,
+  `Use steps of ${WATER.customStepMl} ml.`,
+);
+
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------

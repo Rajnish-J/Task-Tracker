@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { GlassWater, Plus } from "lucide-react";
 import { toast } from "sonner";
 
-import { addWater, type HealthActionResult, type SaveWaterData } from "@/app/health-actions";
+import { addWater, deleteWater, type HealthActionResult, type SaveWaterData } from "@/app/health-actions";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HEALTH_LIMITS, WATER_PRESETS_ML } from "@/lib/health/constants";
@@ -22,8 +22,26 @@ const WATER = HEALTH_LIMITS.water;
 
 export type AddWaterResult = HealthActionResult<SaveWaterData> | undefined;
 
-// Adds one drink. A second call while one is in flight is ignored (the ref
-// catches a double click before React re-renders the disabled buttons).
+// Undoes an add: deletes the row it created.
+async function undoAdd(id: string, refresh: () => void) {
+  try {
+    const result = await deleteWater(id);
+    if (!result.ok) {
+      toast.error(result.message);
+      return;
+    }
+    toast.success("Removed");
+    refresh();
+  } catch (error) {
+    if (isRedirectError(error)) throw error;
+    toast.error("Couldn't undo. Delete the entry from the log instead.");
+  }
+}
+
+// Adds one drink. A second call while one is in flight, or within a second of
+// the last submit, is ignored: the ref catches a double click before React
+// re-renders the disabled buttons. The server also folds an identical add
+// within 1.5 s into the first (HT-WATER-04).
 export function useAddWater() {
   const router = useRouter();
   const inFlight = React.useRef(false);
@@ -34,6 +52,7 @@ export function useAddWater() {
       if (inFlight.current) return undefined;
       inFlight.current = true;
       setPending(true);
+      const startedAt = Date.now();
       try {
         const formData = new FormData();
         formData.set("amountMl", String(amountMl));
@@ -43,13 +62,21 @@ export function useAddWater() {
           toast.error(result.message);
           return result;
         }
-        const { dayTotalMl, warning } = result.data;
+        // The first request already showed its toast.
+        if (result.data.duplicate) return result;
+
+        const { id, dayTotalMl, warning } = result.data;
+        const options = {
+          duration: WATER.undoSeconds * 1000,
+          action: { label: "Undo", onClick: () => void undoAdd(id, () => router.refresh()) },
+        };
         if (warning) {
           toast.warning(`+${formatMl(amountMl)}`, {
+            ...options,
             description: `That day is now at ${formatMl(dayTotalMl)}, more than ${formatMl(WATER.dailyWarnMl)}. Double-check the amounts.`,
           });
         } else {
-          toast.success(`+${formatMl(amountMl)}`, { description: `${formatMl(dayTotalMl)} logged that day.` });
+          toast.success(`+${formatMl(amountMl)}`, { ...options, description: `${formatMl(dayTotalMl)} logged that day.` });
         }
         router.refresh();
         return result;
@@ -58,8 +85,13 @@ export function useAddWater() {
         toast.error("Couldn't log the water. Please try again.");
         return undefined;
       } finally {
-        inFlight.current = false;
-        setPending(false);
+        const release = () => {
+          inFlight.current = false;
+          setPending(false);
+        };
+        const wait = WATER.submitCooldownMs - (Date.now() - startedAt);
+        if (wait > 0) setTimeout(release, wait);
+        else release();
       }
     },
     [router],

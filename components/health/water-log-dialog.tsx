@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { formatIsoDate } from "@/lib/health/dates";
-import { addWaterSchema, toFieldErrors, updateWaterSchema } from "@/lib/health/schemas";
+import { addWaterSchema, customWaterAmountSchema, toFieldErrors, updateWaterSchema } from "@/lib/health/schemas";
 import { formatMl, type WaterEntryRow } from "@/lib/health/water";
 import { isRedirectError } from "@/lib/toast-action";
 
@@ -110,6 +110,11 @@ export function WaterLogDialog({ today, deepLink = false }: { today: string; dee
     if (!parsed.success) {
       const errors = toFieldErrors(parsed.error);
       setError(errors.amountMl ?? errors.logDate);
+      return;
+    }
+    const stepped = customWaterAmountSchema.safeParse(amount);
+    if (!stepped.success) {
+      setError(stepped.error.issues[0]?.message);
       return;
     }
     const result = await controller.add(parsed.data.amountMl as number, logDate);
@@ -209,6 +214,11 @@ export function WaterEditDialog({
     const parsed = updateWaterSchema.safeParse({ id: entry.id, amountMl: amount });
     if (!parsed.success) {
       setError(toFieldErrors(parsed.error).amountMl);
+      return;
+    }
+    const stepped = customWaterAmountSchema.safeParse(amount);
+    if (!stepped.success && parsed.data.amountMl !== entry.amountMl) {
+      setError(stepped.error.issues[0]?.message);
       return;
     }
     if (parsed.data.amountMl === entry.amountMl) {

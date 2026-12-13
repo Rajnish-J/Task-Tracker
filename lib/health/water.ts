@@ -28,6 +28,18 @@ export function dailyCapCheck(currentTotalMl: number, amountMl: number): DailyCa
 }
 
 // ---------------------------------------------------------------------------
+// Idempotency (HT-WATER-04)
+// ---------------------------------------------------------------------------
+
+// A second add of the same amount for the same day, `windowMs` or less after
+// the first, is the same tap arriving twice (a double click, a retried
+// request), not a second drink. Both times come from the database clock.
+export function isDuplicateWaterAdd(previousCreatedAt: Date, now: Date, windowMs: number = WATER.duplicateWindowMs): boolean {
+  const age = now.getTime() - previousCreatedAt.getTime();
+  return age >= 0 && age <= windowMs;
+}
+
+// ---------------------------------------------------------------------------
 // Target
 // ---------------------------------------------------------------------------
 

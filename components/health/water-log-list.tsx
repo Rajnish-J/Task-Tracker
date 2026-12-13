@@ -6,11 +6,12 @@ import { format } from "date-fns";
 import { GlassWater, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { deleteWater } from "@/app/health-actions";
+import { deleteWater, restoreWater } from "@/app/health-actions";
 import { WaterEditDialog } from "@/components/health/water-log-dialog";
 import { WaterPresetButtons } from "@/components/health/water-quick-add";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { parseIsoDate } from "@/lib/health/dates";
 import { formatMl, type WaterDayGroup, type WaterEntryRow } from "@/lib/health/water";
 import { isRedirectError } from "@/lib/toast-action";
@@ -18,7 +19,8 @@ import { cn } from "@/lib/utils";
 
 // The drinks in the range, grouped by day (newest first) and ordered by time
 // within a day (spec 6 HT-WATER-03). "Today" lists only today; longer ranges
-// list earlier days too, so a backfilled drink can still be fixed.
+// list earlier days too, so a backfilled drink can still be fixed. Deleting
+// offers a 5-second Undo that puts the exact row back (HT-WATER-04).
 
 function dayHeading(date: string, today: string): string {
   if (date === today) return "Today";
@@ -115,7 +117,28 @@ function WaterLogRow({
           return;
         }
         setHidden(true);
-        toast.success(`Removed ${amount}`);
+        const { undoToken } = result.data;
+        toast.success(`Removed ${amount}`, {
+          duration: HEALTH_LIMITS.water.undoSeconds * 1000,
+          action: {
+            label: "Undo",
+            onClick: async () => {
+              try {
+                const restored = await restoreWater(undoToken);
+                if (!restored.ok) {
+                  toast.error(restored.message);
+                  return;
+                }
+                setHidden(false);
+                toast.success(`Restored ${amount}`);
+                router.refresh();
+              } catch (error) {
+                if (isRedirectError(error)) throw error;
+                toast.error("Couldn't restore the entry.");
+              }
+            },
+          },
+        });
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
