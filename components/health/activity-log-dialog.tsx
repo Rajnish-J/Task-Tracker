@@ -58,24 +58,39 @@ import { cn } from "@/lib/utils";
 
 const ACTIVITY = HEALTH_LIMITS.activity;
 
-// "+ Add workout" opens on the type last saved from it (HT-ACT-04), kept on
-// this device only.
+// "+ Add workout" opens on the type last saved from it (HT-ACT-04) and, from
+// spec 9 HT-ADD-04, that workout's duration and intensity, kept on this
+// device only. A convenience: nothing requires it.
 const LAST_WORKOUT_TYPE_KEY = "health:last-workout-type";
+const LAST_WORKOUT_KEY = "health:last-workout";
 
-function readLastWorkoutType(): ActivityType | null {
+type LastWorkout = { type: ActivityType; durationMin: string; intensity: Intensity };
+
+function readLastWorkout(): LastWorkout | null {
   if (typeof window === "undefined") return null;
   try {
-    const value = window.localStorage.getItem(LAST_WORKOUT_TYPE_KEY);
-    return isActivityType(value) ? value : null;
+    const saved = JSON.parse(window.localStorage.getItem(LAST_WORKOUT_KEY) ?? "null") as Partial<LastWorkout> | null;
+    if (saved && isActivityType(saved.type)) {
+      return {
+        type: saved.type,
+        durationMin: typeof saved.durationMin === "string" && /^\d{1,4}$/.test(saved.durationMin) ? saved.durationMin : "",
+        intensity: (INTENSITY_VALUES as readonly unknown[]).includes(saved.intensity) ? (saved.intensity as Intensity) : "moderate",
+      };
+    }
+    // Saved before the duration was remembered: the type alone.
+    const type = window.localStorage.getItem(LAST_WORKOUT_TYPE_KEY);
+    return isActivityType(type) ? { type, durationMin: "", intensity: "moderate" } : null;
   } catch {
     return null;
   }
 }
 
-function rememberWorkoutType(type: ActivityType | null) {
-  if (!type) return;
+function rememberWorkout(state: FormState) {
+  if (!state.type) return;
   try {
-    window.localStorage.setItem(LAST_WORKOUT_TYPE_KEY, type);
+    const saved: LastWorkout = { type: state.type, durationMin: state.durationMin.trim(), intensity: state.intensity };
+    window.localStorage.setItem(LAST_WORKOUT_KEY, JSON.stringify(saved));
+    window.localStorage.setItem(LAST_WORKOUT_TYPE_KEY, state.type);
   } catch {
     // Storage may be unavailable (private mode); the default is fine.
   }
@@ -532,7 +547,7 @@ function useActivityForm({
   today: string;
   initial: () => FormState;
   entryId?: string;
-  onSaved: (type: ActivityType | null) => void;
+  onSaved: (state: FormState) => void;
 }) {
   const router = useRouter();
   const [state, setState] = React.useState<FormState>(initial);
@@ -598,7 +613,7 @@ function useActivityForm({
         } else {
           toast.success(title, { description: burnText });
         }
-        onSaved(state.type);
+        onSaved(state);
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
@@ -730,7 +745,13 @@ export function ActivityLogDialog({
   const [innerOpen, setInnerOpen] = React.useState(false);
   const open = openProp ?? innerOpen;
   // Read only when the dialog opens (never during the server render).
-  const presetType = (): ActivityType | null => (mode === "steps" ? "walking" : readLastWorkoutType());
+  function presetState(): FormState {
+    const logDate = defaultLogDate ?? today;
+    if (mode === "steps") return emptyState(logDate, "walking");
+    const last = readLastWorkout();
+    if (!last) return emptyState(logDate, null);
+    return { ...emptyState(logDate, last.type), durationMin: last.durationMin, intensity: last.intensity };
+  }
 
   function setOpen(next: boolean) {
     if (openProp === undefined) setInnerOpen(next);
@@ -740,8 +761,8 @@ export function ActivityLogDialog({
   const form = useActivityForm({
     today,
     initial: () => emptyState(today, mode === "steps" ? "walking" : null),
-    onSaved: (type) => {
-      if (mode === "workout") rememberWorkoutType(type);
+    onSaved: (saved) => {
+      if (mode === "workout") rememberWorkout(saved);
       setOpen(false);
     },
   });
@@ -750,7 +771,7 @@ export function ActivityLogDialog({
   const [wasOpen, setWasOpen] = React.useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) form.reset(emptyState(defaultLogDate ?? today, presetType()));
+    if (open) form.reset(presetState());
   }
 
   const formId = `activity-add-${mode}`;

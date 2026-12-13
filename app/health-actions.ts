@@ -9,8 +9,8 @@ import { z } from "zod";
 import { getCurrentUserId } from "@/lib/auth-session";
 import { checkActivityConsistency, describeActivity } from "@/lib/health/activity";
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
-import { HEALTH_LIMITS, type FoodImportFormat, type Sex } from "@/lib/health/constants";
-import { getHealthProfile } from "@/lib/health/data";
+import { HEALTH_LIMITS, MEAL_TYPE_VALUES, type FoodImportFormat, type Sex } from "@/lib/health/constants";
+import { getHealthProfile, getLastMealOfType } from "@/lib/health/data";
 import {
   detectFoodImportFormat,
   parseFoodImport,
@@ -19,6 +19,7 @@ import {
   type SourceUnitHints,
 } from "@/lib/health/food-import";
 import { importFoodRows, type FoodImportReport } from "@/lib/health/food-import-service";
+import type { MealForEdit } from "@/lib/health/nutrition";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import { isIsoDate } from "@/lib/health/dates";
 import { MASS_UNIT_VALUES, NUTRIENT_KEYS, NUTRIENTS, type MassUnit } from "@/lib/health/nutrients";
@@ -28,6 +29,8 @@ import {
   applyRecalculatedTargetsCore,
   createCustomFoodCore,
   createMealLogCore,
+  repeatMealsCore,
+  type RepeatedMeals,
   deleteActivityCore,
   deleteBodyMetricCore,
   deleteFoodEntryCore,
@@ -64,6 +67,7 @@ import {
   mealLogSchema,
   onboardingSchema,
   profileSettingsSchema,
+  repeatMealsSchema,
   targetsSchemaFor,
   toFieldErrors,
   unitSettingsSchema,
@@ -447,6 +451,37 @@ export async function createMeal(formData: FormData): Promise<HealthActionResult
 
 export async function updateMeal(formData: FormData): Promise<HealthActionResult<SaveMealData>> {
   return saveMeal(formData, "update");
+}
+
+// "Repeat yesterday" (spec 9 HT-ADD-04). Returns needs_confirm, without
+// writing, when the target day already has meals and `confirm` isn't set.
+export async function repeatMeals(input: {
+  fromDate: string;
+  toDate: string;
+  confirm?: boolean;
+}): Promise<HealthActionResult<RepeatedMeals>> {
+  const userId = await getCurrentUserId();
+  const parsed = repeatMealsSchema(await getLatestAllowedLogDate()).safeParse(input);
+  if (!parsed.success) {
+    const fieldErrors = toFieldErrors(parsed.error);
+    return invalid(fieldErrors, fieldErrors.fromDate ?? fieldErrors.toDate ?? "Those dates can't be repeated.");
+  }
+  try {
+    const result = await repeatMealsCore(userId, parsed.data);
+    if (result.status === "repeated") revalidateHealth();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// The composer's "Repeat last meal": the latest meal of this type, if any.
+const mealTypeInput = z.enum(MEAL_TYPE_VALUES);
+
+export async function getLastMeal(mealType: string): Promise<HealthActionResult<MealForEdit | null>> {
+  const parsed = mealTypeInput.safeParse(mealType);
+  if (!parsed.success) return invalid({}, "Choose a meal.");
+  return { ok: true, data: await getLastMealOfType(parsed.data) };
 }
 
 const recordId = z.string().trim().min(1).max(64);

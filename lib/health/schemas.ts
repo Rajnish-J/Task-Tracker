@@ -26,7 +26,7 @@ import {
   type Sex,
 } from "./constants";
 import { checkActivityConsistency } from "./activity";
-import { isIsoDate } from "./dates";
+import { addDaysIso, isIsoDate } from "./dates";
 import { normalizeFoodName } from "./food-text";
 import { NUTRIENT_KEYS, NUTRIENTS, type NutrientKey, type Nutrients } from "./nutrients";
 
@@ -504,6 +504,33 @@ export function mealLogSchema(latestLogDate: string) {
 }
 
 export type MealLogValues = z.output<ReturnType<typeof mealLogSchema>>;
+
+// "Repeat yesterday" (spec 9 HT-ADD-04): copy every meal of `fromDate` to
+// `toDate`. Neither may be in the future, the source must come before the
+// target and be at most 7 days back. `confirm` allows adding to a day that
+// already has meals.
+export function repeatMealsSchema(latestLogDate: string) {
+  const maxDaysBack = HEALTH_LIMITS.nutrition.repeatMaxDaysBack;
+  return z
+    .object({
+      fromDate: logDateField(latestLogDate),
+      toDate: logDateField(latestLogDate),
+      confirm: z.boolean().default(false),
+    })
+    .superRefine((values, ctx) => {
+      if (values.fromDate >= values.toDate) {
+        ctx.addIssue({ code: "custom", path: ["fromDate"], message: "Copy from a day before the one you're adding to." });
+      } else if (values.fromDate < addDaysIso(latestLogDate, -maxDaysBack)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["fromDate"],
+          message: `You can repeat meals from the last ${maxDaysBack} days only.`,
+        });
+      }
+    });
+}
+
+export type RepeatMealsValues = z.output<ReturnType<typeof repeatMealsSchema>>;
 
 // The compact row editor: quantity, unit and (to move it) the meal type.
 export const foodEntryUpdateSchema = z.object({

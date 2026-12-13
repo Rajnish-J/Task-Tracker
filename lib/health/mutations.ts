@@ -63,8 +63,10 @@ import {
   type FoodItemValues,
   type MealLogValues,
   type OnboardingValues,
+  type RepeatMealsValues,
   type UpdateWaterValues,
 } from "@/lib/health/schemas";
+import { formatIsoDate } from "@/lib/health/dates";
 import type {
   DeletedActivity,
   DeletedEntryMeal,
@@ -719,6 +721,91 @@ export async function restoreFoodEntryCore(userId: string, payload: UndoPayload)
   });
 }
 
+// "Repeat yesterday" (spec 9 HT-ADD-04): copies every meal of one day, with
+// its entries, to another day. Entries keep their snapshot (names, quantities
+// and nutrients exactly as logged), so a food since changed or removed from
+// the catalog copies unchanged; its link is kept only while the user can
+// still see the food. A target day that already has meals is only added to
+// after the user confirms. Nothing is overwritten.
+
+export type RepeatedMeals =
+  | { status: "repeated"; mealCount: number; entryCount: number }
+  | { status: "needs_confirm"; existingMeals: number };
+
+export async function repeatMealsCore(userId: string, values: RepeatMealsValues): Promise<RepeatedMeals> {
+  const { fromDate, toDate, confirm } = values;
+  return db.transaction(async (tx) => {
+    await lockUserMeals(tx, userId);
+    const sources = await tx
+      .select()
+      .from(mealLogs)
+      .where(and(eq(mealLogs.userId, userId), eq(mealLogs.logDate, fromDate)))
+      .orderBy(asc(mealLogs.createdAt));
+    const entries =
+      sources.length === 0
+        ? []
+        : await tx
+            .select()
+            .from(foodEntries)
+            .where(
+              and(
+                eq(foodEntries.userId, userId),
+                inArray(
+                  foodEntries.mealLogId,
+                  sources.map((meal) => meal.id),
+                ),
+              ),
+            )
+            .orderBy(asc(foodEntries.createdAt));
+    if (entries.length === 0) {
+      throw new HealthMutationError("invalid", `Nothing is logged on ${formatIsoDate(fromDate)} to repeat.`);
+    }
+    const maxEntries = HEALTH_LIMITS.nutrition.repeatMaxEntries;
+    if (entries.length > maxEntries) {
+      throw new HealthMutationError(
+        "invalid",
+        `${formatIsoDate(fromDate)} has ${entries.length} foods; a repeat copies up to ${maxEntries}.`,
+      );
+    }
+
+    if (!confirm) {
+      const [{ existing }] = await tx
+        .select({ existing: count() })
+        .from(mealLogs)
+        .where(and(eq(mealLogs.userId, userId), eq(mealLogs.logDate, toDate)));
+      if (existing > 0) return { status: "needs_confirm", existingMeals: existing };
+    }
+
+    const visible = await loadVisibleFoods(
+      tx,
+      userId,
+      entries.map((entry) => entry.foodItemId).filter((id): id is string => Boolean(id)),
+    );
+    let mealCount = 0;
+    for (const meal of sources) {
+      const rows = entries.filter((entry) => entry.mealLogId === meal.id);
+      if (rows.length === 0) continue;
+      const [copy] = await tx
+        .insert(mealLogs)
+        .values({ userId, logDate: toDate, mealType: meal.mealType, notes: meal.notes })
+        .returning({ id: mealLogs.id });
+      await tx.insert(foodEntries).values(
+        rows.map((entry) => ({
+          userId,
+          mealLogId: copy.id,
+          foodItemId: entry.foodItemId && visible.has(entry.foodItemId) ? entry.foodItemId : null,
+          foodName: entry.foodName,
+          brand: entry.brand,
+          quantity: entry.quantity,
+          unit: entry.unit,
+          ...snapshotOf(entry),
+        })),
+      );
+      mealCount += 1;
+    }
+    return { status: "repeated", mealCount, entryCount: entries.length };
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Water (spec 6)

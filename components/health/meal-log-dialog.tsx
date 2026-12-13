@@ -2,16 +2,17 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Plus, Trash2, Utensils } from "lucide-react";
+import { AlertCircle, History, Plus, Trash2, Utensils } from "lucide-react";
 import { toast } from "sonner";
 
-import { createMeal, updateMeal } from "@/app/health-actions";
+import { createMeal, getLastMeal, updateMeal } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { CustomFoodDialog } from "@/components/health/custom-food-dialog";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { FoodQuantityInput, type FoodQuantityValue } from "@/components/health/food-quantity-input";
 import { FoodSearchCombobox } from "@/components/health/food-search-combobox";
 import { FieldMessage } from "@/components/health/health-form";
+import { RepeatMealsButton } from "@/components/health/repeat-meals-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -78,7 +79,8 @@ function rowsReducer(rows: Row[], action: Action): Row[] {
     case "food":
       return rows.map((row) =>
         row.rowId === action.rowId
-          ? { ...row, food: action.food, removed: undefined, initial: undefined, value: null }
+          ? // A recent food starts at the quantity last logged (HT-ADD-04).
+            { ...row, food: action.food, removed: undefined, initial: action.food?.lastUsed, value: null }
           : row,
       );
     case "value":
@@ -107,6 +109,23 @@ function rowsFromMeal(meal: MealForEdit | undefined): Row[] {
       value: null,
     };
   });
+}
+
+// "Repeat last meal": the earlier meal's foods as new rows, at the same
+// quantities. Foods that left the catalog can't be logged again and are
+// skipped.
+function rowsFromEarlierMeal(meal: MealForEdit): { rows: Row[]; skipped: number } {
+  const rows: Row[] = [];
+  for (const entry of meal.entries) {
+    if (!entry.food) continue;
+    rows.push({
+      rowId: crypto.randomUUID(),
+      food: entry.food,
+      initial: { quantity: entry.quantity, unit: entry.unit },
+      value: null,
+    });
+  }
+  return { rows, skipped: meal.entries.length - rows.length };
 }
 
 function isRowValid(row: Row): boolean {
@@ -204,6 +223,44 @@ export function MealLogDialog({
   function update(action: Action) {
     setDirty(true);
     dispatch(action);
+  }
+
+  const [loadingLast, setLoadingLast] = React.useState(false);
+
+  // Keeps the foods already picked and adds the last meal of this type after
+  // them (within the per-meal limit).
+  async function repeatLastMeal() {
+    if (loadingLast) return;
+    setLoadingLast(true);
+    try {
+      const result = await getLastMeal(mealType);
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      const label = MEAL_TYPE_LABELS[mealType].toLowerCase();
+      if (!result.data) {
+        toast.info(`There's no earlier ${label} to repeat yet.`);
+        return;
+      }
+      const { rows: copied, skipped } = rowsFromEarlierMeal(result.data);
+      if (copied.length === 0) {
+        toast.info(`The foods in your last ${label} are no longer in the catalog.`);
+        return;
+      }
+      const kept = rows.filter((row) => row.food);
+      update({ type: "reset", rows: [...kept, ...copied].slice(0, NUTRITION.maxEntriesPerMeal) });
+      if (skipped > 0) {
+        toast.warning(`${skipped} food${skipped === 1 ? " was" : "s were"} left out`, {
+          description: "They were removed from the catalog.",
+        });
+      }
+    } catch (error) {
+      if (isRedirectError(error)) throw error;
+      toast.error("Couldn't load your last meal. Please try again.");
+    } finally {
+      setLoadingLast(false);
+    }
   }
 
   function selectFood(rowId: string, food: FoodSearchResult | null) {
@@ -448,16 +505,28 @@ export function MealLogDialog({
                   );
                 })}
               </ol>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => update({ type: "add" })}
-                disabled={rows.length >= NUTRITION.maxEntriesPerMeal}
-              >
-                <Plus />
-                Add another food
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => update({ type: "add" })}
+                  disabled={rows.length >= NUTRITION.maxEntriesPerMeal}
+                >
+                  <Plus />
+                  Add another food
+                </Button>
+                {meal ? null : (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => void repeatLastMeal()} disabled={loadingLast}>
+                    <History />
+                    {loadingLast ? "Loading..." : `Repeat last ${MEAL_TYPE_LABELS[mealType].toLowerCase()}`}
+                  </Button>
+                )}
+                {/* Nothing composed yet: copy a whole day instead. */}
+                {meal || dirty ? null : (
+                  <RepeatMealsButton today={today} toDate={logDate} variant="ghost" onRepeated={() => setOpen(false)} />
+                )}
+              </div>
               {errors.entries ? (
                 <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
                   <AlertCircle className="size-4 shrink-0" />

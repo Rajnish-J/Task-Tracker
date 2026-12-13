@@ -181,6 +181,10 @@ export const HEALTH_LIMITS = {
     sugarPctWarn: 10,
     // Fiber fallback when no fiber target is set.
     fiberPer1000Kcal: 14,
+    // "Repeat yesterday" (spec 9 HT-ADD-04): the most entries one repeat
+    // copies, and how far back the source day may be.
+    repeatMaxEntries: 50,
+    repeatMaxDaysBack: 7,
   },
 } as const;
 

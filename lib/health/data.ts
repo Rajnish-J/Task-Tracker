@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, max, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 
 import { getCurrentUserId } from "@/lib/auth-session";
 import { db } from "@/lib/db";
@@ -174,17 +174,22 @@ export const getRecentFoodImportBatches = cache(async (limit = 10): Promise<Food
     .limit(limit);
 });
 
-// The foods the user logged most recently (one row per food), for the food
-// combobox's empty state. Empty until meal logging (spec 5) writes entries.
+// The foods the user logged most recently (one row per food, with the
+// quantity last logged), for the food combobox's empty state and the
+// composer's prefill (spec 9 HT-ADD-04). Only this user's entries are read.
 export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[]> => {
   const userId = await getCurrentUserId();
+  // The latest entry of each food; DISTINCT ON keeps that entry's quantity.
   const recent = db
-    .select({ foodItemId: foodEntries.foodItemId, lastAt: max(foodEntries.createdAt).as("lastAt") })
+    .selectDistinctOn([foodEntries.foodItemId], {
+      foodItemId: foodEntries.foodItemId,
+      quantity: foodEntries.quantity,
+      unit: foodEntries.unit,
+      lastAt: foodEntries.createdAt,
+    })
     .from(foodEntries)
     .where(and(eq(foodEntries.userId, userId), isNotNull(foodEntries.foodItemId)))
-    .groupBy(foodEntries.foodItemId)
-    .orderBy(desc(max(foodEntries.createdAt)))
-    .limit(limit)
+    .orderBy(foodEntries.foodItemId, desc(foodEntries.createdAt))
     .as("recent");
 
   const rows = await db
@@ -203,18 +208,22 @@ export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[
       fatG: foodItems.fatG,
       fiberG: foodItems.fiberG,
       ownerUserId: foodItems.ownerUserId,
+      lastQuantity: recent.quantity,
+      lastUnit: recent.unit,
     })
     .from(recent)
     .innerJoin(foodItems, eq(foodItems.id, recent.foodItemId))
     // A food that was since made private to someone else must not leak.
     .where(or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId)))
-    .orderBy(desc(recent.lastAt));
+    .orderBy(desc(recent.lastAt))
+    .limit(limit);
 
-  return rows.map(({ ownerUserId, ...row }) => ({
+  return rows.map(({ ownerUserId, lastQuantity, lastUnit, ...row }) => ({
     ...row,
     category: row.category as FoodCategory,
     baseUnit: row.baseUnit as FoodBaseUnit,
     isCustom: ownerUserId !== null,
+    lastUsed: { quantity: lastQuantity, unit: lastUnit as FoodEntryUnit },
   }));
 });
 
@@ -468,6 +477,19 @@ export const getMealForEdit = cache(async (mealLogId: string): Promise<MealForEd
       snapshot: { ...pickNutrients(row.entry), quantityInBase: row.entry.quantityInBase },
     })),
   };
+});
+
+// The user's latest meal of one type (latest day, then latest saved), for
+// the composer's "Repeat last meal" (spec 9 HT-ADD-04).
+export const getLastMealOfType = cache(async (mealType: MealType): Promise<MealForEdit | null> => {
+  const userId = await getCurrentUserId();
+  const [meal] = await db
+    .select({ id: mealLogs.id })
+    .from(mealLogs)
+    .where(and(eq(mealLogs.userId, userId), eq(mealLogs.mealType, mealType)))
+    .orderBy(desc(mealLogs.logDate), desc(mealLogs.createdAt))
+    .limit(1);
+  return meal ? getMealForEdit(meal.id) : null;
 });
 
 // ---------------------------------------------------------------------------
