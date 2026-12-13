@@ -1,8 +1,9 @@
 "use client";
 
-import { Apple, Dumbbell, Footprints, GlassWater, Plus, Scale, type LucideIcon } from "lucide-react";
+import { Plus } from "lucide-react";
 
-import { useOpenHealthAdd, type HealthAddKind } from "@/components/health/health-add-dialogs";
+import { useHealthAdd } from "@/components/health/health-add-provider";
+import { preloadAddDialog } from "@/components/health/health-add-registry";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,39 +13,35 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { HEALTH_ACCENT_CLASSES, type HealthAccent } from "@/lib/health/metrics";
+import { HEALTH_ACCENT_CLASSES, HEALTH_ADD_KINDS, HEALTH_ADD_OPTIONS } from "@/lib/health/metrics";
 
-// The dashboard header's "+ Add" (spec 8 HT-DASH-07, minimal version): the
-// user picks what to log and the matching dialog opens on the dashboard (see
-// HealthAddDialogs). The dashboard never picks a metric itself. Spec 9
-// (HT-ADD-01/02) replaces this with the shared AddButton, metric registry and
-// category chooser.
-
-const OPTIONS: { kind: HealthAddKind; label: string; icon: LucideIcon; accent: HealthAccent }[] = [
-  { kind: "food", label: "Food", icon: Apple, accent: "amber" },
-  { kind: "water", label: "Water", icon: GlassWater, accent: "sky" },
-  { kind: "steps", label: "Steps", icon: Footprints, accent: "violet" },
-  { kind: "workout", label: "Workout", icon: Dumbbell, accent: "indigo" },
-  { kind: "weight", label: "Weight", icon: Scale, accent: "rose" },
-];
-
+// The dashboard header's "+ Add" with no kind: the user picks what to log and
+// the add provider opens that dialog. The dashboard never picks a metric
+// itself.
 export function HealthAddChooser() {
-  const openAdd = useOpenHealthAdd();
+  const { isOpen, openAdd } = useHealthAdd();
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button size="sm" className="rounded-full" />}>
+      <DropdownMenuTrigger render={<Button size="sm" className="rounded-full" disabled={isOpen} />}>
         <Plus />
         Add
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>What do you want to log?</DropdownMenuLabel>
-          {OPTIONS.map(({ kind, label, icon: Icon, accent }) => (
-            <DropdownMenuItem key={kind} onClick={() => openAdd(kind)}>
-              <Icon className={HEALTH_ACCENT_CLASSES[accent].text} />
-              {label}
-            </DropdownMenuItem>
-          ))}
+          <DropdownMenuLabel>What are you adding?</DropdownMenuLabel>
+          {HEALTH_ADD_KINDS.map((kind) => {
+            const { label, icon: Icon, accent } = HEALTH_ADD_OPTIONS[kind];
+            return (
+              <DropdownMenuItem
+                key={kind}
+                onClick={() => openAdd({ kind })}
+                onPointerEnter={() => preloadAddDialog(kind)}
+              >
+                <Icon className={HEALTH_ACCENT_CLASSES[accent].text} />
+                {label}
+              </DropdownMenuItem>
+            );
+          })}
         </DropdownMenuGroup>
       </DropdownMenuContent>
     </DropdownMenu>

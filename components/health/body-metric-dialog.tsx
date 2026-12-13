@@ -5,7 +5,7 @@ import { Plus, Scale } from "lucide-react";
 
 import { saveBodyMetric, type SaveBodyMetricData } from "@/app/health-actions";
 import { HealthField, HealthForm, HealthSubmitButton, useHealthField, FieldMessage } from "@/components/health/health-form";
-import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
+import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -45,22 +45,26 @@ const numberValue = (value: number | null | undefined) => (value === null || val
 export function BodyMetricDialog({
   today,
   latest,
+  open: openProp,
+  onOpenChange,
+  onOpenChangeComplete,
+  onBack,
   trigger,
-  deepLink = false,
 }: {
   today: string;
   // The most recent weigh-in, used to prefill the fields.
   latest?: BodyMetricPrefill | null;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  // Shows a back arrow that returns to the dashboard chooser.
+  onBack?: () => void;
   // Replaces the default "Add weigh-in" button; null renders no trigger (the
-  // dialog is opened through its deep link).
+  // dialog is opened from elsewhere).
   trigger?: React.ReactElement | null;
-  // Open when the URL has `?add=weight`, and drop the param on close.
-  deepLink?: boolean;
 }) {
-  const [addParam, clearAddParam] = useHealthDeepLink("add");
   const [innerOpen, setInnerOpen] = React.useState(false);
-  const deepLinked = deepLink && addParam === "weight";
-  const open = innerOpen || deepLinked;
+  const open = openProp ?? innerOpen;
   // Remount the form on every open so it starts from fresh defaults
   // (render-time adjustment, not an effect).
   const [formKey, setFormKey] = React.useState(0);
@@ -72,12 +76,12 @@ export function BodyMetricDialog({
   const sameDay = latest?.logDate === today;
 
   function setOpen(next: boolean) {
-    setInnerOpen(next);
-    if (!next && deepLinked) clearAddParam();
+    if (openProp === undefined) setInnerOpen(next);
+    onOpenChange?.(next);
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={setOpen} onOpenChangeComplete={onOpenChangeComplete}>
       {trigger === null ? null : (
         <DialogTrigger
           render={
@@ -93,6 +97,7 @@ export function BodyMetricDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
+            {onBack ? <DialogBackButton onClick={onBack} /> : null}
             <Scale className="size-4 text-muted-foreground" />
             {sameDay ? "Update today's weigh-in" : "Add weigh-in"}
           </DialogTitle>

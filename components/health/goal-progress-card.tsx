@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight, Flag, Scale, Settings2 } from "lucide-react";
 
-import { BodyMetricDialog, type BodyMetricPrefill } from "@/components/health/body-metric-dialog";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -25,18 +25,13 @@ const perWeek = (value: number) => `${formatSignedKg(value)}/week`;
 // "Am I on track?" panel above the dashboard grid (spec 3 HT-METRIC-06).
 export function GoalProgressCard({
   progress,
-  today,
-  latest,
 }: {
   progress: GoalProgress;
-  today: string;
-  latest: BodyMetricPrefill | null;
 }) {
   const addWeighIn = (
-    <BodyMetricDialog
-      today={today}
-      latest={latest}
-      trigger={
+    <HealthAddButton
+      kind="weight"
+      render={
         <Button size="sm" variant="outline">
           <Scale />
           Add weigh-in

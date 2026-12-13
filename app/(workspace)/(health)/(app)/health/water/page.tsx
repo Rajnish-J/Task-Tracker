@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 
 import { HealthHeader } from "@/components/health/health-header";
 import { WaterDetailView } from "@/components/health/water-detail-view";
-import { WaterLogDialog } from "@/components/health/water-log-dialog";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { HEALTH_RANGE_LABELS } from "@/lib/health/constants";
 import { getHealthProfile, getWaterLogs } from "@/lib/health/data";
 import { rangeBounds } from "@/lib/health/dates";
@@ -32,7 +32,7 @@ export default async function HealthWaterPage({
       <HealthHeader
         title={HEALTH_METRICS.water.label}
         description={HEALTH_METRICS.water.description}
-        actions={<WaterLogDialog today={today} deepLink />}
+        actions={<HealthAddButton metric="water" />}
       />
       <WaterDetailView
         summary={summarizeWater(rows, from, to, target.value)}

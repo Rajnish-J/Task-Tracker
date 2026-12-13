@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { addActivity, updateActivity } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { UnitInput } from "@/components/health/unit-input";
-import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
+import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -53,8 +53,8 @@ import { cn } from "@/lib/utils";
 // fields follow the chosen type (steps for walking/jogging/running; a required
 // duration and an intensity for workouts; no distance for gym or yoga).
 // Switching to a type that doesn't use a filled field asks before clearing it.
-// `?add=steps` and `?add=workout` open the add dialog; closing it removes the
-// parameter and keeps the range.
+// The add provider (spec 9) opens it for `?add=activity` (and the older
+// `?add=steps` / `?add=workout`) and every "Add steps" / "Add workout" button.
 
 const ACTIVITY = HEALTH_LIMITS.activity;
 
@@ -627,6 +627,7 @@ function DialogBody({
   form,
   submitLabel,
   onCancel,
+  onBack,
 }: {
   formId: string;
   title: string;
@@ -637,6 +638,7 @@ function DialogBody({
   form: ReturnType<typeof useActivityForm>;
   submitLabel: string;
   onCancel: () => void;
+  onBack?: () => void;
 }) {
   return (
     <DialogContent
@@ -648,6 +650,7 @@ function DialogBody({
     >
       <DialogHeader className="border-b p-4">
         <DialogTitle className="flex items-center gap-2">
+          {onBack ? <DialogBackButton onClick={onBack} /> : null}
           {icon}
           {title}
         </DialogTitle>
@@ -695,28 +698,33 @@ export function ActivityLogDialog({
   today,
   burnWeight,
   mode,
-  deepLink = false,
+  open: openProp,
+  onOpenChange,
+  onOpenChangeComplete,
+  onBack,
   trigger,
 }: {
   today: string;
   // The weight the burn preview uses (the server uses the same).
   burnWeight: BurnWeight;
   mode: ActivityDialogMode;
-  deepLink?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  // Shows a back arrow that returns to the dashboard chooser.
+  onBack?: () => void;
   // Replaces the default "Add steps" / "Add workout" button; null renders no
-  // trigger (the dialog is opened through its deep link).
+  // trigger (the dialog is opened from elsewhere).
   trigger?: React.ReactElement | null;
 }) {
-  const [addParam, clearAddParam] = useHealthDeepLink("add");
   const [innerOpen, setInnerOpen] = React.useState(false);
-  const deepLinked = deepLink && addParam === mode;
-  const open = innerOpen || deepLinked;
+  const open = openProp ?? innerOpen;
   // Read only when the dialog opens (never during the server render).
   const presetType = (): ActivityType | null => (mode === "steps" ? "walking" : readLastWorkoutType());
 
   function setOpen(next: boolean) {
-    setInnerOpen(next);
-    if (!next && deepLinked) clearAddParam();
+    if (openProp === undefined) setInnerOpen(next);
+    onOpenChange?.(next);
   }
 
   const form = useActivityForm({
@@ -739,7 +747,7 @@ export function ActivityLogDialog({
   const backfill = form.state.logDate !== today;
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={setOpen} onOpenChangeComplete={onOpenChangeComplete}>
       {trigger === null ? null : (
         <DialogTrigger
           render={
@@ -774,6 +782,7 @@ export function ActivityLogDialog({
         form={form}
         submitLabel="Save"
         onCancel={() => setOpen(false)}
+        onBack={onBack}
       />
     </Dialog>
   );

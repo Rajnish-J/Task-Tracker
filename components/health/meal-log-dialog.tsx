@@ -8,10 +8,10 @@ import { toast } from "sonner";
 import { createMeal, updateMeal } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { CustomFoodDialog } from "@/components/health/custom-food-dialog";
+import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { FoodQuantityInput, type FoodQuantityValue } from "@/components/health/food-quantity-input";
 import { FoodSearchCombobox } from "@/components/health/food-search-combobox";
 import { FieldMessage } from "@/components/health/health-form";
-import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -132,25 +132,27 @@ export function MealLogDialog({
   meal,
   open: openProp,
   onOpenChange,
+  onOpenChangeComplete,
+  onBack,
   trigger,
-  deepLink = false,
 }: {
   today: string;
   recentFoods?: FoodSearchResult[];
   // Edit mode: hydrate from this meal.
   meal?: MealForEdit;
+  // Controlled mode (the add provider, an edit row); otherwise the trigger
+  // opens it.
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  // Shows a back arrow that returns to the dashboard chooser.
+  onBack?: () => void;
   // null renders no trigger (the dialog is opened from elsewhere).
   trigger?: React.ReactElement | null;
-  // Open when the URL has `?add=food`, and drop the param on close.
-  deepLink?: boolean;
 }) {
   const router = useRouter();
-  const [addParam, clearAddParam] = useHealthDeepLink("add");
   const [innerOpen, setInnerOpen] = React.useState(false);
-  const deepLinked = deepLink && addParam === "food";
-  const open = openProp ?? (innerOpen || deepLinked);
+  const open = openProp ?? innerOpen;
 
   const [rows, dispatch] = React.useReducer(rowsReducer, meal, rowsFromMeal);
   const [logDate, setLogDate] = React.useState(meal?.logDate ?? today);
@@ -158,7 +160,8 @@ export function MealLogDialog({
   const [notes, setNotes] = React.useState(meal?.notes ?? "");
   const [dirty, setDirty] = React.useState(false);
   const [errors, setErrors] = React.useState<FieldErrors>({});
-  const [confirmDiscard, setConfirmDiscard] = React.useState(false);
+  // What "Discard" does once confirmed: close, or go back to the chooser.
+  const [confirmDiscard, setConfirmDiscard] = React.useState<"close" | "back" | null>(null);
   const [pending, startTransition] = React.useTransition();
   const [custom, setCustom] = React.useState<{ rowId: string; name: string } | null>(null);
   const [recent, setRecent] = React.useState(recentFoods);
@@ -181,12 +184,18 @@ export function MealLogDialog({
   function setOpen(next: boolean) {
     if (openProp === undefined) setInnerOpen(next);
     onOpenChange?.(next);
-    if (!next && deepLinked) clearAddParam();
   }
 
   function requestClose() {
-    if (dirty && !pending) setConfirmDiscard(true);
+    if (dirty && !pending) setConfirmDiscard("close");
     else setOpen(false);
+  }
+
+  // Going back drops the composed meal, so it asks first like closing does.
+  function requestBack() {
+    if (!onBack || pending) return;
+    if (dirty) setConfirmDiscard("back");
+    else onBack();
   }
 
   function update(action: Action) {
@@ -278,7 +287,11 @@ export function MealLogDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : requestClose())}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => (next ? setOpen(true) : requestClose())}
+        onOpenChangeComplete={onOpenChangeComplete}
+      >
         {trigger === null ? null : (
           <DialogTrigger
             render={
@@ -300,6 +313,7 @@ export function MealLogDialog({
         >
           <DialogHeader className="border-b p-4">
             <DialogTitle className="flex items-center gap-2">
+              {onBack ? <DialogBackButton onClick={requestBack} /> : null}
               <Utensils className="size-4 text-muted-foreground" />
               {title}
             </DialogTitle>
@@ -498,7 +512,7 @@ export function MealLogDialog({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+      <Dialog open={confirmDiscard !== null} onOpenChange={(next) => !next && setConfirmDiscard(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Discard this meal?</DialogTitle>
@@ -510,9 +524,11 @@ export function MealLogDialog({
               type="button"
               variant="destructive"
               onClick={() => {
-                setConfirmDiscard(false);
+                const then = confirmDiscard;
+                setConfirmDiscard(null);
                 setDirty(false);
-                setOpen(false);
+                if (then === "back") onBack?.();
+                else setOpen(false);
               }}
             >
               Discard

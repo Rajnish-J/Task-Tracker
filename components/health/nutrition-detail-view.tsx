@@ -1,7 +1,7 @@
 import { AlertTriangle, Info } from "lucide-react";
 
 import { HealthHeader } from "@/components/health/health-header";
-import { MealLogDialog } from "@/components/health/meal-log-dialog";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { NutritionEntriesTable } from "@/components/health/nutrition-entries-table";
 import { NutritionMetricSummary } from "@/components/health/nutrition-metric-summary";
 import { NutritionTrendChart } from "@/components/health/nutrition-trend-chart";
@@ -77,7 +77,7 @@ export async function NutritionDetailPage({ metric, searchParams }: { metric: Nu
         title={config.label}
         description={config.description}
         tabs="nutrition"
-        actions={<MealLogDialog today={today} recentFoods={recentFoods} deepLink />}
+        actions={<HealthAddButton metric={metric} />}
       />
       <NutritionDetailView
         metric={metric}
