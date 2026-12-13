@@ -10,6 +10,7 @@ import {
 } from "./calculations";
 import {
   ACTIVITY_LEVEL_VALUES,
+  HEALTH_RANGE_VALUES,
   ACTIVITY_TYPE_VALUES,
   FOOD_BASE_UNIT_VALUES,
   FOOD_CATEGORY_VALUES,
@@ -26,17 +27,23 @@ import {
   type Sex,
 } from "./constants";
 import { checkActivityConsistency } from "./activity";
-import { addDaysIso, isIsoDate } from "./dates";
+import { addDaysIso, addYearsIso, isIsoDate } from "./dates";
 import { normalizeFoodName } from "./food-text";
 import { NUTRIENT_KEYS, NUTRIENTS, type NutrientKey, type Nutrients } from "./nutrients";
 
-// Zod schemas for every health profile / body-metric form. They accept raw
-// FormData strings (blank optional fields become null) and are shared by the
-// client forms (inline errors before submit) and the server actions (the
+// The health schema catalog (spec 10 HT-VALID-01): every health input is
+// parsed here, and nowhere else. The client forms run the same schemas before
+// submitting (fast inline errors) and the server actions run them again (the
 // authoritative check). Bounds come from HEALTH_LIMITS.
 //
-// Schemas that depend on the calendar take `today` (YYYY-MM-DD) so the server
-// and tests never read the clock implicitly.
+// - FormData numbers arrive as strings: they go through Number(), never
+//   parseFloat, so "12abc" is rejected rather than read as 12.
+// - Blank optional fields ("") become null/undefined before the range checks.
+// - Object schemas strip unknown keys (a stray `userId` is dropped, never
+//   read). JSON payloads, which the app builds itself, are .strict(): an
+//   unknown key there means a bug or a forged request.
+// - Schemas that depend on the calendar take `today` (YYYY-MM-DD) so the
+//   server and tests never read the clock implicitly.
 
 // ---------------------------------------------------------------------------
 // Field builders
@@ -83,6 +90,44 @@ function optionalMeasure(label: string, unit: string, range: { min: number; max:
     toNullableNumber,
     bounded(label, unit, range).refine(hasAtMostOneDecimal, `Use at most one decimal for ${label}.`).nullable(),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Primitives
+// ---------------------------------------------------------------------------
+
+// A real calendar day as YYYY-MM-DD (2026-02-30 is rejected).
+export const isoDateSchema = z
+  .string({ error: "Choose a date." })
+  .trim()
+  .refine(isIsoDate, "Choose a valid date.");
+
+// A row id. Health rows use cuid2 ids (lowercase letters and digits); the
+// shape check keeps arbitrary strings out of queries, and the mutation's
+// user-scoped lookup does the real ownership check.
+export function cuidSchema(message = "That entry no longer exists.") {
+  return z
+    .string({ error: message })
+    .trim()
+    .min(1, message)
+    .max(64, message)
+    .regex(/^[a-z0-9]+$/, message);
+}
+
+// A FormData number above 0.
+export function positiveNumberSchema(label: string) {
+  return z.preprocess(
+    toNumber,
+    z
+      .number({ error: `Enter ${label} as a number.` })
+      .refine(Number.isFinite, `Enter ${label} as a number.`)
+      .positive(`${capitalize(label)} must be more than 0.`),
+  );
+}
+
+// A FormData number within an inclusive range.
+export function boundedNumberSchema(label: string, unit: string, range: { min: number; max: number }) {
+  return z.preprocess(toNumber, bounded(label, unit, range));
 }
 
 function enumField<const T extends readonly [string, ...string[]]>(values: T, message: string) {
@@ -143,13 +188,14 @@ export function dateOfBirthField(today: string) {
     });
 }
 
-// A log date that is a real calendar day and not after `latest`.
+// A log date that is a real calendar day, not after `latest` and at most
+// HEALTH_LIMITS.logDateMaxYearsBack years before it.
 export function logDateField(latest: string) {
-  return z
-    .string({ error: "Choose a date." })
-    .trim()
-    .refine(isIsoDate, "Choose a valid date.")
-    .refine((value) => value <= latest, "The date can't be in the future.");
+  const years = HEALTH_LIMITS.logDateMaxYearsBack;
+  const earliest = addYearsIso(latest, -years);
+  return isoDateSchema
+    .refine((value) => value <= latest, "The date can't be in the future.")
+    .refine((value) => value >= earliest, `The date can't be more than ${years} years ago.`);
 }
 
 // ---------------------------------------------------------------------------
@@ -254,7 +300,7 @@ export const ONBOARDING_STEP_FIELDS = {
 
 export type OnboardingStep = keyof typeof ONBOARDING_STEP_FIELDS;
 
-export function onboardingSchema(today: string) {
+export function saveOnboardingSchema(today: string) {
   return aboutYouSchema(today)
     .extend(goalStepSchema.shape)
     .extend(activityStepSchema.shape)
@@ -271,7 +317,7 @@ export function onboardingSchema(today: string) {
     });
 }
 
-export type OnboardingValues = z.output<ReturnType<typeof onboardingSchema>>;
+export type OnboardingValues = z.output<ReturnType<typeof saveOnboardingSchema>>;
 
 // ---------------------------------------------------------------------------
 // Body metrics
@@ -311,6 +357,27 @@ export const activitySettingsSchema = activityStepSchema;
 export const unitSettingsSchema = z.object({
   unitSystem: enumField(UNIT_SYSTEM_VALUES, "Choose a unit system."),
 });
+
+export const settingsSectionSchema = enumField(HEALTH_SETTINGS_SECTIONS, "Unknown settings section.");
+
+// One settings form posts one section, named by its hidden "section" field.
+// Targets need the stored sex for the calorie floor.
+export function updateHealthSettingsSchema(today: string, sex: Sex) {
+  const section = <const S extends HealthSettingsSection>(name: S) => z.literal(name, { error: "Unknown settings section." });
+  return z.discriminatedUnion(
+    "section",
+    [
+      profileSettingsSchema(today).extend({ section: section("profile") }),
+      goalSettingsSchema.extend({ section: section("goal") }),
+      activitySettingsSchema.extend({ section: section("activity") }),
+      targetsSchemaFor(sex).safeExtend({ section: section("targets") }),
+      unitSettingsSchema.extend({ section: section("units") }),
+    ],
+    { error: "Unknown settings section." },
+  );
+}
+
+export type UpdateHealthSettingsValues = z.output<ReturnType<typeof updateHealthSettingsSchema>>;
 
 // ---------------------------------------------------------------------------
 // Foods (spec 4): one schema for import rows and the custom-food form
@@ -420,7 +487,7 @@ export function hasAllZeroNutrients(values: Partial<Record<NutrientKey, unknown>
 const NUTRITION = HEALTH_LIMITS.nutrition;
 const QUANTITY = HEALTH_LIMITS.food.quantity;
 
-const idField = (message: string) => z.string({ error: message }).trim().min(1, message).max(64, message);
+const idField = cuidSchema;
 
 const quantityField = z.preprocess(
   toNumber,
@@ -434,6 +501,8 @@ const quantityField = z.preprocess(
 const entryUnitField = enumField(FOOD_ENTRY_UNIT_VALUES, "Choose g, ml or piece.");
 const mealTypeField = enumField(MEAL_TYPE_VALUES, "Choose a meal.");
 
+export const mealTypeSchema = mealTypeField;
+
 export const foodEntrySchema = z
   .object({
     // The composer's temporary row key (crypto.randomUUID()).
@@ -446,6 +515,7 @@ export const foodEntrySchema = z
     quantity: quantityField,
     unit: entryUnitField,
   })
+  .strict()
   .refine((row) => row.entryId !== undefined || row.foodItemId !== undefined, {
     path: ["foodItemId"],
     message: "Pick a food.",
@@ -517,6 +587,7 @@ export function repeatMealsSchema(latestLogDate: string) {
       toDate: logDateField(latestLogDate),
       confirm: z.boolean().default(false),
     })
+    .strict()
     .superRefine((values, ctx) => {
       if (values.fromDate >= values.toDate) {
         ctx.addIssue({ code: "custom", path: ["fromDate"], message: "Copy from a day before the one you're adding to." });
@@ -533,14 +604,14 @@ export function repeatMealsSchema(latestLogDate: string) {
 export type RepeatMealsValues = z.output<ReturnType<typeof repeatMealsSchema>>;
 
 // The compact row editor: quantity, unit and (to move it) the meal type.
-export const foodEntryUpdateSchema = z.object({
+export const updateFoodEntrySchema = z.object({
   entryId: idField("That entry no longer exists."),
   quantity: quantityField,
   unit: entryUnitField,
   mealType: mealTypeField,
 });
 
-export type FoodEntryUpdateValues = z.output<typeof foodEntryUpdateSchema>;
+export type UpdateFoodEntryValues = z.output<typeof updateFoodEntrySchema>;
 
 // ---------------------------------------------------------------------------
 // Water (spec 6 HT-WATER-01/04)
@@ -565,7 +636,7 @@ const waterAmountField = z.preprocess(
 // `latestLogDate` is the latest date a write may use and `today` the user's
 // today (they differ only before the timezone cookie exists). A missing date
 // means today; past dates are a backfill.
-export function addWaterSchema(latestLogDate: string, today: string = latestLogDate) {
+export function waterLogSchema(latestLogDate: string, today: string = latestLogDate) {
   return z.object({
     amountMl: waterAmountField,
     logDate: z.preprocess(
@@ -575,7 +646,7 @@ export function addWaterSchema(latestLogDate: string, today: string = latestLogD
   });
 }
 
-export type AddWaterValues = z.output<ReturnType<typeof addWaterSchema>>;
+export type WaterLogValues = z.output<ReturnType<typeof waterLogSchema>>;
 
 // Editing a drink changes its amount only.
 export const updateWaterSchema = z.object({
@@ -704,6 +775,28 @@ export function activityLogSchema(latestLogDate: string, today: string = latestL
 
 export type ActivityLogValues = z.output<ReturnType<typeof activityLogSchema>>;
 
+// Merging a day's steps-only entries (spec 7 HT-ACT-06): the day and the ids
+// the user saw. The mutation re-checks every id against the user's own rows.
+export const mergeStepsSchema = z
+  .object({
+    logDate: isoDateSchema,
+    ids: z
+      .array(cuidSchema(), { error: "There's nothing to merge." })
+      .min(2, "There's nothing to merge: it takes two or more step entries.")
+      .max(100, "That's too many entries to merge at once."),
+  })
+  .strict();
+
+export type MergeStepsValues = z.output<typeof mergeStepsSchema>;
+
+// ---------------------------------------------------------------------------
+// Dashboard range (spec 8)
+// ---------------------------------------------------------------------------
+
+export const healthRangeSchema = enumField(HEALTH_RANGE_VALUES, "Choose a range.");
+
+export type HealthRangeValue = z.output<typeof healthRangeSchema>;
+
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
@@ -720,9 +813,11 @@ export function toFieldErrors(error: z.ZodError): FieldErrors {
   return out;
 }
 
+// The first value of each field. React's own `$ACTION_*` keys are dropped.
 export function formDataToObject(formData: FormData): Record<string, FormDataEntryValue> {
   const out: Record<string, FormDataEntryValue> = {};
   for (const [key, value] of formData.entries()) {
+    if (key.startsWith("$ACTION")) continue;
     if (!(key in out)) out[key] = value;
   }
   return out;

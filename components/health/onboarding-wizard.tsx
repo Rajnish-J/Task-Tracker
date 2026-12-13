@@ -44,7 +44,7 @@ import {
   toFieldErrors,
   type FieldErrors,
   type OnboardingStep,
-} from "@/lib/health/schemas";
+} from "@/lib/health/validation";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
 

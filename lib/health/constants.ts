@@ -75,6 +75,9 @@ export const HEALTH_LIMITS = {
   bodyFatPct: { min: 1, max: 70 },
   circumferenceCm: { min: 30, max: 250 },
   notesMaxLength: 500,
+  // A log date may be at most this many years back: older dates are almost
+  // always a typo in the year, and nothing in the app reads that far back.
+  logDateMaxYearsBack: 5,
   // Calorie target never goes below this per sex (manual or calculated).
   calorieFloor: { male: 1500, female: 1200, other: 1200 } satisfies Record<Sex, number>,
   // |goal delta| and target − TDEE never exceed this.

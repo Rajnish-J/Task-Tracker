@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import type { HealthActionResult } from "@/app/health-actions";
 import { Button } from "@/components/ui/button";
 import { networkFailure } from "@/lib/health/feedback";
-import type { FieldErrors } from "@/lib/health/schemas";
+import type { FieldErrors } from "@/lib/health/validation";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
 

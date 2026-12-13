@@ -30,7 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { HEALTH_FEEDBACK } from "@/lib/health/feedback";
 import { formatSignedKg } from "@/lib/health/progress";
-import { bodyMetricSchema, formDataToObject, toFieldErrors, type FieldErrors } from "@/lib/health/schemas";
+import { bodyMetricSchema, formDataToObject, toFieldErrors, type FieldErrors } from "@/lib/health/validation";
 
 export type BodyMetricPrefill = {
   logDate: string;

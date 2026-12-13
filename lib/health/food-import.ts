@@ -16,7 +16,7 @@ import {
   type NutrientKey,
   type Nutrients,
 } from "./nutrients";
-import { foodItemSchema, hasAllZeroNutrients } from "./schemas";
+import { foodItemSchema, hasAllZeroNutrients } from "./validation";
 
 // Food import parser (spec 4 HT-FOOD-01). Turns a CSV or JSON file, in
 // whatever shape it was downloaded, into validated FoodItem rows with nutrients

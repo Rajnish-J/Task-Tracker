@@ -55,17 +55,17 @@ import {
   calorieFloorIssue,
   goalWeightIssue,
   type ActivityLogValues,
-  type AddWaterValues,
+  type WaterLogValues,
   type BodyMetricValues,
   type FieldErrors,
-  type FoodEntryUpdateValues,
+  type UpdateFoodEntryValues,
   type FoodEntryValues,
   type FoodItemValues,
   type MealLogValues,
   type OnboardingValues,
   type RepeatMealsValues,
   type UpdateWaterValues,
-} from "@/lib/health/schemas";
+} from "@/lib/health/validation";
 import { formatIsoDate } from "@/lib/health/dates";
 import type {
   DeletedActivity,
@@ -612,7 +612,7 @@ export type UpdatedEntry = { entryId: string; mealLogId: string; movedFromDelete
 // The row editor: new quantity/unit (snapshot recomputed from the catalog, or
 // rescaled when the food is gone) and, when the meal type changes, a move to
 // that day's meal of that type. A meal left empty by the move is deleted.
-export async function updateFoodEntryCore(userId: string, values: FoodEntryUpdateValues): Promise<UpdatedEntry> {
+export async function updateFoodEntryCore(userId: string, values: UpdateFoodEntryValues): Promise<UpdatedEntry> {
   const quantity = values.quantity as number;
   return db.transaction(async (tx) => {
     await lockUserMeals(tx, userId);
@@ -872,7 +872,7 @@ async function findDuplicateWater(tx: Tx, userId: string, logDate: string, amoun
 // Logs one drink. Rejects it when the day would go past 15,000 ml. The same
 // amount for the same day again within 1.5 s returns the first row instead of
 // a second one; the advisory lock makes that hold for concurrent requests.
-export async function addWaterCore(userId: string, values: AddWaterValues): Promise<SavedWater> {
+export async function addWaterCore(userId: string, values: WaterLogValues): Promise<SavedWater> {
   const amountMl = values.amountMl as number;
   return db.transaction(async (tx) => {
     await lockUserWater(tx, userId);

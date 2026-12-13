@@ -23,7 +23,7 @@ import {
 } from "@/components/ui/dialog";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { formatIsoDate } from "@/lib/health/dates";
-import { addWaterSchema, customWaterAmountSchema, toFieldErrors, updateWaterSchema } from "@/lib/health/schemas";
+import { waterLogSchema, customWaterAmountSchema, toFieldErrors, updateWaterSchema } from "@/lib/health/validation";
 import { formatMl, type WaterEntryRow } from "@/lib/health/water";
 import { isRedirectError } from "@/lib/toast-action";
 import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
@@ -124,7 +124,7 @@ export function WaterLogDialog({
 
   async function addCustom(event: React.FormEvent) {
     event.preventDefault();
-    const parsed = addWaterSchema(today).safeParse({ amountMl: amount, logDate });
+    const parsed = waterLogSchema(today).safeParse({ amountMl: amount, logDate });
     if (!parsed.success) {
       const errors = toFieldErrors(parsed.error);
       setError(errors.amountMl ?? errors.logDate);

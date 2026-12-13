@@ -40,7 +40,7 @@ import { countLabel, HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedba
 import { formatNutrientValue } from "@/lib/health/food-format";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import { snapshotFood, type MealForEdit } from "@/lib/health/nutrition";
-import type { FieldErrors } from "@/lib/health/schemas";
+import type { FieldErrors } from "@/lib/health/validation";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
 

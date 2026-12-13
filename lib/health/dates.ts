@@ -69,6 +69,17 @@ export function addDaysIso(value: string, days: number): string {
   return toIso(date);
 }
 
+// The same calendar day `years` years away; Feb 29 lands on Feb 28 in a
+// non-leap year.
+export function addYearsIso(value: string, years: number): string {
+  const date = parseIsoDate(value);
+  if (!date) throw new RangeError(`Invalid date: ${value}`);
+  const year = date.getUTCFullYear() + years;
+  const month = date.getUTCMonth();
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+  return toIso(new Date(Date.UTC(year, month, Math.min(date.getUTCDate(), lastDay))));
+}
+
 // Whole days from `from` to `to` (negative when `to` is earlier).
 export function daysBetween(from: string, to: string): number {
   const a = parseIsoDate(from);
