@@ -5,26 +5,43 @@ import { GoalProgressCard } from "@/components/health/goal-progress-card";
 import { HealthHeader } from "@/components/health/health-header";
 import { HealthInsights } from "@/components/health/health-insights";
 import { HealthPagePlaceholder } from "@/components/health/health-page-placeholder";
+import { WaterSummaryCard } from "@/components/health/water-summary-card";
 import { HEALTH_PROFILE_DEFAULTS, type HealthGoal } from "@/lib/health/constants";
-import { getDailyInsightTotals, getHealthProfile, getLatestBodyMetric, getWeightHistory } from "@/lib/health/data";
-import { addDaysIso } from "@/lib/health/dates";
+import {
+  getDailyInsightTotals,
+  getHealthProfile,
+  getLatestBodyMetric,
+  getWaterLogs,
+  getWeightHistory,
+} from "@/lib/health/data";
+import { addDaysIso, rangeBounds } from "@/lib/health/dates";
 import { buildInsights, goalProgress, INSIGHT_WINDOW_DAYS } from "@/lib/health/progress";
+import { parseHealthRange } from "@/lib/health/range";
 import { getHealthToday } from "@/lib/health/today";
 import { toPrefill } from "@/lib/health/view-data";
+import { summarizeWater, waterTarget } from "@/lib/health/water";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Dashboard" };
 
-export default async function HealthDashboardPage() {
+export default async function HealthDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const { range } = parseHealthRange((await searchParams).range);
   const today = await getHealthToday();
   const insightFrom = addDaysIso(today, -(INSIGHT_WINDOW_DAYS - 1));
-  const [profile, history, latest, daily] = await Promise.all([
+  const { from, to } = rangeBounds(range, today);
+  const [profile, history, latest, daily, water] = await Promise.all([
     getHealthProfile(),
     getWeightHistory(),
     getLatestBodyMetric(),
     getDailyInsightTotals(insightFrom, today),
+    getWaterLogs(from, to),
   ]);
+  const hydration = waterTarget(profile);
 
   const progress = goalProgress(
     {
@@ -50,6 +67,10 @@ export default async function HealthDashboardPage() {
         <div className="lg:col-span-2">
           <HealthInsights insights={insights} windowDays={INSIGHT_WINDOW_DAYS} />
         </div>
+      </div>
+      {/* Spec 8 (HT-DASH-03) moves this card into the dashboard card grid. */}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <WaterSummaryCard summary={summarizeWater(water, from, to, hydration.value)} target={hydration} range={range} />
       </div>
       <div className="mt-4">
         <HealthPagePlaceholder
