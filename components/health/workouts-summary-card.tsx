@@ -35,7 +35,7 @@ export function WorkoutsSummaryCard({
       <Link
         href={href}
         className="group flex items-center gap-4 rounded-xl p-4 pr-14 outline-none transition-colors hover:bg-muted/30 focus-visible:ring-3 focus-visible:ring-ring/50"
-        aria-label={`Workouts: ${summary.workouts} in ${HEALTH_RANGE_LABELS[range].toLowerCase()}, ${formatMinutes(summary.activeMinutes)} active, ${pct}% of the weekly goal. Open the workouts page.`}
+        aria-label={`Workouts: ${summary.workouts} ${summary.days === 1 ? "today" : `in the last ${summary.days} days`}, ${formatMinutes(summary.activeMinutes)} active, ${pct}% of the weekly goal. Open the workouts page.`}
       >
         <ProgressRing value={ratio} size={88} stroke={8} className="text-indigo-500 dark:text-indigo-400" label={`${pct}% of the weekly active-minute goal`}>
           <span className="text-base font-semibold tabular-nums">{pct}%</span>
