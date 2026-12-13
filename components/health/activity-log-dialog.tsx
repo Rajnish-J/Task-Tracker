@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Dumbbell, Footprints, Plus } from "lucide-react";
+import { Dumbbell, Flame, Footprints, Plus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 
 import { addActivity, updateActivity } from "@/app/health-actions";
@@ -10,6 +10,7 @@ import { ChoiceGroup } from "@/components/health/choice-group";
 import { UnitInput } from "@/components/health/unit-input";
 import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
@@ -31,6 +32,7 @@ import {
   type ActivityEntryRow,
   type ActivityFieldKey,
 } from "@/lib/health/activity";
+import { autoCaloriesBurned, wasEstimatedFromSteps, type BurnWeight } from "@/lib/health/calculations";
 import {
   ACTIVITY_TYPE_LABELS,
   ACTIVITY_TYPE_VALUES,
@@ -63,7 +65,10 @@ type FormState = {
   durationMin: string;
   distanceKm: string;
   intensity: Intensity;
+  // A typed override; blank means "use the estimate".
   caloriesBurned: string;
+  // Steps-only entries: ask for a burn estimate from the steps.
+  estimateFromSteps: boolean;
   notes: string;
 };
 
@@ -76,6 +81,7 @@ function emptyState(today: string, type: ActivityType | null): FormState {
     distanceKm: "",
     intensity: "moderate",
     caloriesBurned: "",
+    estimateFromSteps: false,
     notes: "",
   };
 }
@@ -90,6 +96,7 @@ function stateFromEntry(entry: ActivityEntryRow): FormState {
     distanceKm: text(entry.distanceKm),
     intensity: entry.intensity,
     caloriesBurned: entry.caloriesBurnedManual ? text(entry.caloriesBurned) : "",
+    estimateFromSteps: wasEstimatedFromSteps(entry),
     notes: entry.notes ?? "",
   };
 }
@@ -103,12 +110,132 @@ function toPayload(state: FormState, id?: string): Record<string, string> {
     durationMin: state.durationMin,
     intensity: state.intensity,
     caloriesBurned: state.caloriesBurned,
+    estimateFromSteps: String(state.estimateFromSteps),
     notes: state.notes,
   };
   if (fields?.steps) payload.steps = state.steps;
   if (fields?.distance) payload.distanceKm = state.distanceKm;
   if (id) payload.id = id;
   return payload;
+}
+
+function wholeOrNull(value: string): number | null {
+  if (value.trim() === "") return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? Math.round(number) : null;
+}
+
+// The estimate the server will store for these values, or null.
+function previewBurn(state: FormState, weightKg: number): number | null {
+  if (!state.type) return null;
+  const fields = activityFields(state.type);
+  const durationMin = wholeOrNull(state.durationMin);
+  return autoCaloriesBurned(
+    {
+      type: state.type,
+      intensity: state.intensity,
+      steps: fields.steps ? wholeOrNull(state.steps) : null,
+      durationMin: durationMin !== null && durationMin > 0 ? durationMin : null,
+      estimateFromSteps: state.estimateFromSteps,
+    },
+    weightKg,
+  );
+}
+
+const WEIGHT_SOURCE_TEXT: Record<BurnWeight["source"], string> = {
+  "weigh-in": "your latest weigh-in",
+  profile: "your profile weight",
+  default: "a default weight. Log a weigh-in for a closer estimate",
+};
+
+// "Estimated burn": the live MET estimate, the optional manual override and
+// its "Auto" reset, and for steps-only entries the opt-in estimate.
+function BurnField({
+  formId,
+  state,
+  update,
+  burnWeight,
+  error,
+}: {
+  formId: string;
+  state: FormState;
+  update: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
+  burnWeight: BurnWeight;
+  error?: string;
+}) {
+  const estimate = previewBurn(state, burnWeight.weightKg);
+  const manual = state.caloriesBurned.trim() !== "";
+  const fields = state.type ? activityFields(state.type) : null;
+  const stepsOnly = Boolean(fields?.steps) && state.durationMin.trim() === "";
+  const id = `${formId}-calories`;
+  const kg = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(burnWeight.weightKg);
+
+  return (
+    <section aria-labelledby={`${id}-heading`} className="space-y-3 rounded-xl border bg-muted/30 p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 id={`${id}-heading`} className="flex items-center gap-1.5 text-sm font-medium">
+            <Flame className="size-4 text-orange-500" aria-hidden />
+            Estimated burn
+          </h3>
+          <p className="text-xs text-muted-foreground">
+            MET × {kg} kg ({WEIGHT_SOURCE_TEXT[burnWeight.source]}) × hours. An estimate, not a measurement.
+          </p>
+        </div>
+        <p className="shrink-0 text-right text-lg font-semibold tabular-nums" aria-live="polite">
+          {manual ? `${state.caloriesBurned} kcal` : estimate !== null ? `${estimate} kcal` : "—"}
+          {manual ? (
+            <span className="block text-[11px] font-normal text-muted-foreground">
+              your value{estimate !== null ? ` · estimate ${estimate}` : ""}
+            </span>
+          ) : null}
+        </p>
+      </div>
+
+      {stepsOnly ? (
+        <label className="flex items-center gap-2 text-sm">
+          <Checkbox
+            checked={state.estimateFromSteps}
+            onCheckedChange={(checked) => update("estimateFromSteps", checked === true)}
+          />
+          Estimate burn from steps
+          <span className="text-xs text-muted-foreground">(about 100 steps a minute)</span>
+        </label>
+      ) : null}
+      {estimate === null && !stepsOnly && !manual ? (
+        <p className="text-xs text-muted-foreground">Add a duration to estimate the burn.</p>
+      ) : null}
+
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between gap-2">
+          <label htmlFor={id} className="text-sm font-medium">
+            Your own value
+            <span className="ml-1 font-normal text-muted-foreground">(optional)</span>
+          </label>
+          {manual ? (
+            <Button type="button" variant="ghost" size="xs" onClick={() => update("caloriesBurned", "")}>
+              <RotateCcw />
+              Auto
+            </Button>
+          ) : null}
+        </div>
+        <UnitInput
+          id={id}
+          unit="kcal"
+          inputMode="numeric"
+          min={0}
+          placeholder={estimate !== null ? String(estimate) : undefined}
+          value={state.caloriesBurned}
+          onChange={(event) => update("caloriesBurned", event.target.value)}
+          aria-invalid={Boolean(error)}
+          aria-describedby={`${id}-message`}
+        />
+        <p id={`${id}-message`} className={cn("text-xs", error ? "text-destructive" : "text-muted-foreground")}>
+          {error ?? (manual ? "Saved exactly as typed. Auto goes back to the estimate." : "Leave blank to use the estimate.")}
+        </p>
+      </div>
+    </section>
+  );
 }
 
 function toFormData(payload: Record<string, string>): FormData {
@@ -177,12 +304,14 @@ function NumberField({
 function ActivityForm({
   formId,
   today,
+  burnWeight,
   state,
   setState,
   errors,
 }: {
   formId: string;
   today: string;
+  burnWeight: BurnWeight;
   state: FormState;
   setState: React.Dispatch<React.SetStateAction<FormState>>;
   errors: FieldErrors;
@@ -192,8 +321,10 @@ function ActivityForm({
   const durationSet = state.durationMin.trim() !== "";
   const showIntensity = fields !== null && (fields.durationRequired || durationSet);
 
-  const update = <K extends keyof FormState>(key: K, value: FormState[K]) =>
-    setState((current) => ({ ...current, [key]: value }));
+  const update = React.useCallback(
+    <K extends keyof FormState>(key: K, value: FormState[K]) => setState((current) => ({ ...current, [key]: value })),
+    [setState],
+  );
 
   function switchType(next: ActivityType, clears: readonly ActivityFieldKey[]) {
     setPendingSwitch(null);
@@ -312,15 +443,6 @@ function ActivityForm({
               }
             />
           ) : null}
-          <NumberField
-            id={`${formId}-calories`}
-            label="Calories burned"
-            optional
-            unit="kcal"
-            value={state.caloriesBurned}
-            onChange={(value) => update("caloriesBurned", value)}
-            error={errors.caloriesBurned}
-          />
         </div>
       ) : (
         <p className="rounded-lg border border-dashed p-3 text-center text-xs text-muted-foreground">
@@ -340,6 +462,10 @@ function ActivityForm({
           error={errors.intensity}
           errorId={`${formId}-intensity-error`}
         />
+      ) : null}
+
+      {fields ? (
+        <BurnField formId={formId} state={state} update={update} burnWeight={burnWeight} error={errors.caloriesBurned} />
       ) : null}
 
       {fields ? (
@@ -424,7 +550,11 @@ function useActivityForm({
           if (Object.keys(result.fieldErrors).length === 0) toast.error(result.message);
           return;
         }
-        toast.success(entryId ? `Updated ${label}` : `Logged ${label}`);
+        const burned = result.data.caloriesBurned;
+        toast.success(entryId ? `Updated ${label}` : `Logged ${label}`, {
+          description:
+            burned === null ? undefined : result.data.caloriesBurnedManual ? `${burned} kcal burned` : `About ${burned} kcal burned (estimate)`,
+        });
         onSaved();
         router.refresh();
       } catch (error) {
@@ -443,6 +573,7 @@ function DialogBody({
   icon,
   description,
   today,
+  burnWeight,
   form,
   submitLabel,
   onCancel,
@@ -452,6 +583,7 @@ function DialogBody({
   icon: React.ReactNode;
   description: React.ReactNode;
   today: string;
+  burnWeight: BurnWeight;
   form: ReturnType<typeof useActivityForm>;
   submitLabel: string;
   onCancel: () => void;
@@ -473,7 +605,14 @@ function DialogBody({
       </DialogHeader>
       <ScrollArea className="min-h-0 flex-1" viewportClassName="max-h-[calc(92dvh-9rem)] max-sm:max-h-none">
         <form id={formId} onSubmit={form.submit} noValidate className="p-4">
-          <ActivityForm formId={formId} today={today} state={form.state} setState={form.setState} errors={form.errors} />
+          <ActivityForm
+            formId={formId}
+            today={today}
+            burnWeight={burnWeight}
+            state={form.state}
+            setState={form.setState}
+            errors={form.errors}
+          />
         </form>
       </ScrollArea>
       <DialogFooter className="m-0 shrink-0 items-center gap-2 rounded-b-xl border-t bg-muted/40 p-4">
@@ -495,11 +634,14 @@ function DialogBody({
 // chosen, so nothing is logged by accident).
 export function ActivityLogDialog({
   today,
+  burnWeight,
   mode,
   deepLink = false,
   trigger,
 }: {
   today: string;
+  // The weight the burn preview uses (the server uses the same).
+  burnWeight: BurnWeight;
   mode: ActivityDialogMode;
   deepLink?: boolean;
   // Replaces the default "Add steps" / "Add workout" button.
@@ -562,6 +704,7 @@ export function ActivityLogDialog({
               : "Pick what you did and how long it took."
         }
         today={today}
+        burnWeight={burnWeight}
         form={form}
         submitLabel="Save"
         onCancel={() => setOpen(false)}
@@ -574,11 +717,13 @@ export function ActivityLogDialog({
 export function ActivityEditDialog({
   entry,
   today,
+  burnWeight,
   open,
   onOpenChange,
 }: {
   entry: ActivityEntryRow | null;
   today: string;
+  burnWeight: BurnWeight;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -606,6 +751,7 @@ export function ActivityEditDialog({
           icon={<Dumbbell className="size-4 text-muted-foreground" />}
           description={`Logged ${formatIsoDate(entry.logDate, { withYear: true })}.`}
           today={today}
+          burnWeight={burnWeight}
           form={form}
           submitLabel="Save changes"
           onCancel={() => onOpenChange(false)}

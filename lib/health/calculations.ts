@@ -2,9 +2,11 @@ import {
   ACTIVITY_LEVEL_FACTORS,
   HEALTH_LIMITS,
   type ActivityLevel,
+  type ActivityType,
   type FoodBaseUnit,
   type FoodEntryUnit,
   type HealthGoal,
+  type Intensity,
   type Sex,
 } from "./constants";
 import { parseIsoDate } from "./dates";
@@ -384,4 +386,102 @@ export function scaleNutrients(food: ScalableFood, quantity: number, unit: FoodE
 // Display rounding: whole kcal, one decimal for grams and other nutrients.
 export function roundNutrient(key: NutrientKey, value: number): number {
   return key === "calories" ? Math.round(value) : Math.round(value * 10) / 10;
+}
+
+// ---------------------------------------------------------------------------
+// Activity burn (spec 7 HT-ACT-02)
+// ---------------------------------------------------------------------------
+//
+//   kcal = MET × weightKg × durationHours
+//
+// An estimate: MET values are not adjusted for age or sex in v1, and the UI
+// labels the result "Estimated burn".
+
+// The only MET table. Rows are activity types, columns intensities.
+export const MET_TABLE: Record<ActivityType, Record<Intensity, number>> = {
+  walking: { low: 2.5, moderate: 3.5, high: 5.0 },
+  jogging: { low: 6.0, moderate: 8.0, high: 10.0 },
+  running: { low: 8.3, moderate: 11.0, high: 14.0 },
+  cycling: { low: 4.0, moderate: 8.0, high: 12.0 },
+  gym: { low: 3.5, moderate: 5.0, high: 7.0 },
+  yoga: { low: 2.0, moderate: 3.0, high: 4.0 },
+  swimming: { low: 5.0, moderate: 7.0, high: 10.0 },
+  other: { low: 3.0, moderate: 5.0, high: 7.0 },
+};
+
+const BURN = HEALTH_LIMITS.activity;
+
+// Whole kcal, clamped to 0–10,000. Null without a positive duration: no
+// duration, no automatic burn.
+export function estimateCaloriesBurned({
+  type,
+  intensity,
+  durationMin,
+  weightKg,
+}: {
+  type: ActivityType;
+  intensity: Intensity;
+  durationMin: number | null;
+  weightKg: number;
+}): number | null {
+  if (durationMin === null || !(durationMin > 0) || !(weightKg > 0)) return null;
+  const kcal = MET_TABLE[type][intensity] * weightKg * (durationMin / 60);
+  return Math.min(BURN.caloriesBurned.max, Math.max(BURN.caloriesBurned.min, Math.round(kcal)));
+}
+
+// Minutes a steps-only walk took at 100 steps a minute (at least 1).
+export function estimateDurationFromSteps(steps: number): number {
+  return Math.min(BURN.durationMin.max, Math.max(BURN.durationMin.min, Math.round(steps / BURN.stepsPerMin)));
+}
+
+export type BurnWeight = {
+  weightKg: number;
+  // weigh-in: the latest BodyMetric; profile: HealthProfile.currentWeightKg;
+  // default: 70 kg, shown as an estimate.
+  source: "weigh-in" | "profile" | "default";
+};
+
+export function resolveBurnWeight(latestWeighInKg: number | null | undefined, profileWeightKg: number | null | undefined): BurnWeight {
+  if (typeof latestWeighInKg === "number" && latestWeighInKg > 0) return { weightKg: latestWeighInKg, source: "weigh-in" };
+  if (typeof profileWeightKg === "number" && profileWeightKg > 0) return { weightKg: profileWeightKg, source: "profile" };
+  return { weightKg: BURN.fallbackWeightKg, source: "default" };
+}
+
+// The automatic burn for an entry. With a duration it is the type's MET at
+// the chosen intensity. A steps-only entry gets one only when the user asks
+// (`estimateFromSteps`): its steps become minutes at 100 a minute, at the
+// moderate walking MET. Otherwise null.
+export function autoCaloriesBurned(
+  entry: {
+    type: ActivityType;
+    intensity: Intensity;
+    steps: number | null;
+    durationMin: number | null;
+    estimateFromSteps?: boolean;
+  },
+  weightKg: number,
+): number | null {
+  if (entry.durationMin !== null) {
+    return estimateCaloriesBurned({ type: entry.type, intensity: entry.intensity, durationMin: entry.durationMin, weightKg });
+  }
+  if (entry.estimateFromSteps && entry.steps !== null && entry.steps > 0) {
+    return estimateCaloriesBurned({
+      type: "walking",
+      intensity: "moderate",
+      durationMin: estimateDurationFromSteps(entry.steps),
+      weightKg,
+    });
+  }
+  return null;
+}
+
+// Whether a stored auto burn on a steps-only row came from "estimate from
+// steps" (it can't have come from anything else), so recalculating it later
+// keeps asking for one.
+export function wasEstimatedFromSteps(row: {
+  durationMin: number | null;
+  caloriesBurned: number | null;
+  caloriesBurnedManual: boolean;
+}): boolean {
+  return row.durationMin === null && row.caloriesBurned !== null && !row.caloriesBurnedManual;
 }

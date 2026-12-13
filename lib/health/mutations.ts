@@ -17,10 +17,13 @@ import {
   type WaterLog,
 } from "@/lib/db/schema";
 import {
+  autoCaloriesBurned,
   calculateHealthTargets,
   HealthCalculationError,
   pickTargets,
   profileTargetInput,
+  resolveBurnWeight,
+  type BurnWeight,
   type HealthTargets,
   type TargetCalculation,
 } from "@/lib/health/calculations";
@@ -910,19 +913,46 @@ export type SavedActivity = {
   caloriesBurnedManual: boolean;
 };
 
+// The weight burn estimates use: the latest weigh-in, then the profile's
+// current weight, then 70 kg.
+async function loadBurnWeight(executor: Executor, userId: string): Promise<BurnWeight> {
+  const [[latest], [profile]] = await Promise.all([
+    executor
+      .select({ weightKg: bodyMetrics.weightKg })
+      .from(bodyMetrics)
+      .where(eq(bodyMetrics.userId, userId))
+      .orderBy(desc(bodyMetrics.logDate))
+      .limit(1),
+    executor
+      .select({ weightKg: healthProfiles.currentWeightKg })
+      .from(healthProfiles)
+      .where(eq(healthProfiles.userId, userId))
+      .limit(1),
+  ]);
+  return resolveBurnWeight(latest?.weightKg, profile?.weightKg);
+}
+
 // The columns an entry's form values set. Steps and minutes are already whole
-// numbers (the schema rounds them).
-function activityColumns(values: ActivityLogValues) {
-  const caloriesBurned = values.caloriesBurned ?? null;
+// numbers (the schema rounds them). A typed calorie value is kept exactly as
+// a manual override; otherwise the server estimates it (HT-ACT-02).
+function activityColumns(values: ActivityLogValues, weightKg: number) {
+  const manual = values.caloriesBurned ?? null;
+  const steps = values.steps ?? null;
+  const durationMin = values.durationMin ?? null;
   return {
     logDate: values.logDate,
     type: values.type,
-    steps: values.steps ?? null,
-    durationMin: values.durationMin ?? null,
+    steps,
+    durationMin,
     distanceKm: values.distanceKm ?? null,
     intensity: values.intensity,
-    caloriesBurned,
-    caloriesBurnedManual: caloriesBurned !== null,
+    caloriesBurned:
+      manual ??
+      autoCaloriesBurned(
+        { type: values.type, intensity: values.intensity, steps, durationMin, estimateFromSteps: values.estimateFromSteps },
+        weightKg,
+      ),
+    caloriesBurnedManual: manual !== null,
     notes: values.notes ?? null,
   };
 }
@@ -940,9 +970,10 @@ function toSavedActivity(row: Pick<ActivityLog, "id" | "logDate" | "type" | "cal
 export async function addActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
   return db.transaction(async (tx) => {
     await lockUserActivity(tx, userId);
+    const { weightKg } = await loadBurnWeight(tx, userId);
     const [created] = await tx
       .insert(activityLogs)
-      .values({ userId, ...activityColumns(values) })
+      .values({ userId, ...activityColumns(values, weightKg) })
       .returning();
     return toSavedActivity(created);
   });
@@ -958,16 +989,19 @@ async function loadOwnedActivity(tx: Tx, userId: string, id: string): Promise<Ac
   return row;
 }
 
-// Replaces every field of one of the user's entries.
+// Replaces every field of one of the user's entries. An auto burn is
+// recalculated from the new values and the current weight; a manual one is
+// kept as typed.
 export async function updateActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
   if (!values.id) throw new HealthMutationError("not_found", "That entry no longer exists.");
   const id = values.id;
   return db.transaction(async (tx) => {
     await lockUserActivity(tx, userId);
     const row = await loadOwnedActivity(tx, userId, id);
+    const { weightKg } = await loadBurnWeight(tx, userId);
     const [updated] = await tx
       .update(activityLogs)
-      .set(activityColumns(values))
+      .set(activityColumns(values, weightKg))
       .where(eq(activityLogs.id, row.id))
       .returning();
     return toSavedActivity(updated);

@@ -284,11 +284,13 @@ export type DailyTotals = {
   date: string;
   calories: number;
   steps: number;
+  // Estimated kcal burned by logged activity (spec 7).
+  burned: number;
   waterMl: number;
 };
 
 export type Insight = {
-  key: "calories" | "steps" | "water";
+  key: "calories" | "steps" | "water" | "net";
   label: string;
   // null = not enough data yet.
   text: string | null;
@@ -338,5 +340,18 @@ export function buildInsights(
     water.text = `Reached your ${formatInt(targets.waterTargetMl)} ml water target on ${hit} of ${waterDays.length} logged days.`;
   }
 
-  return [calories, steps, water];
+  // Net = eaten − estimated burn (spec 7 HT-ACT-02). A secondary insight
+  // only: the calorie target always counts intake, never intake minus burn.
+  const net: Insight = { key: "net", label: "Net calories", text: null, loggedDays: calorieDays.length };
+  if (calorieDays.length >= MIN_INSIGHT_DAYS) {
+    const burnedOnLoggedDays = calorieDays.reduce((sum, day) => sum + day.burned, 0);
+    if (burnedOnLoggedDays > 0) {
+      const avgNet = average(calorieDays.map((day) => day.calories - day.burned));
+      net.text = `About ${formatInt(avgNet)} kcal a day after an estimated ${formatInt(burnedOnLoggedDays / calorieDays.length)} kcal burned. Your target still counts what you eat.`;
+    } else {
+      net.text = "No burn logged on days with meals, so net matches what you ate.";
+    }
+  }
+
+  return [calories, steps, water, net];
 }

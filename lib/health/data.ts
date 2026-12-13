@@ -3,6 +3,7 @@ import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, max, or, sql } fro
 
 import { getCurrentUserId } from "@/lib/auth-session";
 import { db } from "@/lib/db";
+import { resolveBurnWeight, type BurnWeight } from "@/lib/health/calculations";
 import {
   activityLogs,
   bodyMetrics,
@@ -86,8 +87,8 @@ export const getWeightHistory = cache(async (): Promise<WeightPoint[]> => {
   return rows;
 });
 
-// Calories eaten, steps walked and water drunk per day from–to (inclusive),
-// with a zero row for every day that has no data.
+// Calories eaten, steps walked, calories burned (estimated) and water drunk
+// per day from–to (inclusive), with a zero row for every day that has no data.
 export const getDailyInsightTotals = cache(async (from: string, to: string): Promise<DailyTotals[]> => {
   const userId = await getCurrentUserId();
   const [calorieRows, stepRows, waterRows] = await Promise.all([
@@ -98,7 +99,11 @@ export const getDailyInsightTotals = cache(async (from: string, to: string): Pro
       .where(and(eq(mealLogs.userId, userId), gte(mealLogs.logDate, from), lte(mealLogs.logDate, to)))
       .groupBy(mealLogs.logDate),
     db
-      .select({ date: activityLogs.logDate, total: sql<number>`coalesce(sum(${activityLogs.steps}), 0)`.mapWith(Number) })
+      .select({
+        date: activityLogs.logDate,
+        total: sql<number>`coalesce(sum(${activityLogs.steps}), 0)`.mapWith(Number),
+        burned: sql<number>`coalesce(sum(${activityLogs.caloriesBurned}), 0)`.mapWith(Number),
+      })
       .from(activityLogs)
       .where(and(eq(activityLogs.userId, userId), gte(activityLogs.logDate, from), lte(activityLogs.logDate, to)))
       .groupBy(activityLogs.logDate),
@@ -112,12 +117,14 @@ export const getDailyInsightTotals = cache(async (from: string, to: string): Pro
   const toMap = (rows: { date: string; total: number }[]) => new Map(rows.map((row) => [row.date, row.total]));
   const calories = toMap(calorieRows);
   const steps = toMap(stepRows);
+  const burned = new Map(stepRows.map((row) => [row.date, row.burned]));
   const water = toMap(waterRows);
 
   return eachDayIso(from, to).map((date) => ({
     date,
     calories: calories.get(date) ?? 0,
     steps: steps.get(date) ?? 0,
+    burned: burned.get(date) ?? 0,
     waterMl: water.get(date) ?? 0,
   }));
 });
@@ -441,6 +448,17 @@ export const getMealForEdit = cache(async (mealLogId: string): Promise<MealForEd
       snapshot: { ...pickNutrients(row.entry), quantityInBase: row.entry.quantityInBase },
     })),
   };
+});
+
+// ---------------------------------------------------------------------------
+// Activity (spec 7)
+// ---------------------------------------------------------------------------
+
+// The weight burn estimates use (latest weigh-in, then the profile, then
+// 70 kg), so the dialog's preview matches what the server will store.
+export const getBurnWeight = cache(async (): Promise<BurnWeight> => {
+  const [latest, profile] = await Promise.all([getLatestBodyMetric(), getHealthProfile()]);
+  return resolveBurnWeight(latest?.weightKg, profile?.currentWeightKg);
 });
 
 // ---------------------------------------------------------------------------
