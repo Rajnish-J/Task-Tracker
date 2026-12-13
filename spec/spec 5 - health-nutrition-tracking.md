@@ -2,7 +2,7 @@
 spec: "Health Nutrition Tracking"
 slug: health-nutrition-tracking
 module: health
-status: draft
+status: in-progress
 branch: feat/health-tracker
 order: 5
 depends_on: ["health-food-catalog", "health-dashboard"]
@@ -67,7 +67,7 @@ A dialog for logging one meal with multiple food rows. It is opened directly fro
 
 **Tasks**
 
-- [ ] `components/health/meal-log-dialog.tsx` (client):
+- [x] `components/health/meal-log-dialog.tsx` (client):
   - date picker, defaults to today, max today
   - meal type segmented control (Breakfast / Lunch / Dinner / Snack) with a smart default by local time
   - repeatable food rows using the combobox + quantity input
@@ -76,18 +76,18 @@ A dialog for logging one meal with multiple food rows. It is opened directly fro
   - add-row / remove-row actions; minimum one row to submit
   - "Save meal" disabled while submitting or when any row is invalid
   - success: toast, close, `router.refresh()`
-- [ ] Support edit mode: hydrate date, meal type, notes, and existing entries.
-- [ ] Keep a local `useReducer`/state array keyed by a temporary row id.
-- [ ] Warn on close with unsaved rows (`Dialog` `onOpenChange` guard).
-- [ ] Mobile: full-height sheet-style dialog; sticky footer totals.
+- [x] Support edit mode: hydrate date, meal type, notes, and existing entries. _("Edit meal" on each meal in the entries list; an entry whose food left the catalog stays, and only its amount can change)_
+- [x] Keep a local `useReducer`/state array keyed by a temporary row id. _(`crypto.randomUUID()`)_
+- [x] Warn on close with unsaved rows (`Dialog` `onOpenChange` guard).
+- [x] Mobile: full-height sheet-style dialog; sticky footer totals.
 
 **Acceptance criteria**
 
-- [ ] Logging 2 rotis + dal creates one meal log and two entries.
-- [ ] Totals update as quantities change.
-- [ ] Empty meal cannot be saved.
-- [ ] Meal type defaults sensibly (before 11:00 breakfast, 11–16 lunch, 16–19 snack, after 19 dinner).
-- [ ] Closing with data prompts for confirmation.
+- [x] Logging 2 rotis + dal creates one meal log and two entries.
+- [x] Totals update as quantities change. _(computed on every render; not yet clicked through in a browser)_
+- [x] Empty meal cannot be saved.
+- [x] Meal type defaults sensibly (before 11:00 breakfast, 11–16 lunch, 16–19 snack, after 19 dinner). _(`defaultMealType`, unit-tested at each boundary)_
+- [x] Closing with data prompts for confirmation. _(a "Discard this meal?" dialog; not yet clicked through)_
 
 **Validation / edge cases**
 
@@ -111,31 +111,31 @@ The server action receives food ids, quantities, and units. It reloads each food
 
 **Tasks**
 
-- [ ] `createMealLog(input)` in `lib/health/mutations.ts`:
+- [x] `createMealLog(input)` in `lib/health/mutations.ts`:
   - Zod parse (`mealLogSchema`)
   - verify every `foodItemId` exists and is global or owned by the user
   - recompute `quantityInBase` and every nutrient
   - `db.transaction`: insert `MealLog`, then entries
   - return the meal id
-- [ ] `updateMealLog(input)`:
+- [x] `updateMealLog(input)`:
   - verify meal ownership
   - compare rows; update/insert/delete entries
   - recompute changed rows
-- [ ] `deleteMealLog(id)` with ownership check.
-- [ ] `createFoodEntry(mealLogId, input)` and `updateFoodEntry(entryId, input)` for single-row edits.
-- [ ] Add `"use server"` wrappers in `app/health-actions.ts`:
-  - `createMeal(formData)` / `updateMeal(formData)` / `deleteMeal(formData)` / `deleteFoodEntry(formData)`
-  - revalidate `/health`, the active metric path, and `/health/settings/foods` if customs changed.
-- [ ] Never accept `calories` or any nutrient from the request body.
-- [ ] Wrap failures in `HealthValidationError` and map them to a toast in the UI.
+- [x] `deleteMealLog(id)` with ownership check.
+- [x] `createFoodEntry(mealLogId, input)` and `updateFoodEntry(entryId, input)` for single-row edits.
+- [x] Add `"use server"` wrappers in `app/health-actions.ts`:
+  - `createMeal(formData)` / `updateMeal(formData)` / `deleteMeal(formData)` / `deleteFoodEntry(formData)` _(plus `updateFoodEntry` and `restoreFoodEntry`; the delete actions take an id, like `deleteBodyMetric`)_
+  - revalidate `/health`, the active metric path, and `/health/settings/foods` if customs changed. _(one `revalidatePath("/health", "layout")` covers all three)_
+- [x] Never accept `calories` or any nutrient from the request body.
+- [x] Wrap failures in `HealthValidationError` and map them to a toast in the UI. _(the existing `HealthMutationError` until spec 10 adds `HealthValidationError`; failures come back as `{ ok: false, message, fieldErrors }`, which the UI shows as a toast and an inline message)_
 
 **Acceptance criteria**
 
-- [ ] A manipulated request cannot inject calories.
-- [ ] A failed entry insert rolls back the meal.
-- [ ] Entry rows store the exact server-computed values.
-- [ ] Editing a quantity updates only that entry's snapshot.
-- [ ] Deleting a meal removes entries via cascade.
+- [x] A manipulated request cannot inject calories.
+- [x] A failed entry insert rolls back the meal. _(one transaction; every snapshot is computed before the first insert. Verified with a stale food id, which leaves no meal; a database failure part-way through isn't fault-injected)_
+- [x] Entry rows store the exact server-computed values.
+- [x] Editing a quantity updates only that entry's snapshot.
+- [x] Deleting a meal removes entries via cascade.
 
 **Validation / edge cases**
 
@@ -169,20 +169,20 @@ The server action receives food ids, quantities, and units. It reloads each food
 
 **Tasks**
 
-- [ ] `app/(workspace)/(health)/(app)/health/calories/page.tsx` (server) calls `getNutritionDetail({ metric: "calories", range })`.
-- [ ] `getNutritionDetail` in `lib/health/data.ts` returns totals, target, per-day series, per-meal totals, top contributors, and entries grouped by date/meal.
-- [ ] Create `components/health/nutrition-detail-view.tsx` with the shared layout and a metric prop.
-- [ ] Entry edit opens the row editor; delete asks for confirmation.
-- [ ] Add a "Repeat yesterday" quick action (from spec 9) when the range is today.
-- [ ] Use `format(date, "EEE, MMM d")` section headers.
+- [x] `app/(workspace)/(health)/(app)/health/calories/page.tsx` (server) calls `getNutritionDetail({ metric: "calories", range })`.
+- [x] `getNutritionDetail` in `lib/health/data.ts` returns totals, target, per-day series, per-meal totals, top contributors, and entries grouped by date/meal.
+- [x] Create `components/health/nutrition-detail-view.tsx` with the shared layout and a metric prop.
+- [x] Entry edit opens the row editor; delete asks for confirmation. _(`?entry=<id>` also opens the editor)_
+- [ ] Add a "Repeat yesterday" quick action (from spec 9) when the range is today. _(deferred to spec 9, which owns the flow)_
+- [x] Use `format(date, "EEE, MMM d")` section headers.
 
 **Acceptance criteria**
 
-- [ ] Totals match the dashboard for the same range.
-- [ ] Target line uses the profile's `calorieTarget`.
-- [ ] Entries are sorted newest date → oldest, meal order → created time.
-- [ ] Editing/deleting refreshes the hero, chart, and table.
-- [ ] Works with 0, 1, and 30 days of data.
+- [x] Totals match the dashboard for the same range. _(the dashboard has no nutrition totals until spec 8; both read the same `FoodEntry` snapshots, and the hero, chart and table come from one set of rows)_
+- [x] Target line uses the profile's `calorieTarget`.
+- [x] Entries are sorted newest date → oldest, meal order → created time.
+- [x] Editing/deleting refreshes the hero, chart, and table.
+- [x] Works with 0, 1, and 30 days of data. _(each page fetched at 1d, 7d and 30d with a signed-in temporary user; the empty state is unit-tested)_
 
 **Validation / edge cases**
 
@@ -206,25 +206,25 @@ Five pages share one component, differing only by metric config: value, unit, ta
 
 **Tasks**
 
-- [ ] Extend the metric registry with:
+- [x] Extend the metric registry with:
   - `carbs`: `% of calories`, target 45–65% (or `carbTargetG`)
   - `sugar`: limit, warn when > 10% of calories, show "added sugar" note
   - `protein`: target g, per-kg body weight hint
   - `fat`: total + saturated fat split, % of calories
   - `fiber`: target g (14 g per 1,000 kcal)
-- [ ] Each page: hero, chart, top 5 contributing foods, entries table.
-- [ ] Sugar page adds a red band above the limit and a "biggest sugar sources" list.
-- [ ] Protein page adds a per-meal distribution bar (even distribution hint).
-- [ ] Fat page adds a saturated/unsaturated proportion bar.
-- [ ] Add page files under each route, all thin wrappers over `NutritionDetailView`.
+- [x] Each page: hero, chart, top 5 contributing foods, entries table.
+- [x] Sugar page adds a red band above the limit and a "biggest sugar sources" list.
+- [x] Protein page adds a per-meal distribution bar (even distribution hint).
+- [x] Fat page adds a saturated/unsaturated proportion bar.
+- [x] Add page files under each route, all thin wrappers over `NutritionDetailView`.
 
 **Acceptance criteria**
 
-- [ ] All five routes render with the shared component.
-- [ ] Each page's target comes from the profile or the RDA fallback.
-- [ ] Top contributors are correct (sum of food entries by nutrient).
-- [ ] Percent-of-calories math uses 4/4/9 kcal per gram.
-- [ ] Cross-navigation through the metric tabs preserves the range.
+- [x] All five routes render with the shared component.
+- [x] Each page's target comes from the profile or the RDA fallback.
+- [x] Top contributors are correct (sum of food entries by nutrient).
+- [x] Percent-of-calories math uses 4/4/9 kcal per gram.
+- [x] Cross-navigation through the metric tabs preserves the range.
 
 **Validation / edge cases**
 
@@ -249,23 +249,23 @@ Five pages share one component, differing only by metric config: value, unit, ta
 
 **Tasks**
 
-- [ ] Add `MICRO_NUTRIENTS` to the registry: sodium, potassium, calcium, iron, magnesium, zinc, vitamin A, vitamin C, vitamin D, vitamin B12, folate — with unit (mg/µg), RDA by sex and age band (25–30 default), and upper limits where relevant.
-- [ ] Data helper aggregates each micro from `FoodEntry` for the range.
-- [ ] UI:
+- [x] Add `MICRO_NUTRIENTS` to the registry _(in `lib/health/constants.ts`; US DRIs, see §6)_: sodium, potassium, calcium, iron, magnesium, zinc, vitamin A, vitamin C, vitamin D, vitamin B12, folate — with unit (mg/µg), RDA by sex and age band (25–30 default), and upper limits where relevant.
+- [x] Data helper aggregates each micro from `FoodEntry` for the range.
+- [x] UI:
   - coverage ring ("6 of 11 met")
   - grid of nutrient rows: current, RDA, progress bar, status chip (Low / On track / High)
   - sodium shows an upper-limit bar (over = rose)
   - "Top sources" per nutrient (optional expandable row)
-- [ ] Add a note that values are estimates and not medical advice.
-- [ ] Range totals are shown as **daily averages** for multi-day ranges.
+- [x] Add a note that values are estimates and not medical advice.
+- [x] Range totals are shown as **daily averages** for multi-day ranges.
 
 **Acceptance criteria**
 
-- [ ] RDA values are correct for a 25–30-year-old male and female.
-- [ ] Coverage percentage matches the dashboard card.
-- [ ] Sodium over-limit is visually distinct.
-- [ ] Missing data shows 0 with a "Low" chip, not blank.
-- [ ] Page is readable on mobile (stacked bars).
+- [x] RDA values are correct for a 25–30-year-old male and female.
+- [x] Coverage percentage matches the dashboard card. _(the card arrives in spec 8; it must call `microCoverage`, which this page uses)_
+- [x] Sodium over-limit is visually distinct.
+- [x] Missing data shows 0 with a "Low" chip, not blank.
+- [x] Page is readable on mobile (stacked bars). _(built that way; not yet checked in a browser)_
 
 **Validation / edge cases**
 
@@ -289,21 +289,21 @@ Users will mistype quantities. Editing must be quick and must recalculate the sn
 
 **Tasks**
 
-- [ ] Row actions: edit (pencil) and delete (trash) with an accessible label.
-- [ ] Edit opens a compact dialog (or inline popover) with quantity, unit, and meal type.
-- [ ] Delete uses `AlertDialog` or a confirmation dialog; after delete show an undo toast for 5 seconds (`sonner.action`).
-- [ ] Server actions: `updateFoodEntry`, `deleteFoodEntry`.
-- [ ] After mutation: `router.refresh()`; optimistic row removal is optional.
-- [ ] Deleting the last entry of a meal deletes the empty meal log (or leaves an empty meal? decide: delete it).
-- [ ] Add bulk delete for a whole day? Out of scope; single row only in v1.
+- [x] Row actions: edit (pencil) and delete (trash) with an accessible label.
+- [x] Edit opens a compact dialog (or inline popover) with quantity, unit, and meal type.
+- [x] Delete uses `AlertDialog` or a confirmation dialog; after delete show an undo toast for 5 seconds (`sonner.action`).
+- [x] Server actions: `updateFoodEntry`, `deleteFoodEntry`.
+- [x] After mutation: `router.refresh()`; optimistic row removal is optional. _(the row hides as soon as the delete returns)_
+- [x] Deleting the last entry of a meal deletes the empty meal log (or leaves an empty meal? decide: delete it). _(deleted; Undo re-creates it with the same id)_
+- [x] Add bulk delete for a whole day? Out of scope; single row only in v1. _(not built)_
 
 **Acceptance criteria**
 
-- [ ] Changing 2 rotis to 1 roti halves that row's nutrients.
-- [ ] Delete removes the row and updates totals.
-- [ ] Undo restores the exact snapshot (re-insert from the returned payload) or re-creates it server-side.
-- [ ] No stale totals after mutation.
-- [ ] Keyboard and screen-reader accessible.
+- [x] Changing 2 rotis to 1 roti halves that row's nutrients.
+- [x] Delete removes the row and updates totals.
+- [x] Undo restores the exact snapshot (re-insert from the returned payload) or re-creates it server-side. _(the payload is HMAC-signed, so the browser can't change it; see §6)_
+- [x] No stale totals after mutation.
+- [x] Keyboard and screen-reader accessible. _(labelled icon buttons, native radios and `<details>`; not yet checked with a screen reader)_
 
 **Validation / edge cases**
 
@@ -327,20 +327,20 @@ Define and enforce the nutrition-specific rules shared by the composer, entry ed
 
 **Tasks**
 
-- [ ] `mealLogSchema`: date ≤ today, meal type enum, notes ≤ 300, 1–50 entries, unique temporary row ids.
-- [ ] `foodEntrySchema`: food id required, quantity 0.1–5,000, unit enum, unit compatible with food base unit, piece requires `servingSizeG`.
-- [ ] Server checks: food exists, visible to user, `quantityInBase ≤ 5,000`.
-- [ ] Duplicate protection: a debounce/idempotency key on the submit button; server ignores an identical `(mealLogId, foodItemId, quantity, unit)` inserted within 10 seconds.
-- [ ] Nutrient sanity after scaling: no negative values; calories ≤ 20,000 per entry; macros ≤ quantityInBase (can't have 200 g protein in 100 g food).
-- [ ] Friendly messages: "That quantity is too large", "This food is measured in ml", "Pick at least one food".
-- [ ] Unit tests for the schemas and the 10-second duplicate guard.
+- [x] `mealLogSchema`: date ≤ today, meal type enum, notes ≤ 300, 1–50 entries, unique temporary row ids.
+- [x] `foodEntrySchema`: food id required, quantity 0.1–5,000, unit enum, unit compatible with food base unit, piece requires `servingSizeG`.
+- [x] Server checks: food exists, visible to user, `quantityInBase ≤ 5,000`.
+- [x] Duplicate protection: a debounce/idempotency key on the submit button; server ignores an identical `(mealLogId, foodItemId, quantity, unit)` inserted within 10 seconds. _(Save is disabled while pending. The server returns the existing meal when the same date, meal type and rows were saved in the last 10 s, under a per-user advisory lock, so even concurrent requests write once)_
+- [x] Nutrient sanity after scaling: no negative values; calories ≤ 20,000 per entry; macros ≤ quantityInBase (can't have 200 g protein in 100 g food).
+- [x] Friendly messages: "That quantity is too large", "This food is measured in ml", "Pick at least one food".
+- [x] Unit tests for the schemas and the 10-second duplicate guard. _(the predicate is unit-tested; the database guard was verified against the dev DB)_
 
 **Acceptance criteria**
 
-- [ ] Invalid quantities are rejected client-side and server-side.
-- [ ] Double-clicking Save does not create two meals.
-- [ ] A malformed payload returns field errors, not a 500.
-- [ ] Rules are defined once in `lib/health/validation.ts`.
+- [x] Invalid quantities are rejected client-side and server-side.
+- [x] Double-clicking Save does not create two meals. _(two concurrent requests gave one meal)_
+- [x] A malformed payload returns field errors, not a 500.
+- [x] Rules are defined once in `lib/health/validation.ts`. _(in `lib/health/schemas.ts` next to `foodItemSchema`, plus `lib/health/nutrition.ts`; spec 10 moves them to `validation.ts`)_
 
 **Validation / edge cases**
 
@@ -357,9 +357,68 @@ Define and enforce the nutrition-specific rules shared by the composer, entry ed
 
 ## 5. Definition of done
 
-- [ ] Meal create/edit/delete works end to end.
-- [ ] Seven nutrition detail pages render from the shared template.
-- [ ] Server-side nutrient computation is the only source of truth.
-- [ ] Micronutrient RDA page matches the dashboard coverage.
-- [ ] Validation rules are centralized and tested.
-- [ ] Editing/deleting updates dashboard totals without a reload.
+- [x] Meal create/edit/delete works end to end.
+- [x] Seven nutrition detail pages render from the shared template.
+- [x] Server-side nutrient computation is the only source of truth.
+- [x] Micronutrient RDA page matches the dashboard coverage. _(shared `microCoverage`; the card is spec 8)_
+- [x] Validation rules are centralized and tested.
+- [x] Editing/deleting updates dashboard totals without a reload.
+
+## 6. Implementation notes
+
+1. **Nutrients are computed only on the server.** `computeEntrySnapshot` (`lib/health/nutrition.ts`) wraps spec 4's `scaleNutrients` and is the only place a `FoodEntry` snapshot is made. A meal posts food ids, quantities and units as JSON in one `entries` field, and Zod drops any other key.
+   - Sanity checks after scaling: no negative values, at most 20,000 kcal, and no macro heavier than the food.
+   - Sugar is clamped to carbs, and saturated + trans fat to total fat. Each clamp is logged with `console.warn`.
+2. **Transactions and locking.** Each meal write is one transaction, and every snapshot is computed before the first insert. Meal writes take `pg_advisory_xact_lock(hashtext('health-meal:' || userId))`, which makes the duplicate check race-free.
+   - A duplicate is the same date, meal type and `(food, quantity, unit)` rows within 10 s, judged against the database clock.
+   - Single-row adds (`createFoodEntryCore`) use the spec's `(mealLogId, foodItemId, quantity, unit)` rule.
+3. **Meal edits match rows by entry id.** Changed rows are recomputed, new rows inserted and missing rows deleted. Rows that didn't change keep their exact snapshot.
+4. **Moving an entry.** Changing an entry's meal type moves it to that day's earliest meal of that type, creating the meal if needed. A meal left with no entries is deleted.
+5. **Foods that leave the catalog.** `FoodEntry.foodItemId` becomes null and the snapshot stays. Such an entry can change its quantity, never its unit; the stored snapshot is rescaled by the quantity ratio. Its row shows "catalog item removed".
+6. **Undo.**
+   - `deleteFoodEntry` returns an undo token: the exact deleted snapshot plus its meal, HMAC-SHA256-signed with `BETTER_AUTH_SECRET` (`lib/health/undo-token.ts`).
+   - The token is bound to the user and expires after 2 minutes; the toast offers Undo for 5 s.
+   - `restoreFoodEntry` re-inserts the entry with its original id and `createdAt`, so a second Undo does nothing. If the delete removed the meal, it is re-created with its original id.
+7. **Targets.** The profile target comes first.
+   - Without one, the macros use spec 3's default split of the calorie target, or of 2,000 kcal when there is no calorie target. That works out to carbs 55% (in a 45–65% band), protein 30%, fat 30%, sugar 10% and fiber 14 g per 1,000 kcal.
+   - Calories have no fallback.
+   - Defaults are labelled "Default · set yours in Settings".
+8. **Micronutrient references are the US Dietary Reference Intakes** (NIH ODS / National Academies): the RDA, or the AI for sodium and potassium.
+   - Age bands are 14–18, 19–30, 31–50, 51–70 and 71+. The default band is 19–30, and under-14s use 14–18.
+   - Sex "other" takes the higher of the male and female RDAs.
+   - Upper limits are kept only where they apply to food: the sodium CDRR of 2,300 mg, and calcium, iron, zinc, vitamin C and vitamin D. The magnesium, folate and preformed vitamin A ULs cover supplements only, so they are left out.
+   - Status: Low below the RDA, On track from the RDA to the UL, High above the UL. "Met" means On track.
+   - Pregnancy, lactation and athlete adjustments are out of scope.
+9. **One set of rows per page.** Each page loads its range's entries once (`getNutritionEntries`), and `summarizeNutrition` derives the totals, zero-filled daily series, per-meal totals and grouped list from those rows. The hero, chart and table therefore always agree.
+   - Ranges of 14 days or more also fetch the 6 days before the range, so the 7-day average never covers a partial window.
+10. **Deep links.**
+    - `?add=food` opens the composer, and closing it removes the parameter while keeping the range.
+    - `?entry=<id>` opens that entry's editor when the entry is in the range.
+    - The metric tabs already carried the range.
+11. **Deferred to other specs:**
+    - "Repeat yesterday" (spec 9)
+    - `HealthAddButton` and the dashboard chooser (spec 9)
+    - the dashboard's nutrition totals and Micros card (spec 8), which must reuse `summarizeNutrition` and `microCoverage`
+    - `HealthValidationError` and `validation.ts` (spec 10)
+12. **No migration.** Spec 1's `MealLog` and `FoodEntry` tables already had every column this spec needs.
+
+### Verified
+
+- `npm test` (172 tests: 32 new in `nutrition.test.ts`, 2 in `undo-token.test.ts`, 9 new schema tests), `npx tsc --noEmit`, `npm run lint` (only the existing warning in `team-management-view.tsx`) and `npm run build` pass.
+- Against the dev DB, a script ran the mutation core with a temporary user signed up through the dev server, plus a second user. Both were deleted afterwards and the cascade checked: 48/48 checks passed.
+  - 2 rotis + dal created one meal and two entries; 2 rotis = 2 × serving size.
+  - Injected `calories: 99999` was ignored; micronutrients were snapshotted.
+  - A repeated submit and two concurrent submits each wrote one meal.
+  - A stale food id and an ml food logged in grams were rejected, and no meal row was left.
+  - 2 rotis → 1 halved that row only; a meal edit recomputed only the changed row.
+  - Moving an entry to dinner created that meal; deleting its only entry removed it; Undo restored the same id and snapshot, and a second Undo did nothing.
+  - Another user couldn't edit or delete the entries or the meal.
+  - A custom food deleted from the catalog kept its snapshot, and doubling its quantity doubled its values.
+  - Deleting a meal cascaded its entries.
+  - All seven pages returned 200 at 1d, 7d and 30d with a real session and showed their sections. Calories showed the profile's 2,200 kcal target and the "catalog item removed" hint, and the dashboard still rendered.
+- Still to click through in a browser during review:
+  - composer keyboard use, row add/remove and the "2×" badge
+  - the discard prompt
+  - the row editor and Undo toast
+  - `?add=food` / `?entry=` opening dialogs
+  - chart rendering and the mobile layouts
