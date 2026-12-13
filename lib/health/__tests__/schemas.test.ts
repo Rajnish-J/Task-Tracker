@@ -3,7 +3,10 @@ import { describe, expect, it } from "vitest";
 import {
   aboutYouSchema,
   bodyMetricSchema,
+  foodEntrySchema,
+  foodEntryUpdateSchema,
   goalWeightIssue,
+  mealLogSchema,
   onboardingSchema,
   profileSettingsSchema,
   targetsSchemaFor,
@@ -157,5 +160,81 @@ describe("profileSettingsSchema", () => {
     expect(
       errorsOf(profileSettingsSchema(TODAY).safeParse({ dateOfBirth: "2020-01-01", sex: "male", heightCm: "175" })),
     ).toHaveProperty("dateOfBirth");
+  });
+});
+
+describe("mealLogSchema", () => {
+  const row = (extra: Record<string, unknown> = {}) => ({ rowId: crypto.randomUUID(), foodItemId: "roti", quantity: 2, unit: "piece", ...extra });
+  const meal = (entries: unknown, extra: Record<string, unknown> = {}) => ({
+    logDate: TODAY,
+    mealType: "lunch",
+    notes: "",
+    entries: typeof entries === "string" ? entries : JSON.stringify(entries),
+    ...extra,
+  });
+
+  it("parses a meal posted as FormData with JSON entries", () => {
+    const result = mealLogSchema(TODAY).safeParse(meal([row(), row({ foodItemId: "dal", quantity: "150", unit: "g" })]));
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.entries).toHaveLength(2);
+    expect(result.data.entries[1].quantity).toBe(150);
+    expect(result.data.notes).toBeNull();
+  });
+
+  it("ignores nutrient values in the request", () => {
+    const result = mealLogSchema(TODAY).safeParse(meal([row({ calories: 99999, proteinG: 500 })]));
+    expect(result.success).toBe(true);
+    if (!result.success) return;
+    expect(result.data.entries[0]).not.toHaveProperty("calories");
+    expect(result.data.entries[0]).not.toHaveProperty("proteinG");
+  });
+
+  it("requires 1–50 foods", () => {
+    expect(errorsOf(mealLogSchema(TODAY).safeParse(meal([])))).toMatchObject({ entries: "Pick at least one food." });
+    const many = Array.from({ length: 51 }, () => row());
+    expect(errorsOf(mealLogSchema(TODAY).safeParse(meal(many))).entries).toMatch(/at most 50/);
+  });
+
+  it("blocks future dates by comparing date strings", () => {
+    expect(errorsOf(mealLogSchema(TODAY).safeParse(meal([row()], { logDate: "2026-12-13" })))).toMatchObject({
+      logDate: "The date can't be in the future.",
+    });
+  });
+
+  it("rejects repeated row ids but allows identical foods", () => {
+    const same = row();
+    expect(errorsOf(mealLogSchema(TODAY).safeParse(meal([same, same]))).entries).toMatch(/twice/);
+    expect(mealLogSchema(TODAY).safeParse(meal([row(), row()])).success).toBe(true);
+  });
+
+  it("returns field errors, not exceptions, for malformed payloads", () => {
+    expect(errorsOf(mealLogSchema(TODAY).safeParse(meal("{not json")))).toMatchObject({ entries: "Pick at least one food." });
+    expect(errorsOf(mealLogSchema(TODAY).safeParse(meal([row()], { mealType: "brunch" })))).toHaveProperty("mealType");
+    expect(errorsOf(mealLogSchema(TODAY).safeParse(meal([row()], { notes: "x".repeat(301) })))).toHaveProperty("notes");
+    expect(() => mealLogSchema(TODAY).safeParse(null)).not.toThrow();
+  });
+});
+
+describe("foodEntrySchema", () => {
+  it("bounds quantities to 0.1–5,000", () => {
+    const base = { foodItemId: "roti", unit: "g" };
+    expect(foodEntrySchema.safeParse({ ...base, quantity: "0.1" }).success).toBe(true);
+    expect(errorsOf(foodEntrySchema.safeParse({ ...base, quantity: "0" }))).toMatchObject({ quantity: "Enter a quantity above 0." });
+    expect(errorsOf(foodEntrySchema.safeParse({ ...base, quantity: "5001" }))).toMatchObject({ quantity: "That quantity is too large." });
+    expect(errorsOf(foodEntrySchema.safeParse({ ...base, quantity: "abc" }))).toHaveProperty("quantity");
+  });
+
+  it("needs a food unless it's an existing entry", () => {
+    expect(errorsOf(foodEntrySchema.safeParse({ quantity: 1, unit: "g" }))).toMatchObject({ foodItemId: "Pick a food." });
+    expect(foodEntrySchema.safeParse({ entryId: "e1", quantity: 1, unit: "g" }).success).toBe(true);
+    expect(errorsOf(foodEntrySchema.safeParse({ foodItemId: "roti", quantity: 1, unit: "cup" }))).toHaveProperty("unit");
+  });
+
+  it("validates the row editor", () => {
+    expect(foodEntryUpdateSchema.safeParse({ entryId: "e1", quantity: "1", unit: "piece", mealType: "dinner" }).success).toBe(true);
+    expect(errorsOf(foodEntryUpdateSchema.safeParse({ entryId: "", quantity: "1", unit: "piece", mealType: "dinner" }))).toHaveProperty(
+      "entryId",
+    );
   });
 });

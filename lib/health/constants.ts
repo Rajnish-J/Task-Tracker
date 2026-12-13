@@ -118,6 +118,24 @@ export const HEALTH_LIMITS = {
     importMaxBytesApp: 2 * 1024 * 1024,
     importMaxBytesScript: 5 * 1024 * 1024,
   },
+  // Meal logging (spec 5 HT-NUTRI-07).
+  nutrition: {
+    maxEntriesPerMeal: 50,
+    notesMaxLength: 300,
+    // A scaled entry above this many kcal is rejected as implausible.
+    maxEntryCalories: 20000,
+    // An identical meal submitted again within this window is not re-inserted.
+    duplicateWindowMs: 10_000,
+    // Seconds the "Undo" action stays on the toast after deleting an entry.
+    undoSeconds: 5,
+    kcalPerGram: { protein: 4, carbs: 4, fat: 9 },
+    // Carbs as a share of calories when no carb target is set.
+    carbPctRange: [45, 65] as const,
+    // Sugar above this share of calories gets a warning.
+    sugarPctWarn: 10,
+    // Fiber fallback when no fiber target is set.
+    fiberPer1000Kcal: 14,
+  },
 } as const;
 
 // Imperial is reserved for a later spec.
@@ -159,6 +177,177 @@ export const MEAL_TYPE_LABELS: Record<MealType, string> = {
   dinner: "Dinner",
   snack: "Snack",
 };
+
+// The order meals happen in a day, for grouping entries and per-meal splits.
+export const MEAL_TYPE_ORDER: readonly MealType[] = ["breakfast", "lunch", "snack", "dinner"];
+
+// The meal a new log most likely is, from the local hour (0–23): before 11
+// breakfast, 11–16 lunch, 16–19 snack, from 19 dinner.
+export function defaultMealType(hour: number): MealType {
+  if (hour < 11) return "breakfast";
+  if (hour < 16) return "lunch";
+  if (hour < 19) return "snack";
+  return "dinner";
+}
+
+// ---------------------------------------------------------------------------
+// Micronutrients (spec 5 HT-NUTRI-05)
+// ---------------------------------------------------------------------------
+//
+// Daily intake references from the US Dietary Reference Intakes (NIH Office of
+// Dietary Supplements / National Academies): the RDA, or the AI where no RDA
+// exists (sodium, potassium). `upperLimit` is set only where the limit applies
+// to food as well as supplements: the sodium CDRR (2,300 mg) and the ULs for
+// calcium, iron, zinc, vitamin C and vitamin D. Magnesium and folate ULs cover
+// supplements only, and the vitamin A UL covers preformed retinol only, so
+// they are left out.
+//
+// Out of scope: pregnancy, lactation and athlete adjustments. Ages under 14
+// use the 14–18 band (the module starts at 13).
+
+export const MICRO_AGE_BANDS = ["14-18", "19-30", "31-50", "51-70", "71+"] as const;
+export type MicroAgeBand = (typeof MICRO_AGE_BANDS)[number];
+export const DEFAULT_MICRO_AGE_BAND: MicroAgeBand = "19-30";
+
+export function microAgeBand(ageYears: number | null): MicroAgeBand {
+  if (ageYears === null || !Number.isFinite(ageYears)) return DEFAULT_MICRO_AGE_BAND;
+  if (ageYears <= 18) return "14-18";
+  if (ageYears <= 30) return "19-30";
+  if (ageYears <= 50) return "31-50";
+  if (ageYears <= 70) return "51-70";
+  return "71+";
+}
+
+type BandValues = Record<MicroAgeBand, number>;
+const all = (value: number): BandValues => ({
+  "14-18": value,
+  "19-30": value,
+  "31-50": value,
+  "51-70": value,
+  "71+": value,
+});
+
+export type MicroNutrientKey =
+  | "sodiumMg"
+  | "potassiumMg"
+  | "calciumMg"
+  | "ironMg"
+  | "magnesiumMg"
+  | "zincMg"
+  | "vitaminAMcg"
+  | "vitaminCMg"
+  | "vitaminDMcg"
+  | "vitaminB12Mcg"
+  | "folateMcg";
+
+export type MicroNutrientInfo = {
+  key: MicroNutrientKey;
+  label: string;
+  unit: "mg" | "mcg";
+  rda: { male: BandValues; female: BandValues };
+  upperLimit: BandValues | null;
+  // Sodium: the reference is a ceiling to stay under, not a goal to reach.
+  limitFirst?: boolean;
+};
+
+export const MICRO_NUTRIENTS: readonly MicroNutrientInfo[] = [
+  {
+    key: "sodiumMg",
+    label: "Sodium",
+    unit: "mg",
+    rda: { male: all(1500), female: all(1500) },
+    upperLimit: all(2300),
+    limitFirst: true,
+  },
+  {
+    key: "potassiumMg",
+    label: "Potassium",
+    unit: "mg",
+    rda: {
+      male: { ...all(3400), "14-18": 3000 },
+      female: { ...all(2600), "14-18": 2300 },
+    },
+    upperLimit: null,
+  },
+  {
+    key: "calciumMg",
+    label: "Calcium",
+    unit: "mg",
+    rda: {
+      male: { "14-18": 1300, "19-30": 1000, "31-50": 1000, "51-70": 1000, "71+": 1200 },
+      female: { "14-18": 1300, "19-30": 1000, "31-50": 1000, "51-70": 1200, "71+": 1200 },
+    },
+    upperLimit: { "14-18": 3000, "19-30": 2500, "31-50": 2500, "51-70": 2000, "71+": 2000 },
+  },
+  {
+    key: "ironMg",
+    label: "Iron",
+    unit: "mg",
+    rda: {
+      male: { ...all(8), "14-18": 11 },
+      female: { "14-18": 15, "19-30": 18, "31-50": 18, "51-70": 8, "71+": 8 },
+    },
+    upperLimit: all(45),
+  },
+  {
+    key: "magnesiumMg",
+    label: "Magnesium",
+    unit: "mg",
+    rda: {
+      male: { "14-18": 410, "19-30": 400, "31-50": 420, "51-70": 420, "71+": 420 },
+      female: { "14-18": 360, "19-30": 310, "31-50": 320, "51-70": 320, "71+": 320 },
+    },
+    upperLimit: null,
+  },
+  {
+    key: "zincMg",
+    label: "Zinc",
+    unit: "mg",
+    rda: {
+      male: all(11),
+      female: { ...all(8), "14-18": 9 },
+    },
+    upperLimit: { ...all(40), "14-18": 34 },
+  },
+  {
+    key: "vitaminAMcg",
+    label: "Vitamin A",
+    unit: "mcg",
+    rda: { male: all(900), female: all(700) },
+    upperLimit: null,
+  },
+  {
+    key: "vitaminCMg",
+    label: "Vitamin C",
+    unit: "mg",
+    rda: {
+      male: { ...all(90), "14-18": 75 },
+      female: { ...all(75), "14-18": 65 },
+    },
+    upperLimit: { ...all(2000), "14-18": 1800 },
+  },
+  {
+    key: "vitaminDMcg",
+    label: "Vitamin D",
+    unit: "mcg",
+    rda: { male: { ...all(15), "71+": 20 }, female: { ...all(15), "71+": 20 } },
+    upperLimit: all(100),
+  },
+  {
+    key: "vitaminB12Mcg",
+    label: "Vitamin B12",
+    unit: "mcg",
+    rda: { male: all(2.4), female: all(2.4) },
+    upperLimit: null,
+  },
+  {
+    key: "folateMcg",
+    label: "Folate",
+    unit: "mcg",
+    rda: { male: all(400), female: all(400) },
+    upperLimit: null,
+  },
+];
 
 // Catalog nutrition is stored per 100 of the base unit.
 export const FOOD_BASE_UNIT_VALUES = ["g", "ml"] as const;
