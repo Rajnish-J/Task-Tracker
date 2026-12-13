@@ -5,6 +5,9 @@ import {
   buildDashboardData,
   dashboardDelta,
   dashboardLoadFrom,
+  formatCompactTick,
+  formatLitreTick,
+  isEmptySeries,
   DASHBOARD_SUM_KEYS,
   type DashboardActivityDay,
   type DashboardFoodDay,
@@ -208,5 +211,26 @@ describe("dashboardLoadFrom", () => {
     expect(dashboardLoadFrom(resolveHealthRange("1d", TODAY))).toBe(addDaysIso(TODAY, -6));
     expect(dashboardLoadFrom(resolveHealthRange("7d", TODAY))).toBe(addDaysIso(TODAY, -13));
     expect(dashboardLoadFrom(resolveHealthRange("30d", TODAY))).toBe(addDaysIso(TODAY, -59));
+  });
+});
+
+describe("chart helpers", () => {
+  it("formats compact and litre ticks", () => {
+    expect(formatCompactTick(0)).toBe("0");
+    expect(formatCompactTick(950)).toBe("950");
+    expect(formatCompactTick(500)).toBe("500");
+    expect(formatCompactTick(1200)).toBe("1.2k");
+    expect(formatCompactTick(12000)).toBe("12k");
+    expect(formatLitreTick(500)).toBe("0.5 L");
+    expect(formatLitreTick(2500)).toBe("2.5 L");
+  });
+
+  it("detects a range with nothing to draw", () => {
+    const resolved = resolveHealthRange("7d", TODAY);
+    const empty = buildDashboardData(emptyRows, resolved, profile);
+    expect(isEmptySeries(empty.days, ["calories"])).toBe(true);
+    const some = buildDashboardData({ ...emptyRows, water: [{ date: TODAY, waterMl: 250 }] }, resolved, profile);
+    expect(isEmptySeries(some.days, ["waterMl"])).toBe(false);
+    expect(isEmptySeries(some.days, ["protein", "carbs", "fat"])).toBe(true);
   });
 });

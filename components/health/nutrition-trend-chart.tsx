@@ -39,6 +39,7 @@ export function NutritionTrendChart({
   label,
   accent,
   highlightDate = null,
+  formatTick,
 }: {
   series: DailyValue[];
   // 7-day moving average aligned with `series`, or null to hide it.
@@ -52,6 +53,8 @@ export function NutritionTrendChart({
   // A day drawn at full strength while the rest are dimmed (the steps page's
   // best day).
   highlightDate?: string | null;
+  // Y-axis tick labels (e.g. "1.2k", "2 L"); values and tooltips keep `unit`.
+  formatTick?: (value: number) => string;
 }) {
   const config = React.useMemo(
     () =>
@@ -89,6 +92,7 @@ export function NutritionTrendChart({
           axisLine={false}
           tickMargin={8}
           minTickGap={20}
+          interval="preserveStartEnd"
           tickFormatter={(value: string) => formatIsoDate(value)}
         />
         <YAxis
@@ -97,7 +101,7 @@ export function NutritionTrendChart({
           axisLine={false}
           width={48}
           tickMargin={4}
-          tickFormatter={(value: number) => format(value)}
+          tickFormatter={(value: number) => (formatTick ?? format)(value)}
         />
         <ChartTooltip
           cursor={{ fillOpacity: 0.15 }}

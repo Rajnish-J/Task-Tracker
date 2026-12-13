@@ -3,6 +3,7 @@ import { Plus } from "lucide-react";
 
 import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
 import { GoalProgressCard } from "@/components/health/goal-progress-card";
+import { HealthDashboardCharts } from "@/components/health/health-charts";
 import { HealthDashboardCards } from "@/components/health/health-dashboard-cards";
 import { HealthDashboardSkeleton } from "@/components/health/health-dashboard-skeleton";
 import { HealthHeader } from "@/components/health/health-header";
@@ -91,6 +92,14 @@ export default async function HealthDashboardPage({
           <div className="lg:col-span-2">
             <HealthInsights insights={insights} windowDays={INSIGHT_WINDOW_DAYS} />
           </div>
+        </div>
+        <div className="mt-4">
+          <HealthDashboardCharts
+            days={data.days}
+            calorieTarget={data.targets.calories?.value ?? null}
+            waterTargetMl={data.targets.water.value}
+            stepTarget={data.targets.steps.value}
+          />
         </div>
       </HealthRangePending>
     </>

@@ -248,3 +248,25 @@ export function dashboardDelta(data: HealthDashboardData, key: DashboardSumKey):
   const previous = data.previousTotals[key];
   return { change: current - previous, pct: previous > 0 ? ((current - previous) / previous) * 100 : null };
 }
+
+// ---------------------------------------------------------------------------
+// Chart ticks (HT-DASH-04)
+// ---------------------------------------------------------------------------
+
+const tickNumber = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+
+// 950 → "950", 1200 → "1.2k", 12000 → "12k".
+export function formatCompactTick(value: number): string {
+  if (Math.abs(value) < 1000) return tickNumber.format(value);
+  return `${tickNumber.format(value / 1000)}k`;
+}
+
+// Millilitres as litres: 0 → "0 L", 500 → "0.5 L", 2500 → "2.5 L".
+export function formatLitreTick(valueMl: number): string {
+  return `${tickNumber.format(valueMl / 1000)} L`;
+}
+
+// True when a chart would only draw zeros.
+export function isEmptySeries(days: readonly DashboardDay[], keys: readonly DashboardSumKey[]): boolean {
+  return days.every((day) => keys.every((key) => day[key] === 0));
+}
