@@ -5,6 +5,7 @@ import { Plus, Scale } from "lucide-react";
 
 import { saveBodyMetric, type SaveBodyMetricData } from "@/app/health-actions";
 import { HealthField, HealthForm, HealthSubmitButton, useHealthField, FieldMessage } from "@/components/health/health-form";
+import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -17,7 +18,6 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { formatSignedKg } from "@/lib/health/progress";
@@ -96,14 +96,13 @@ export function BodyMetricDialog({
             <DateField today={today} />
             <HealthField
               name="weightKg"
-              label="Weight (kg)"
+              label="Weight"
               hint={`${HEALTH_LIMITS.weightKg.min}–${HEALTH_LIMITS.weightKg.max} kg`}
             >
               {(props) => (
-                <Input
+                <UnitInput
                   {...props}
-                  type="number"
-                  inputMode="decimal"
+                  unit="kg"
                   step="0.1"
                   min={HEALTH_LIMITS.weightKg.min}
                   max={HEALTH_LIMITS.weightKg.max}
@@ -120,10 +119,10 @@ export function BodyMetricDialog({
               Measurements <span className="font-normal text-muted-foreground">(optional)</span>
             </legend>
             <div className="grid grid-cols-2 gap-3">
-              <OptionalMeasure name="bodyFatPct" label="Body fat (%)" range={HEALTH_LIMITS.bodyFatPct} value={latest?.bodyFatPct} />
-              <OptionalMeasure name="waistCm" label="Waist (cm)" range={HEALTH_LIMITS.circumferenceCm} value={latest?.waistCm} />
-              <OptionalMeasure name="chestCm" label="Chest (cm)" range={HEALTH_LIMITS.circumferenceCm} value={latest?.chestCm} />
-              <OptionalMeasure name="hipCm" label="Hip (cm)" range={HEALTH_LIMITS.circumferenceCm} value={latest?.hipCm} />
+              <OptionalMeasure name="bodyFatPct" label="Body fat" unit="%" range={HEALTH_LIMITS.bodyFatPct} value={latest?.bodyFatPct} />
+              <OptionalMeasure name="waistCm" label="Waist" unit="cm" range={HEALTH_LIMITS.circumferenceCm} value={latest?.waistCm} />
+              <OptionalMeasure name="chestCm" label="Chest" unit="cm" range={HEALTH_LIMITS.circumferenceCm} value={latest?.chestCm} />
+              <OptionalMeasure name="hipCm" label="Hip" unit="cm" range={HEALTH_LIMITS.circumferenceCm} value={latest?.hipCm} />
             </div>
           </fieldset>
 
@@ -172,21 +171,22 @@ function DateField({ today }: { today: string }) {
 function OptionalMeasure({
   name,
   label,
+  unit,
   range,
   value,
 }: {
   name: string;
   label: string;
+  unit: string;
   range: { min: number; max: number };
   value: number | null | undefined;
 }) {
   return (
     <HealthField name={name} label={<span className="text-xs font-medium text-muted-foreground">{label}</span>}>
       {(props) => (
-        <Input
+        <UnitInput
           {...props}
-          type="number"
-          inputMode="decimal"
+          unit={unit}
           step="0.1"
           min={range.min}
           max={range.max}

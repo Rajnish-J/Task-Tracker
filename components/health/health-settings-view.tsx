@@ -10,10 +10,10 @@ import { ChoiceGroup } from "@/components/health/choice-group";
 import { FieldMessage, HealthField, HealthForm, HealthSubmitButton, useHealthField, useHealthForm } from "@/components/health/health-form";
 import { RecalculateHint, RecalculateTargetsDialog, type RecalculationPreview } from "@/components/health/recalculate-targets-dialog";
 import { TargetFields } from "@/components/health/target-fields";
+import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Input } from "@/components/ui/input";
 import { HEALTH_TARGET_KEYS, type HealthTargetKey } from "@/lib/health/calculations";
 import {
   ACTIVITY_LEVEL_DESCRIPTIONS,
@@ -69,12 +69,12 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
           <DobField today={today} defaultValue={profile.dateOfBirth ?? ""} />
           <SexField defaultValue={profile.sex} />
           <div className="grid gap-5 sm:grid-cols-2">
-            <HealthField name="heightCm" label="Height (cm)" hint={`${HEALTH_LIMITS.heightCm.min}–${HEALTH_LIMITS.heightCm.max} cm`}>
-              {(props) => <Input {...props} type="number" inputMode="decimal" step="0.1" defaultValue={profile.heightCm} />}
+            <HealthField name="heightCm" label="Height" hint={`${HEALTH_LIMITS.heightCm.min}–${HEALTH_LIMITS.heightCm.max} cm`}>
+              {(props) => <UnitInput {...props} unit="cm" step="0.1" defaultValue={profile.heightCm} />}
             </HealthField>
             <div className="space-y-1.5">
               <p className="text-sm font-medium">Current weight</p>
-              <div className="flex h-8 items-center justify-between gap-2 rounded-lg border border-dashed px-2.5 text-sm">
+              <div className="flex h-9 items-center justify-between gap-2 rounded-lg border border-dashed px-2.5 text-sm">
                 <span className="tabular-nums">
                   {profile.currentWeightKg === null ? "—" : `${profile.currentWeightKg.toFixed(1)} kg`}
                 </span>
@@ -291,11 +291,11 @@ function GoalFields({ profile }: { profile: HealthSettingsData["profile"] }) {
       <div className="grid gap-5 sm:grid-cols-2">
         <HealthField
           name="targetWeightKg"
-          label={goal === "maintain" ? "Target weight (kg, optional)" : "Target weight (kg)"}
+          label={goal === "maintain" ? "Target weight (optional)" : "Target weight"}
           hint={`${HEALTH_LIMITS.targetWeightKg.min}–${HEALTH_LIMITS.targetWeightKg.max} kg`}
         >
           {(props) => (
-            <Input {...props} type="number" inputMode="decimal" step="0.1" defaultValue={profile.targetWeightKg ?? ""} />
+            <UnitInput {...props} unit="kg" step="0.1" defaultValue={profile.targetWeightKg ?? ""} />
           )}
         </HealthField>
       </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import { FieldMessage } from "@/components/health/health-form";
-import { Input } from "@/components/ui/input";
+import { UnitInput } from "@/components/health/unit-input";
 import { HEALTH_TARGET_KEYS, type HealthTargetKey } from "@/lib/health/calculations";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
 import type { FieldErrors } from "@/lib/health/schemas";
@@ -47,20 +47,19 @@ export function TargetFields({
         const differs = suggestion !== undefined && current !== undefined && current !== null && String(current) !== String(suggestion);
         return (
           <div key={key} className="space-y-1.5">
-            <label htmlFor={id} className="flex items-baseline justify-between gap-1 text-xs font-medium text-muted-foreground">
-              <span>{meta.label}</span>
-              <span className="font-normal">{meta.unit}</span>
+            <label htmlFor={id} className="block text-xs font-medium text-muted-foreground">
+              {meta.label}
             </label>
-            <Input
+            <UnitInput
               id={id}
               name={key}
-              type="number"
+              unit={meta.unit}
               inputMode="numeric"
               min={1}
               max={HEALTH_LIMITS.maxTargets[key]}
               step={meta.step}
               required
-              className={cn("tabular-nums", differs && "border-amber-500/60")}
+              className={cn(differs && "border-amber-500/60")}
               aria-invalid={error ? true : undefined}
               aria-describedby={error ? `${id}-error` : differs ? `${id}-hint` : undefined}
               {...(values

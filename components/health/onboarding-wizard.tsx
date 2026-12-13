@@ -8,10 +8,10 @@ import { saveOnboarding } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { FieldMessage } from "@/components/health/health-form";
 import { TargetFields } from "@/components/health/target-fields";
+import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { DatePicker } from "@/components/ui/date-picker";
-import { Input } from "@/components/ui/input";
 import {
   calculateHealthTargets,
   HEALTH_TARGET_KEYS,
@@ -337,7 +337,8 @@ export function OnboardingWizard({ today, profile }: { today: string; profile: O
                 />
                 <NumberField
                   name="heightCm"
-                  label="Height (cm)"
+                  label="Height"
+                  unit="cm"
                   value={values.heightCm}
                   onChange={(value) => set("heightCm", value)}
                   error={errors.heightCm}
@@ -346,7 +347,8 @@ export function OnboardingWizard({ today, profile }: { today: string; profile: O
                 />
                 <NumberField
                   name="currentWeightKg"
-                  label="Current weight (kg)"
+                  label="Current weight"
+                  unit="kg"
                   value={values.currentWeightKg}
                   onChange={(value) => set("currentWeightKg", value)}
                   error={errors.currentWeightKg}
@@ -375,7 +377,8 @@ export function OnboardingWizard({ today, profile }: { today: string; profile: O
                 <div className="grid gap-5 sm:grid-cols-2">
                   <NumberField
                     name="targetWeightKg"
-                    label={values.goal === "maintain" ? "Target weight (kg, optional)" : "Target weight (kg)"}
+                    label={values.goal === "maintain" ? "Target weight (optional)" : "Target weight"}
+                    unit="kg"
                     value={values.targetWeightKg}
                     onChange={(value) => set("targetWeightKg", value)}
                     error={errors.targetWeightKg}
@@ -498,9 +501,11 @@ function NumberField({
   error,
   hint,
   step,
+  unit,
 }: {
   name: string;
   label: string;
+  unit: string;
   value: string;
   onChange: (value: string) => void;
   error?: string;
@@ -513,11 +518,10 @@ function NumberField({
       <label htmlFor={id} className="text-sm font-medium">
         {label}
       </label>
-      <Input
+      <UnitInput
         id={id}
         name={name}
-        type="number"
-        inputMode="decimal"
+        unit={unit}
         step={step}
         value={value}
         onChange={(event) => onChange(event.target.value)}
