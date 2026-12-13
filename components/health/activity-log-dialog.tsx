@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Dumbbell, Flame, Footprints, Plus, RotateCcw } from "lucide-react";
+import { Dumbbell, Flame, Footprints, Plus, RotateCcw, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { addActivity, updateActivity } from "@/app/health-actions";
@@ -25,6 +25,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import {
   activityFields,
+  checkActivityConsistency,
   describeActivity,
   describeFields,
   incompatibleFields,
@@ -547,6 +548,15 @@ function useActivityForm({
       );
   const errors = { ...visibleClientErrors, ...serverErrors };
   const firstMissing = parsed.success ? null : (Object.values(clientErrors)[0] ?? null);
+  // Rules that allow the save but deserve a second look, shown as you type.
+  const warnings = parsed.success
+    ? checkActivityConsistency({
+        type: parsed.data.type,
+        steps: parsed.data.steps ?? null,
+        durationMin: parsed.data.durationMin ?? null,
+        distanceKm: parsed.data.distanceKm ?? null,
+      }).warnings
+    : [];
 
   // A changed field drops the server's message for it.
   const setStateAndClear: React.Dispatch<React.SetStateAction<FormState>> = (next) => {
@@ -575,10 +585,15 @@ function useActivityForm({
           return;
         }
         const burned = result.data.caloriesBurned;
-        toast.success(entryId ? `Updated ${label}` : `Logged ${label}`, {
-          description:
-            burned === null ? undefined : result.data.caloriesBurnedManual ? `${burned} kcal burned` : `About ${burned} kcal burned (estimate)`,
-        });
+        const burnText =
+          burned === null ? undefined : result.data.caloriesBurnedManual ? `${burned} kcal burned` : `About ${burned} kcal burned (estimate)`;
+        const title = entryId ? `Updated ${label}` : `Logged ${label}`;
+        // Warnings never block the save (HT-ACT-05).
+        if (result.data.warnings.length > 0) {
+          toast.warning(title, { description: result.data.warnings.join(" ") });
+        } else {
+          toast.success(title, { description: burnText });
+        }
         onSaved(state.type);
         router.refresh();
       } catch (error) {
@@ -588,7 +603,18 @@ function useActivityForm({
     });
   }
 
-  return { state, setState: setStateAndClear, reset, errors, submit, pending, canSave: parsed.success && !pending, firstMissing, submitted };
+  return {
+    state,
+    setState: setStateAndClear,
+    reset,
+    errors,
+    warnings,
+    submit,
+    pending,
+    canSave: parsed.success && !pending,
+    firstMissing,
+    submitted,
+  };
 }
 
 function DialogBody({
@@ -637,6 +663,15 @@ function DialogBody({
             setState={form.setState}
             errors={form.errors}
           />
+          {form.warnings.length > 0 ? (
+            <p
+              role="status"
+              className="mt-4 flex gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-900 dark:text-amber-200"
+            >
+              <TriangleAlert className="size-4 shrink-0" aria-hidden />
+              {form.warnings.join(" ")} You can still save.
+            </p>
+          ) : null}
         </form>
       </ScrollArea>
       <DialogFooter className="m-0 shrink-0 items-center gap-2 rounded-b-xl border-t bg-muted/40 p-4">

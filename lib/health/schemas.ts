@@ -25,6 +25,7 @@ import {
   type HealthGoal,
   type Sex,
 } from "./constants";
+import { checkActivityConsistency } from "./activity";
 import { isIsoDate } from "./dates";
 import { normalizeFoodName } from "./food-text";
 import { NUTRIENT_KEYS, NUTRIENTS, type NutrientKey, type Nutrients } from "./nutrients";
@@ -662,6 +663,15 @@ export function activityLogSchema(latestLogDate: string, today: string = latestL
       if (values.type === "other" && !values.notes) {
         ctx.addIssue({ code: "custom", path: ["notes"], message: ACTIVITY_REQUIRED_MESSAGES.otherNotes });
       }
+      // Speed and cadence (HT-ACT-05). Warnings don't block; the action
+      // returns them with the saved entry.
+      const { errors } = checkActivityConsistency({
+        type: values.type,
+        steps,
+        durationMin: duration,
+        distanceKm: values.distanceKm ?? null,
+      });
+      for (const issue of errors) ctx.addIssue({ code: "custom", path: [issue.field], message: issue.message });
     });
 }
 

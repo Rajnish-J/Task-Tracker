@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { getCurrentUserId } from "@/lib/auth-session";
+import { checkActivityConsistency } from "@/lib/health/activity";
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
 import { HEALTH_LIMITS, type FoodImportFormat, type Sex } from "@/lib/health/constants";
 import { getHealthProfile } from "@/lib/health/data";
@@ -62,6 +63,7 @@ import {
   toFieldErrors,
   unitSettingsSchema,
   updateWaterSchema,
+  type ActivityLogValues,
   type FieldErrors,
 } from "@/lib/health/schemas";
 import { getHealthToday, getLatestAllowedLogDate } from "@/lib/health/today";
@@ -593,7 +595,18 @@ export async function restoreWater(undoToken: string): Promise<HealthActionResul
 // write revalidates the health layout, so the dashboard, /health/steps and
 // /health/activity all refresh.
 
-export type SaveActivityData = SavedActivity;
+// `warnings`: rules that don't block the save (e.g. an unusually fast
+// cadence), shown as a toast.
+export type SaveActivityData = SavedActivity & { warnings: string[] };
+
+function activityWarnings(values: ActivityLogValues): string[] {
+  return checkActivityConsistency({
+    type: values.type,
+    steps: values.steps ?? null,
+    durationMin: values.durationMin ?? null,
+    distanceKm: values.distanceKm ?? null,
+  }).warnings;
+}
 
 async function parseActivity(formData: FormData) {
   const [latest, today] = await Promise.all([getLatestAllowedLogDate(), getHealthToday()]);
@@ -607,7 +620,7 @@ export async function addActivity(formData: FormData): Promise<HealthActionResul
   try {
     const saved = await addActivityCore(userId, parsed.data);
     revalidateHealth();
-    return { ok: true, data: saved };
+    return { ok: true, data: { ...saved, warnings: activityWarnings(parsed.data) } };
   } catch (error) {
     return fromMutationError(error);
   }
@@ -621,7 +634,7 @@ export async function updateActivity(formData: FormData): Promise<HealthActionRe
   try {
     const saved = await updateActivityCore(userId, parsed.data);
     revalidateHealth();
-    return { ok: true, data: saved };
+    return { ok: true, data: { ...saved, warnings: activityWarnings(parsed.data) } };
   } catch (error) {
     return fromMutationError(error);
   }

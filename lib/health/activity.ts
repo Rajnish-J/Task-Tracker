@@ -362,3 +362,67 @@ export function summarizeActivity(
     entries: [...inRange].sort(compareActivityEntriesDesc),
   };
 }
+
+// ---------------------------------------------------------------------------
+// Consistency rules (HT-ACT-05)
+// ---------------------------------------------------------------------------
+//
+// Rules that need several fields together. Errors block the save and attach
+// to a field; warnings are returned with the saved entry and shown as a toast.
+// Pure, so spec 10's business-rule layer (HT-VALID-02) can reuse them.
+
+export type ActivityRuleIssue = { field: "distanceKm" | "steps"; message: string };
+
+export type ActivityConsistency = {
+  errors: ActivityRuleIssue[];
+  warnings: string[];
+};
+
+const FOOT_TYPES: readonly ActivityType[] = ["walking", "jogging", "running"];
+
+// The fastest believable average speed for a type, in km/h, or null when the
+// type has no limit (swimming, gym, yoga, other).
+export function maxSpeedKmh(type: ActivityType): number | null {
+  if (FOOT_TYPES.includes(type)) return ACTIVITY.maxSpeedKmh.foot;
+  if (type === "cycling") return ACTIVITY.maxSpeedKmh.cycling;
+  return null;
+}
+
+const oneDecimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+
+export function checkActivityConsistency(values: {
+  type: ActivityType;
+  steps: number | null;
+  durationMin: number | null;
+  distanceKm: number | null;
+}): ActivityConsistency {
+  const errors: ActivityRuleIssue[] = [];
+  const warnings: string[] = [];
+  const { type, steps, durationMin, distanceKm } = values;
+  const timed = durationMin !== null && durationMin > 0;
+
+  const limit = maxSpeedKmh(type);
+  if (timed && limit !== null && distanceKm !== null && distanceKm > 0) {
+    const speed = distanceKm / (durationMin / 60);
+    if (speed > limit) {
+      errors.push({
+        field: "distanceKm",
+        message: `${oneDecimal.format(distanceKm)} km in ${formatMinutes(durationMin)} is ${oneDecimal.format(speed)} km/h, faster than ${limit} km/h for ${ACTIVITY_TYPE_LABELS[type].toLowerCase()}. Check the distance or the duration.`,
+      });
+    }
+  }
+
+  if (timed && steps !== null && steps > 0) {
+    const cadence = steps / durationMin;
+    if (cadence > ACTIVITY.cadence.max) {
+      errors.push({
+        field: "steps",
+        message: `That's ${Math.round(cadence)} steps a minute, more than the ${ACTIVITY.cadence.max} anyone can take. Check the steps or the duration.`,
+      });
+    } else if (cadence > ACTIVITY.cadence.warn) {
+      warnings.push(`That's ${Math.round(cadence)} steps a minute, which is unusually fast. Double-check the steps and the duration.`);
+    }
+  }
+
+  return { errors, warnings };
+}

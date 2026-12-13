@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   activityFields,
+  checkActivityConsistency,
   describeActivity,
   formatKm,
   formatMinutes,
@@ -380,5 +381,88 @@ describe("summarizeActivity (HT-ACT-04)", () => {
     expect(parseActivityTypeFilter("pilates")).toBeNull();
     expect(parseActivityTypeFilter(["yoga", "gym"])).toBeNull();
     expect(parseActivityTypeFilter(undefined)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HT-ACT-05 · Validation and consistency rules
+// ---------------------------------------------------------------------------
+
+describe("activity consistency rules (HT-ACT-05)", () => {
+  it("rejects 10 km in 5 minutes with a readable message", () => {
+    const errors = errorsOf({ type: "running", durationMin: "5", distanceKm: "10" });
+    expect(errors.distanceKm).toBe(
+      "10 km in 5 min is 120 km/h, faster than 40 km/h for running. Check the distance or the duration.",
+    );
+  });
+
+  it("allows up to 40 km/h on foot and 80 km/h on a bike", () => {
+    expect(schema.safeParse({ type: "running", durationMin: "60", distanceKm: "40" }).success).toBe(true);
+    expect(errorsOf({ type: "walking", durationMin: "60", distanceKm: "40.5" })).toHaveProperty("distanceKm");
+    expect(schema.safeParse({ type: "cycling", durationMin: "60", distanceKm: "80" }).success).toBe(true);
+    expect(errorsOf({ type: "cycling", durationMin: "60", distanceKm: "81" })).toHaveProperty("distanceKm");
+  });
+
+  it("has no speed limit for swimming or indoor activities", () => {
+    expect(checkActivityConsistency({ type: "swimming", steps: null, durationMin: 10, distanceKm: 50 }).errors).toEqual([]);
+  });
+
+  it("allows a duration without a distance (treadmill, indoor)", () => {
+    expect(schema.safeParse({ type: "running", durationMin: "30" }).success).toBe(true);
+  });
+
+  it("rejects a cadence above 300 steps a minute", () => {
+    const errors = errorsOf({ type: "walking", steps: "10000", durationMin: "30" });
+    expect(errors.steps).toBe("That's 333 steps a minute, more than the 300 anyone can take. Check the steps or the duration.");
+  });
+
+  it("warns above 220 steps a minute without blocking", () => {
+    expect(schema.safeParse({ type: "running", steps: "7000", durationMin: "30" }).success).toBe(true);
+    expect(checkActivityConsistency({ type: "running", steps: 7000, durationMin: 30, distanceKm: null })).toEqual({
+      errors: [],
+      warnings: ["That's 233 steps a minute, which is unusually fast. Double-check the steps and the duration."],
+    });
+    expect(checkActivityConsistency({ type: "running", steps: 6000, durationMin: 30, distanceKm: null }).warnings).toEqual([]);
+  });
+
+  it("rejects an entry with neither steps nor duration", () => {
+    expect(errorsOf({ type: "walking", distanceKm: "3" })).toEqual({ steps: ACTIVITY_REQUIRED_MESSAGES.stepsOrDuration });
+  });
+
+  it("passes valid step-only and duration-only entries", () => {
+    expect(schema.safeParse({ type: "walking", steps: "12000" }).success).toBe(true);
+    expect(schema.safeParse({ type: "yoga", durationMin: "60" }).success).toBe(true);
+  });
+
+  it("does not need an intensity for a steps-only walk", () => {
+    expect(schema.safeParse({ type: "walking", steps: "5000", intensity: "" })).toMatchObject({
+      success: true,
+      data: { intensity: "moderate" },
+    });
+  });
+
+  it("enforces every field bound", () => {
+    expect(errorsOf({ type: "walking", steps: "100001" })).toHaveProperty("steps");
+    expect(errorsOf({ type: "walking", steps: "-1" })).toHaveProperty("steps");
+    expect(errorsOf({ type: "gym", durationMin: "0" })).toHaveProperty("durationMin");
+    expect(errorsOf({ type: "gym", durationMin: "1441" })).toHaveProperty("durationMin");
+    expect(errorsOf({ type: "cycling", durationMin: "1440", distanceKm: "501" })).toHaveProperty("distanceKm");
+    expect(errorsOf({ type: "gym", durationMin: "30", caloriesBurned: "10001" })).toHaveProperty("caloriesBurned");
+    expect(errorsOf({ type: "gym", durationMin: "30", caloriesBurned: "-5" })).toHaveProperty("caloriesBurned");
+    expect(errorsOf({ type: "gym", durationMin: "30", notes: "x".repeat(301) })).toHaveProperty("notes");
+    expect(errorsOf({ type: "gym", durationMin: "abc" })).toHaveProperty("durationMin");
+    expect(errorsOf({ type: "dancing", durationMin: "30" })).toHaveProperty("type");
+    expect(errorsOf({ type: "gym", durationMin: "30", intensity: "extreme" })).toHaveProperty("intensity");
+  });
+
+  it("rounds steps and minutes to whole numbers, never storing decimals", () => {
+    expect(schema.safeParse({ type: "walking", steps: "4000.6", durationMin: "29.5" })).toMatchObject({
+      success: true,
+      data: { steps: 4001, durationMin: 30 },
+    });
+  });
+
+  it("needs notes for other", () => {
+    expect(errorsOf({ type: "other", durationMin: "30", notes: "  " })).toEqual({ notes: ACTIVITY_REQUIRED_MESSAGES.otherNotes });
   });
 });
