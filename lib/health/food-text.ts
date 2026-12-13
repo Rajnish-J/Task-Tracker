@@ -4,12 +4,14 @@
 
 // Lowercase, trim, turn punctuation into spaces and collapse whitespace:
 // "  Paneer   Tikka (Restaurant) " -> "paneer tikka restaurant".
+// Latin accents are dropped ("Café" -> "cafe"); other scripts keep their
+// combining marks (\p{M}), so Devanagari vowel signs survive: "दाल" stays "दाल".
 export function normalizeFoodName(value: string): string {
   return value
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
     .trim()
     .replace(/\s+/g, " ");
 }

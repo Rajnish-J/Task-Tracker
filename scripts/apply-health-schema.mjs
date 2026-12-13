@@ -1,9 +1,11 @@
-// Data-preserving apply of the health module schema (specs 1 and 3).
+// Data-preserving apply of the health module schema (specs 1, 3 and 4).
 // Runs every statement of each health migration individually, in order, so the
 // generated migrations stay the single source of truth:
 //   0005_health_module.sql        new tables, indexes, the pg_trgm extension
 //   0006_health_targets_basis.sql HealthProfile.targetsWeightKg/targetsCalculatedAt
-// Both are purely additive; no task-tracker table is altered, so existing
+//   0007_health_food_import.sql   FoodImportBatch.userId nullable + per-owner
+//                                 custom-food unique index
+// All are additive (0007 only relaxes a NOT NULL); no task-tracker table is altered, so existing
 // users/projects/tasks are untouched.
 // Idempotent: "already exists" on a re-run is logged as SKIP, not a failure.
 // `npm run db:push` reaches the same tables on a fresh database (but needs the
@@ -13,6 +15,9 @@
 // Rollback 0006 only:
 //   ALTER TABLE "HealthProfile" DROP COLUMN IF EXISTS "targetsWeightKg",
 //     DROP COLUMN IF EXISTS "targetsCalculatedAt";
+// Rollback 0007 only (fails if a batch row has a null userId; delete those first):
+//   DROP INDEX IF EXISTS "FoodItem_owner_nameNormalized_brand_key";
+//   ALTER TABLE "FoodImportBatch" ALTER COLUMN "userId" SET NOT NULL;
 // Rollback everything (drop in dependency order; keep pg_trgm if anything else uses it):
 //   DROP TABLE IF EXISTS "FoodEntry", "MealLog", "FoodImportBatch", "FoodItem",
 //     "WaterLog", "ActivityLog", "BodyMetric", "HealthProfile";
@@ -28,6 +33,7 @@ neonConfig.poolQueryViaFetch = true;
 const MIGRATIONS = [
   new URL("../drizzle/0005_health_module.sql", import.meta.url),
   new URL("../drizzle/0006_health_targets_basis.sql", import.meta.url),
+  new URL("../drizzle/0007_health_food_import.sql", import.meta.url),
 ];
 
 // Postgres SQLSTATEs meaning "this object is already there".

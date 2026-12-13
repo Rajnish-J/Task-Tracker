@@ -10,6 +10,8 @@ import {
 } from "./calculations";
 import {
   ACTIVITY_LEVEL_VALUES,
+  FOOD_BASE_UNIT_VALUES,
+  FOOD_CATEGORY_VALUES,
   HEALTH_GOAL_VALUES,
   HEALTH_LIMITS,
   SEX_VALUES,
@@ -19,6 +21,8 @@ import {
   type Sex,
 } from "./constants";
 import { isIsoDate } from "./dates";
+import { normalizeFoodName } from "./food-text";
+import { NUTRIENT_KEYS, NUTRIENTS, type NutrientKey, type Nutrients } from "./nutrients";
 
 // Zod schemas for every health profile / body-metric form. They accept raw
 // FormData strings (blank optional fields become null) and are shared by the
@@ -301,6 +305,100 @@ export const activitySettingsSchema = activityStepSchema;
 export const unitSettingsSchema = z.object({
   unitSystem: enumField(UNIT_SYSTEM_VALUES, "Choose a unit system."),
 });
+
+// ---------------------------------------------------------------------------
+// Foods (spec 4): one schema for import rows and the custom-food form
+// ---------------------------------------------------------------------------
+
+const FOOD = HEALTH_LIMITS.food;
+
+function optionalText(label: string, max: number) {
+  return z.preprocess(
+    (value) => (value === undefined || value === null || (typeof value === "string" && value.trim() === "") ? null : value),
+    z
+      .string({ error: `${capitalize(label)} must be text.` })
+      .trim()
+      .max(max, `Keep the ${label} under ${max} characters.`)
+      .nullable(),
+  );
+}
+
+function nutrientField(key: NutrientKey) {
+  const { label, unit, max } = NUTRIENTS[key];
+  const number = z
+    .number({
+      error: (issue) =>
+        issue.input === undefined || issue.input === null
+          ? `${label} ${label.endsWith("s") ? "are" : "is"} required.`
+          : `Enter ${label.toLowerCase()} as a number.`,
+    })
+    .min(0, `${label} can't be negative.`)
+    .max(max, `${label} can't be more than ${max.toLocaleString("en-US")} ${unit} per 100 g/ml.`);
+  // Calories are required; other nutrients may be blank, which means 0 (the
+  // columns are NOT NULL DEFAULT 0).
+  if (key === "calories") return z.preprocess(toNumber, number);
+  return z.preprocess((value) => toNumber(value) ?? 0, number);
+}
+
+const nutrientShape = Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, nutrientField(key)])) as {
+  [K in NutrientKey]: ReturnType<typeof nutrientField>;
+};
+
+export const foodItemSchema = z
+  .object({
+    name: z
+      .string({ error: "Name is required." })
+      .trim()
+      .min(1, "Name is required.")
+      .max(FOOD.nameMaxLength, `Keep the name under ${FOOD.nameMaxLength} characters.`)
+      .refine((value) => normalizeFoodName(value).length > 0, "Name needs at least one letter or digit."),
+    brand: optionalText("brand", FOOD.brandMaxLength),
+    category: z.preprocess(
+      (value) => (value === undefined || value === null || value === "" ? "other" : value),
+      enumField(FOOD_CATEGORY_VALUES, "Choose a category."),
+    ),
+    cuisine: z.preprocess(
+      (value) => (typeof value === "string" && value.trim() !== "" ? value.trim().toLowerCase() : "indian"),
+      z.string().max(FOOD.cuisineMaxLength, `Keep the cuisine under ${FOOD.cuisineMaxLength} characters.`),
+    ),
+    baseUnit: enumField(FOOD_BASE_UNIT_VALUES, "Base unit must be g or ml."),
+    servingLabel: optionalText("serving label", FOOD.servingLabelMaxLength),
+    servingSizeG: z.preprocess(
+      toNullableNumber,
+      z
+        .number({ error: "Enter the serving size as a number." })
+        .min(FOOD.servingSize.min, "Serving size must be more than 0.")
+        .max(FOOD.servingSize.max, `Serving size can't be more than ${FOOD.servingSize.max.toLocaleString("en-US")}.`)
+        .nullable(),
+    ),
+    ...nutrientShape,
+    source: optionalText("source", FOOD.sourceMaxLength),
+    sourceRef: optionalText("source reference", FOOD.sourceMaxLength),
+    aliases: z
+      .array(z.string().trim().min(1).max(FOOD.aliasMaxLength, `Keep each alias under ${FOOD.aliasMaxLength} characters.`))
+      .max(FOOD.maxAliases, `Use at most ${FOOD.maxAliases} aliases.`)
+      .default([]),
+  })
+  .superRefine((values, ctx) => {
+    const n = values as unknown as Nutrients;
+    if (n.sugarG > n.carbsG + FOOD.epsilonG) {
+      ctx.addIssue({ code: "custom", path: ["sugarG"], message: "Sugar can't be more than total carbs." });
+    }
+    if (n.saturatedFatG + n.transFatG > n.fatG + FOOD.epsilonG) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["saturatedFatG"],
+        message: "Saturated + trans fat can't be more than total fat.",
+      });
+    }
+  });
+
+export type FoodItemValues = z.output<typeof foodItemSchema>;
+
+// A food whose every nutrient is 0 is allowed but probably a data mistake.
+export function hasAllZeroNutrients(values: Partial<Record<NutrientKey, unknown>>): boolean {
+  return NUTRIENT_KEYS.every((key) => !values[key]);
+}
 
 // ---------------------------------------------------------------------------
 // Errors
