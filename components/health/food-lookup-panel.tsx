@@ -14,8 +14,8 @@ import { kcalPer100, servingHint } from "@/lib/health/food-format";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 
 // Search the catalog, pick a food, choose an amount and see its nutrition
-// (spec 4 HT-FOOD-06). The same combobox and quantity input power the meal
-// composer in spec 5; here they let you check the catalog end to end.
+// (spec 4 HT-FOOD-06), without logging anything. The meal composer
+// (meal-log-dialog.tsx) uses the same combobox and quantity input.
 
 const RECENT_LIMIT = 5;
 
