@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Activity, Database, Download, Ruler, Scale, Target, Upload, UserRound } from "lucide-react";
+import { Activity, Apple, Database, Download, Ruler, Scale, Target, Upload, UserRound } from "lucide-react";
 
 import { updateHealthSettings } from "@/app/health-actions";
 import { BodyMetricDialog, type BodyMetricPrefill } from "@/components/health/body-metric-dialog";
@@ -171,6 +171,10 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
 
         <HealthSection icon={Database} title="Data" description="Your health data stays personal to your account.">
           <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods/all" />}>
+              <Apple />
+              Browse foods
+            </Button>
             <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
               <Upload />
               Import foods

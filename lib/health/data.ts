@@ -19,9 +19,9 @@ import {
   type MealLog,
 } from "@/lib/db/schema";
 import type { FoodBaseUnit, FoodCategory, FoodEntryUnit, MealType } from "@/lib/health/constants";
-import type { FoodSearchResult } from "@/lib/health/food-ranking";
+import { escapeLike, normalizeSearchQuery, type FoodSearchResult } from "@/lib/health/food-ranking";
 import { eachDayIso } from "@/lib/health/dates";
-import { pickNutrients } from "@/lib/health/nutrients";
+import { pickNutrients, type Nutrients } from "@/lib/health/nutrients";
 import type { MealForEdit, NutritionEntryRow } from "@/lib/health/nutrition";
 import type { DailyTotals, WeightPoint } from "@/lib/health/progress";
 
@@ -188,6 +188,130 @@ export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[
     baseUnit: row.baseUnit as FoodBaseUnit,
     isCustom: ownerUserId !== null,
   }));
+});
+
+// One page of the foods the user can see, for the "All foods" browser:
+// filtered by a search term (substring of searchText, so names, brands and
+// aliases all match), a category and an owner scope, and ordered by name.
+export type FoodCatalogScope = "all" | "catalog" | "custom";
+
+export type FoodCatalogPage = {
+  rows: FoodSearchResult[];
+  total: number;
+  page: number;
+  pageCount: number;
+  pageSize: number;
+};
+
+export const getFoodCatalogPage = cache(
+  async (filters: {
+    query: string | null;
+    category: FoodCategory | null;
+    scope: FoodCatalogScope;
+    page: number;
+    pageSize: number;
+  }): Promise<FoodCatalogPage> => {
+    const userId = await getCurrentUserId();
+    const visible =
+      filters.scope === "catalog"
+        ? isNull(foodItems.ownerUserId)
+        : filters.scope === "custom"
+          ? eq(foodItems.ownerUserId, userId)
+          : or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId));
+    const query = normalizeSearchQuery(filters.query);
+    const where = and(
+      visible,
+      filters.category ? eq(foodItems.category, filters.category) : undefined,
+      query ? sql`${foodItems.searchText} ilike ${`%${escapeLike(query)}%`} escape '\\'` : undefined,
+    );
+
+    const total = await db.$count(foodItems, where);
+    const pageCount = Math.max(1, Math.ceil(total / filters.pageSize));
+    const page = Math.min(Math.max(1, filters.page), pageCount);
+
+    const rows = await db
+      .select({
+        id: foodItems.id,
+        name: foodItems.name,
+        brand: foodItems.brand,
+        category: foodItems.category,
+        baseUnit: foodItems.baseUnit,
+        servingLabel: foodItems.servingLabel,
+        servingSizeG: foodItems.servingSizeG,
+        calories: foodItems.calories,
+        proteinG: foodItems.proteinG,
+        carbsG: foodItems.carbsG,
+        sugarG: foodItems.sugarG,
+        fatG: foodItems.fatG,
+        fiberG: foodItems.fiberG,
+        ownerUserId: foodItems.ownerUserId,
+      })
+      .from(foodItems)
+      .where(where)
+      .orderBy(asc(foodItems.nameNormalized), asc(foodItems.brand), asc(foodItems.id))
+      .limit(filters.pageSize)
+      .offset((page - 1) * filters.pageSize);
+
+    return {
+      rows: rows.map(({ ownerUserId, ...row }) => ({
+        ...row,
+        category: row.category as FoodCategory,
+        baseUnit: row.baseUnit as FoodBaseUnit,
+        isCustom: ownerUserId !== null,
+      })),
+      total,
+      page,
+      pageCount,
+      pageSize: filters.pageSize,
+    };
+  },
+);
+
+// Everything the food detail dialog shows: every nutrient per 100 g/ml plus
+// where the values came from. Null when the id is unknown or belongs to
+// another user's custom food.
+export type FoodDetail = {
+  id: string;
+  name: string;
+  brand: string | null;
+  category: FoodCategory;
+  cuisine: string;
+  baseUnit: FoodBaseUnit;
+  servingLabel: string | null;
+  servingSizeG: number | null;
+  source: string | null;
+  sourceRef: string | null;
+  isVerified: boolean;
+  isCustom: boolean;
+  nutrients: Nutrients;
+};
+
+export const getFoodDetail = cache(async (foodItemId: string): Promise<FoodDetail | null> => {
+  if (!foodItemId || foodItemId.length > 64) return null;
+  const userId = await getCurrentUserId();
+  const [food] = await db
+    .select()
+    .from(foodItems)
+    .where(
+      and(eq(foodItems.id, foodItemId), or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId))),
+    )
+    .limit(1);
+  if (!food) return null;
+  return {
+    id: food.id,
+    name: food.name,
+    brand: food.brand,
+    category: food.category as FoodCategory,
+    cuisine: food.cuisine,
+    baseUnit: food.baseUnit as FoodBaseUnit,
+    servingLabel: food.servingLabel,
+    servingSizeG: food.servingSizeG,
+    source: food.source,
+    sourceRef: food.sourceRef,
+    isVerified: food.isVerified,
+    isCustom: food.ownerUserId !== null,
+    nutrients: pickNutrients(food),
+  };
 });
 
 // ---------------------------------------------------------------------------

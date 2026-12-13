@@ -401,6 +401,10 @@ Define and enforce the nutrition-specific rules shared by the composer, entry ed
     - the dashboard's nutrition totals and Micros card (spec 8), which must reuse `summarizeNutrition` and `microCoverage`
     - `HealthValidationError` and `validation.ts` (spec 10)
 12. **No migration.** Spec 1's `MealLog` and `FoodEntry` tables already had every column this spec needs.
+13. **Food browser (added on this branch, outside the spec's checklist).** Settings → Food catalog → All foods (`/health/settings/foods/all`) lists every food the user can log: the global catalog plus their custom foods.
+    - Search is a substring match on `searchText`, so names, brands and aliases all match. Filters cover category and scope (All / Catalog / My foods), with 50 foods per page.
+    - `?food=<id>` opens the food's full breakdown, per 100 g/ml or per serving: energy and its macro split, macros, and the 11 micros as a % of the user's DRI. Sodium is shown against its 2,300 mg limit.
+    - `getFoodDetail` returns null for another user's custom food.
 
 ### Verified
 
@@ -416,6 +420,7 @@ Define and enforce the nutrition-specific rules shared by the composer, entry ed
   - A custom food deleted from the catalog kept its snapshot, and doubling its quantity doubled its values.
   - Deleting a meal cascaded its entries.
   - All seven pages returned 200 at 1d, 7d and 30d with a real session and showed their sections. Calories showed the profile's 2,200 kcal target and the "catalog item removed" hint, and the dashboard still rendered.
+- The food browser was checked against the dev server with a temporary user: 15/15 checks passed. They covered search including aliases, category and scope filters, page clamping, the `?food=` detail payload, and that another user's custom food is hidden from the list, from search and from `?food=`.
 - Still to click through in a browser during review:
   - composer keyboard use, row add/remove and the "2×" badge
   - the discard prompt
