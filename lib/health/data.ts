@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { and, asc, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, max, or, sql } from "drizzle-orm";
 
 import { getCurrentUserId } from "@/lib/auth-session";
 import { db } from "@/lib/db";
@@ -7,12 +7,17 @@ import {
   activityLogs,
   bodyMetrics,
   foodEntries,
+  foodImportBatches,
+  foodItems,
   healthProfiles,
   mealLogs,
   waterLogs,
   type BodyMetric,
+  type FoodImportBatch,
   type HealthProfile,
 } from "@/lib/db/schema";
+import type { FoodBaseUnit, FoodCategory } from "@/lib/health/constants";
+import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import { eachDayIso } from "@/lib/health/dates";
 import type { DailyTotals, WeightPoint } from "@/lib/health/progress";
 
@@ -109,5 +114,74 @@ export const getDailyInsightTotals = cache(async (from: string, to: string): Pro
     calories: calories.get(date) ?? 0,
     steps: steps.get(date) ?? 0,
     waterMl: water.get(date) ?? 0,
+  }));
+});
+
+// ---------------------------------------------------------------------------
+// Food catalog (spec 4)
+// ---------------------------------------------------------------------------
+
+// Foods the user can search: the shared catalog and their own custom foods.
+export const getFoodCatalogSummary = cache(async (): Promise<{ globalFoods: number; customFoods: number }> => {
+  const userId = await getCurrentUserId();
+  const [globalFoods, customFoods] = await Promise.all([
+    db.$count(foodItems, isNull(foodItems.ownerUserId)),
+    db.$count(foodItems, eq(foodItems.ownerUserId, userId)),
+  ]);
+  return { globalFoods, customFoods };
+});
+
+// The user's own import runs, newest first.
+export const getRecentFoodImportBatches = cache(async (limit = 10): Promise<FoodImportBatch[]> => {
+  const userId = await getCurrentUserId();
+  return db
+    .select()
+    .from(foodImportBatches)
+    .where(eq(foodImportBatches.userId, userId))
+    .orderBy(desc(foodImportBatches.createdAt))
+    .limit(limit);
+});
+
+// The foods the user logged most recently (one row per food), for the food
+// combobox's empty state. Empty until meal logging (spec 5) writes entries.
+export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[]> => {
+  const userId = await getCurrentUserId();
+  const recent = db
+    .select({ foodItemId: foodEntries.foodItemId, lastAt: max(foodEntries.createdAt).as("lastAt") })
+    .from(foodEntries)
+    .where(and(eq(foodEntries.userId, userId), isNotNull(foodEntries.foodItemId)))
+    .groupBy(foodEntries.foodItemId)
+    .orderBy(desc(max(foodEntries.createdAt)))
+    .limit(limit)
+    .as("recent");
+
+  const rows = await db
+    .select({
+      id: foodItems.id,
+      name: foodItems.name,
+      brand: foodItems.brand,
+      category: foodItems.category,
+      baseUnit: foodItems.baseUnit,
+      servingLabel: foodItems.servingLabel,
+      servingSizeG: foodItems.servingSizeG,
+      calories: foodItems.calories,
+      proteinG: foodItems.proteinG,
+      carbsG: foodItems.carbsG,
+      sugarG: foodItems.sugarG,
+      fatG: foodItems.fatG,
+      fiberG: foodItems.fiberG,
+      ownerUserId: foodItems.ownerUserId,
+    })
+    .from(recent)
+    .innerJoin(foodItems, eq(foodItems.id, recent.foodItemId))
+    // A food that was since made private to someone else must not leak.
+    .where(or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId)))
+    .orderBy(desc(recent.lastAt));
+
+  return rows.map(({ ownerUserId, ...row }) => ({
+    ...row,
+    category: row.category as FoodCategory,
+    baseUnit: row.baseUnit as FoodBaseUnit,
+    isCustom: ownerUserId !== null,
   }));
 });

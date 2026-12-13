@@ -240,6 +240,11 @@ export const foodItems = pgTable(
     uniqueIndex("FoodItem_global_nameNormalized_brand_key")
       .on(table.nameNormalized, sql`coalesce(${table.brand}, '')`)
       .where(sql`${table.ownerUserId} is null`),
+    // Custom-food dedupe per owner (migration 0007): imports with --user upsert
+    // on it, and the custom-food form reports a clash instead of a duplicate.
+    uniqueIndex("FoodItem_owner_nameNormalized_brand_key")
+      .on(table.ownerUserId, table.nameNormalized, sql`coalesce(${table.brand}, '')`)
+      .where(sql`${table.ownerUserId} is not null`),
     check("FoodItem_baseUnit_check", inValues(table.baseUnit, FOOD_BASE_UNIT_VALUES)),
     check(
       "FoodItem_servingSizeG_check",
@@ -283,7 +288,9 @@ export const foodImportBatches = pgTable(
   "FoodImportBatch",
   {
     id: id(),
-    userId: ownerUserId(),
+    // Who ran the import. Null for a CLI import with no --user (migration
+    // 0007), so a global-catalog run still leaves its audit row.
+    userId: text("userId").references(() => user.id, { onDelete: "cascade" }),
     fileName: text("fileName").notNull(),
     format: text("format").notNull(), // FoodImportFormat
     totalRows: integer("totalRows").notNull().default(0),

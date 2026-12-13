@@ -1,0 +1,2 @@
+ALTER TABLE "FoodImportBatch" ALTER COLUMN "userId" DROP NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "FoodItem_owner_nameNormalized_brand_key" ON "FoodItem" USING btree ("ownerUserId","nameNormalized",coalesce("brand", '')) WHERE "FoodItem"."ownerUserId" is not null;

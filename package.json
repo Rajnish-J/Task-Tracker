@@ -17,6 +17,8 @@
     "db:studio": "drizzle-kit studio",
     "db:health": "node --env-file=.env scripts/apply-health-schema.mjs",
     "db:seed:health": "tsx --env-file=.env scripts/seed-health-foods.ts",
+    "db:seed:health-foods": "tsx --env-file=.env scripts/seed-health-foods.ts",
+    "db:import:health-foods": "tsx --env-file=.env scripts/import-health-foods.ts",
     "db:health:verify": "tsx --env-file=.env scripts/verify-health-schema.ts"
   },
   "dependencies": {

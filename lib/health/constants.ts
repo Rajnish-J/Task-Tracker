@@ -98,6 +98,26 @@ export const HEALTH_LIMITS = {
   recalcThresholdKg: 2,
   // kcal per kg of body weight change.
   kcalPerKg: 7700,
+  // Food catalog and imports (spec 4, spec 10 §3). Per-nutrient bounds live in
+  // lib/health/nutrients.ts next to each nutrient's unit.
+  food: {
+    nameMaxLength: 120,
+    brandMaxLength: 80,
+    cuisineMaxLength: 40,
+    servingLabelMaxLength: 40,
+    sourceMaxLength: 200,
+    aliasMaxLength: 80,
+    maxAliases: 20,
+    // Grams (or ml) in one piece.
+    servingSize: { min: 0.1, max: 5000 },
+    // Sugar ≤ carbs and saturated + trans ≤ fat, with this much rounding slack.
+    epsilonG: 0.5,
+    // One logged quantity, in grams or ml after converting pieces.
+    quantity: { min: 0.1, max: 5000 },
+    importMaxRows: 5000,
+    importMaxBytesApp: 2 * 1024 * 1024,
+    importMaxBytesScript: 5 * 1024 * 1024,
+  },
 } as const;
 
 // Imperial is reserved for a later spec.

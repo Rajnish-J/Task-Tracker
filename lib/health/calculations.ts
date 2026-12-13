@@ -2,10 +2,13 @@ import {
   ACTIVITY_LEVEL_FACTORS,
   HEALTH_LIMITS,
   type ActivityLevel,
+  type FoodBaseUnit,
+  type FoodEntryUnit,
   type HealthGoal,
   type Sex,
 } from "./constants";
 import { parseIsoDate } from "./dates";
+import { NUTRIENT_KEYS, type NutrientKey, type Nutrients } from "./nutrients";
 
 // Target calculation engine (spec 3 §3). Pure functions only: no database, no
 // clock (callers pass `today`), so onboarding, settings, the weight page and
@@ -312,4 +315,73 @@ export function calculateBmi(weightKg: number, heightCm: number): { value: numbe
   const category: BmiCategory =
     value < 18.5 ? "underweight" : value < 25 ? "healthy" : value < 30 ? "overweight" : "obese";
   return { value, category };
+}
+
+// ---------------------------------------------------------------------------
+// Food quantities (spec 4 HT-FOOD-06)
+// ---------------------------------------------------------------------------
+
+// The fields scaleNutrients needs from a food. Nutrients are per 100 base
+// units; any the caller doesn't have (e.g. micros in a search result) are
+// left out of the result.
+export type ScalableFood = Partial<Nutrients> & {
+  baseUnit: FoodBaseUnit;
+  servingSizeG: number | null;
+};
+
+export type ScaleFailureReason = "unit_mismatch" | "no_serving_size" | "quantity_out_of_range";
+
+export type ScaledNutrients =
+  | ({ ok: true; quantityInBase: number } & Partial<Nutrients>)
+  | { ok: false; reason: ScaleFailureReason; message: string };
+
+// Nutrients for `quantity` of `unit` of a food, unrounded (round only for
+// display). "piece" converts with servingSizeG; g/ml must match the food's
+// base unit, since there is no density data to convert between them. The
+// result in base units must be 0.1–5,000 g/ml (spec 10).
+export function scaleNutrients(food: ScalableFood, quantity: number, unit: FoodEntryUnit): ScaledNutrients {
+  const { min, max } = HEALTH_LIMITS.food.quantity;
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return { ok: false, reason: "quantity_out_of_range", message: "Enter a quantity above 0." };
+  }
+
+  let quantityInBase: number;
+  if (unit === "piece") {
+    if (!food.servingSizeG || food.servingSizeG <= 0) {
+      return { ok: false, reason: "no_serving_size", message: "This food has no piece size. Log it in grams or ml." };
+    }
+    quantityInBase = quantity * food.servingSizeG;
+  } else if (unit !== food.baseUnit) {
+    return {
+      ok: false,
+      reason: "unit_mismatch",
+      message:
+        food.baseUnit === "ml"
+          ? "This is a liquid measured in ml; it can't be logged in grams."
+          : "This food is measured in grams; it can't be logged in ml.",
+    };
+  } else {
+    quantityInBase = quantity;
+  }
+
+  if (quantityInBase < min || quantityInBase > max) {
+    return {
+      ok: false,
+      reason: "quantity_out_of_range",
+      message: `A single entry must be between ${min} and ${max.toLocaleString("en-US")} ${food.baseUnit}.`,
+    };
+  }
+
+  const factor = quantityInBase / 100;
+  const scaled: Partial<Nutrients> = {};
+  for (const key of NUTRIENT_KEYS) {
+    const value = food[key];
+    if (typeof value === "number") scaled[key] = value * factor;
+  }
+  return { ok: true, quantityInBase, ...scaled };
+}
+
+// Display rounding: whole kcal, one decimal for grams and other nutrients.
+export function roundNutrient(key: NutrientKey, value: number): number {
+  return key === "calories" ? Math.round(value) : Math.round(value * 10) / 10;
 }

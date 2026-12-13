@@ -50,6 +50,13 @@
       "when": 1797076388496,
       "tag": "0006_health_targets_basis",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797145772584,
+      "tag": "0007_health_food_import",
+      "breakpoints": true
     }
   ]
 }
