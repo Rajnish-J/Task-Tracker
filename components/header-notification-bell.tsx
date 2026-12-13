@@ -7,6 +7,7 @@ import { Bell } from "lucide-react";
 import { getNotificationsAction, markAllNotificationsRead } from "@/app/team-actions";
 import { NotificationsList, type NotificationItem } from "@/components/notifications-list";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useInterval } from "@/hooks/use-interval";
 
@@ -65,7 +66,8 @@ export function HeaderNotificationBell({ unreadCount }: { unreadCount: number })
             </Button>
           ) : null}
         </div>
-        <div className="max-h-80 overflow-y-auto px-4 py-2">
+        <ScrollArea viewportClassName="max-h-80">
+        <div className="px-4 py-2">
           {items === null ? (
             <p className="py-8 text-center text-sm text-muted-foreground">Loading…</p>
           ) : items.length === 0 ? (
@@ -81,6 +83,7 @@ export function HeaderNotificationBell({ unreadCount }: { unreadCount: number })
             />
           )}
         </div>
+        </ScrollArea>
       </PopoverContent>
     </Popover>
   );

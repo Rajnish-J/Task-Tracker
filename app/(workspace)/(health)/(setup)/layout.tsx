@@ -6,6 +6,7 @@ import { GlowBackdrop } from "@/components/glow-backdrop";
 import { HealthProfileChip } from "@/components/health/health-profile-chip";
 import { HealthShellProvider } from "@/components/health/health-shell-context";
 import { requireHealthSession } from "@/lib/health/session";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 export const dynamic = "force-dynamic";
 
@@ -56,9 +57,11 @@ export default async function HealthSetupLayout({
             </div>
           </header>
           {/* The wizard keeps a readable form width, centred in the card. */}
-          <main className="w-full flex-1 px-4 pb-10 pt-6 md:overflow-y-auto md:px-8 md:pt-10">
-            <div className="mx-auto w-full max-w-4xl">{children}</div>
-          </main>
+          <ScrollArea className="min-h-0 w-full flex-1">
+            <main className="w-full px-4 pb-10 pt-6 md:px-8 md:pt-10">
+              <div className="mx-auto w-full max-w-4xl">{children}</div>
+            </main>
+          </ScrollArea>
         </div>
       </div>
     </HealthShellProvider>

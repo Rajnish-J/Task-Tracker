@@ -13,6 +13,7 @@ import { IconSelect } from "@/components/icon-select";
 import { SubmitButton } from "@/components/submit-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   Dialog,
@@ -86,9 +87,10 @@ export function TeamsView({
         ) : null}
       </header>
 
-      <div className="flex-1 overflow-y-auto p-4 md:p-6">
+      <ScrollArea className="min-h-0 flex-1">
+      <div className="flex min-h-full flex-col p-4 md:p-6">
         {teams.length === 0 ? (
-          <div className="flex h-full items-center justify-center">
+          <div className="flex flex-1 items-center justify-center">
             <div className="max-w-md space-y-3 rounded-lg border border-dashed border-border/60 p-10 text-center">
               <Users className="mx-auto size-8 text-muted-foreground" />
               <h2 className="text-lg font-semibold">No teams yet</h2>
@@ -169,6 +171,7 @@ export function TeamsView({
           </div>
         )}
       </div>
+      </ScrollArea>
 
       {/* Edit team */}
       {editTarget ? (

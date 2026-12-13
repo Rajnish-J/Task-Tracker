@@ -25,6 +25,7 @@ import { useTheme } from "@/components/theme-provider";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Card,
   CardContent,
@@ -240,7 +241,7 @@ export function SettingsView({
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto">
+      <ScrollArea className="min-h-0 flex-1">
       <Tabs defaultValue="general" className="w-full p-4 md:p-6">
         <TabsList>
           <TabsTrigger value="general">General</TabsTrigger>
@@ -640,7 +641,7 @@ export function SettingsView({
       </div>
         </TabsContent>
       </Tabs>
-      </div>
+      </ScrollArea>
     </div>
   );
 }
