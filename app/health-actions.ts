@@ -1,14 +1,25 @@
 "use server";
 
+import { createHash } from "node:crypto";
+
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { getCurrentUserId } from "@/lib/auth-session";
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
-import type { Sex } from "@/lib/health/constants";
+import { HEALTH_LIMITS, type FoodImportFormat, type Sex } from "@/lib/health/constants";
 import { getHealthProfile } from "@/lib/health/data";
+import {
+  detectFoodImportFormat,
+  parseFoodImport,
+  type FoodImportSummary,
+  type ImportIssue,
+  type SourceUnitHints,
+} from "@/lib/health/food-import";
+import { importFoodRows, type FoodImportReport } from "@/lib/health/food-import-service";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
+import { MASS_UNIT_VALUES, NUTRIENT_KEYS, NUTRIENTS, type MassUnit } from "@/lib/health/nutrients";
 import {
   applyRecalculatedTargetsCore,
   createCustomFoodCore,
@@ -221,4 +232,147 @@ export async function createCustomFood(formData: FormData): Promise<HealthAction
   } catch (error) {
     return fromMutationError(error);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Food import (spec 4 HT-FOOD-04)
+// ---------------------------------------------------------------------------
+//
+// Two steps. Preview parses and reports without writing. Commit receives the
+// same raw payload again (never rows transformed by the browser), re-parses it
+// and checks it against the preview's hash, so it writes exactly the rows
+// that were previewed. In-app imports update the shared global catalog.
+
+const PREVIEW_ROWS = 25;
+const PREVIEW_ISSUES = 50;
+
+export type FoodImportPreviewRow = {
+  row: number;
+  name: string;
+  brand: string | null;
+  category: string;
+  baseUnit: string;
+  calories: number;
+  proteinG: number;
+  carbsG: number;
+  fatG: number;
+  status: "ok" | "warning";
+};
+
+export type FoodImportPreview = {
+  format: FoodImportFormat;
+  fileName: string;
+  summary: FoodImportSummary;
+  rows: FoodImportPreviewRow[];
+  errors: ImportIssue[];
+  warnings: ImportIssue[];
+  payloadHash: string;
+};
+
+type ImportInput = {
+  payload: string;
+  fileName: string;
+  format: FoodImportFormat;
+  defaultSource: string | null;
+  hints: SourceUnitHints;
+};
+
+function readImportForm(formData: FormData): ImportInput | HealthActionResult<never> {
+  const payload = formData.get("payload");
+  if (typeof payload !== "string" || payload.trim() === "") {
+    return invalid({ payload: "Choose a file or paste some data." }, "There's nothing to import.");
+  }
+  const maxBytes = HEALTH_LIMITS.food.importMaxBytesApp;
+  if (new TextEncoder().encode(payload).length > maxBytes) {
+    return invalid({ payload: "The data is larger than 2 MB. Split it, or use the import script." }, "The file is too large.");
+  }
+  const rawName = formData.get("fileName");
+  const fileName = (typeof rawName === "string" && rawName.trim() ? rawName.trim() : "pasted data").slice(0, 200);
+  const rawFormat = formData.get("format");
+  const format: FoodImportFormat =
+    rawFormat === "csv" || rawFormat === "json" ? rawFormat : detectFoodImportFormat(fileName, payload);
+  const rawSource = formData.get("defaultSource");
+  const defaultSource =
+    typeof rawSource === "string" && rawSource.trim() ? rawSource.trim().slice(0, HEALTH_LIMITS.food.sourceMaxLength) : null;
+
+  const hints: SourceUnitHints = {};
+  for (const key of NUTRIENT_KEYS) {
+    if (!NUTRIENTS[key].micro) continue;
+    const value = formData.get(`unit_${key}`);
+    if (typeof value === "string" && (MASS_UNIT_VALUES as readonly string[]).includes(value)) {
+      hints[key] = value as MassUnit;
+    }
+  }
+  return { payload, fileName, format, defaultSource, hints };
+}
+
+// A missing unit hint means the stored unit, so the hash treats them alike:
+// the screen filling in defaults after a preview doesn't invalidate it.
+function importHash(input: ImportInput): string {
+  const hints = NUTRIENT_KEYS.map((key) => input.hints[key] ?? NUTRIENTS[key].unit).join(",");
+  return createHash("sha256")
+    .update(`${input.format}\n${input.defaultSource ?? ""}\n${hints}\n${input.payload}`)
+    .digest("hex");
+}
+
+function parseImport(input: ImportInput) {
+  return parseFoodImport(input.payload, input.format, {
+    sourceUnitHints: input.hints,
+    defaultSource: input.defaultSource,
+    maxBytes: HEALTH_LIMITS.food.importMaxBytesApp,
+  });
+}
+
+export async function previewFoodImport(formData: FormData): Promise<HealthActionResult<FoodImportPreview>> {
+  await getCurrentUserId();
+  const input = readImportForm(formData);
+  if ("ok" in input) return input;
+
+  const parsed = parseImport(input);
+  const warningRows = new Set(parsed.warnings.map((warning) => warning.row));
+  return {
+    ok: true,
+    data: {
+      format: input.format,
+      fileName: input.fileName,
+      summary: parsed.summary,
+      rows: parsed.rows.slice(0, PREVIEW_ROWS).map((row) => ({
+        row: row.row,
+        name: row.name,
+        brand: row.brand,
+        category: row.category,
+        baseUnit: row.baseUnit,
+        calories: row.calories,
+        proteinG: row.proteinG,
+        carbsG: row.carbsG,
+        fatG: row.fatG,
+        status: warningRows.has(row.row) ? "warning" : "ok",
+      })),
+      errors: parsed.errors.slice(0, PREVIEW_ISSUES),
+      warnings: parsed.warnings.slice(0, PREVIEW_ISSUES),
+      payloadHash: importHash(input),
+    },
+  };
+}
+
+export async function commitFoodImport(formData: FormData): Promise<HealthActionResult<FoodImportReport>> {
+  const userId = await getCurrentUserId();
+  const input = readImportForm(formData);
+  if ("ok" in input) return input;
+  if (formData.get("payloadHash") !== importHash(input)) {
+    return invalid({}, "The data changed since the preview. Preview it again before importing.");
+  }
+
+  const parsed = parseImport(input);
+  if (parsed.rows.length === 0) return invalid({}, "No valid rows to import.");
+
+  const report = await importFoodRows(parsed, {
+    userId,
+    scope: { kind: "global" },
+    fileName: input.fileName,
+    format: input.format,
+  });
+  revalidatePath("/health/settings/foods");
+  if (report.status === "failed") return invalid({}, "The import failed and nothing was saved. Try again.");
+  return { ok: true, data: report };
 }
