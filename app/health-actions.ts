@@ -21,24 +21,30 @@ import { importFoodRows, type FoodImportReport } from "@/lib/health/food-import-
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import { MASS_UNIT_VALUES, NUTRIENT_KEYS, NUTRIENTS, type MassUnit } from "@/lib/health/nutrients";
 import {
+  addWaterCore,
   applyRecalculatedTargetsCore,
   createCustomFoodCore,
   createMealLogCore,
   deleteBodyMetricCore,
   deleteFoodEntryCore,
   deleteMealLogCore,
+  deleteWaterCore,
   HealthMutationError,
   restoreFoodEntryCore,
+  restoreWaterCore,
   saveBodyMetricCore,
   saveOnboardingCore,
   updateFoodEntryCore,
   updateHealthSettingsCore,
   updateMealLogCore,
+  updateWaterCore,
   type HealthSettingsUpdate,
+  type SavedWater,
   type UpdatedEntry,
 } from "@/lib/health/mutations";
 import {
   activitySettingsSchema,
+  addWaterSchema,
   bodyMetricSchema,
   foodEntryUpdateSchema,
   foodItemSchema,
@@ -51,13 +57,20 @@ import {
   targetsSchemaFor,
   toFieldErrors,
   unitSettingsSchema,
+  updateWaterSchema,
   type FieldErrors,
 } from "@/lib/health/schemas";
 import { getHealthToday, getLatestAllowedLogDate } from "@/lib/health/today";
-import { createUndoToken, undoSecret, verifyUndoToken } from "@/lib/health/undo-token";
+import {
+  createUndoToken,
+  createWaterUndoToken,
+  undoSecret,
+  verifyUndoToken,
+  verifyWaterUndoToken,
+} from "@/lib/health/undo-token";
 
 // Server actions for the health profile, targets and body metrics (spec 3),
-// the food catalog (spec 4) and meal logging (spec 5).
+// the food catalog (spec 4), meal logging (spec 5) and water (spec 6).
 // Thin wrappers over lib/health/mutations.ts: parse FormData with the shared
 // Zod schemas, take the user from the session (never from the form), run the
 // core, revalidate every health page.
@@ -480,6 +493,86 @@ export async function restoreFoodEntry(undoToken: string): Promise<HealthActionR
   if (!payload) return invalid({}, "That entry can no longer be restored.");
   try {
     await restoreFoodEntryCore(userId, payload);
+  } catch (error) {
+    return fromMutationError(error);
+  }
+  revalidateHealth();
+  return { ok: true, data: undefined };
+}
+
+// ---------------------------------------------------------------------------
+// Water (spec 6)
+// ---------------------------------------------------------------------------
+//
+// The daily cap is checked in the mutation, server-side only. A day above
+// 10,000 ml is saved with `warning: true`, which the UI shows as a toast.
+
+export type SaveWaterData = SavedWater;
+
+export async function addWater(formData: FormData): Promise<HealthActionResult<SaveWaterData>> {
+  const userId = await getCurrentUserId();
+  const [latest, today] = await Promise.all([getLatestAllowedLogDate(), getHealthToday()]);
+  const parsed = addWaterSchema(latest, today).safeParse(formDataToObject(formData));
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  try {
+    const saved = await addWaterCore(userId, parsed.data);
+    revalidateHealth();
+    return { ok: true, data: saved };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function updateWater(formData: FormData): Promise<HealthActionResult<SaveWaterData>> {
+  const userId = await getCurrentUserId();
+  const parsed = updateWaterSchema.safeParse(formDataToObject(formData));
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  try {
+    const saved = await updateWaterCore(userId, parsed.data);
+    revalidateHealth();
+    return { ok: true, data: saved };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export type DeleteWaterData = { amountMl: number; logDate: string; undoToken: string };
+
+// Deletes one drink. The returned token lets restoreWater put it back exactly
+// (same id, date, amount and time) for a short while.
+export async function deleteWater(id: string): Promise<HealthActionResult<DeleteWaterData>> {
+  const userId = await getCurrentUserId();
+  const parsedId = recordId.safeParse(id);
+  if (!parsedId.success) return invalid({}, "That entry no longer exists.");
+  try {
+    const deleted = await deleteWaterCore(userId, parsedId.data);
+    revalidateHealth();
+    const water = {
+      id: deleted.id,
+      logDate: deleted.logDate,
+      amountMl: deleted.amountMl,
+      loggedAt: deleted.loggedAt.toISOString(),
+      createdAt: deleted.createdAt.toISOString(),
+    };
+    return {
+      ok: true,
+      data: {
+        amountMl: deleted.amountMl,
+        logDate: deleted.logDate,
+        undoToken: createWaterUndoToken({ userId, water }, undoSecret()),
+      },
+    };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function restoreWater(undoToken: string): Promise<HealthActionResult> {
+  const userId = await getCurrentUserId();
+  const payload = verifyWaterUndoToken(undoToken, userId, undoSecret());
+  if (!payload) return invalid({}, "That entry can no longer be restored.");
+  try {
+    await restoreWaterCore(userId, payload.water);
   } catch (error) {
     return fromMutationError(error);
   }

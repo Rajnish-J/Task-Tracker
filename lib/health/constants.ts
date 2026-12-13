@@ -92,7 +92,28 @@ export const HEALTH_LIMITS = {
     waterTargetMl: 10000,
     stepTarget: 100000,
   },
-  water: { mlPerKg: 35, minMl: 1500, maxMl: 5000 },
+  // mlPerKg/minMl/maxMl: the calculated water target (spec 3). The rest are
+  // the hydration logging rules (spec 6 HT-WATER-01/04).
+  water: {
+    mlPerKg: 35,
+    minMl: 1500,
+    maxMl: 5000,
+    // One logged drink (matches the WaterLog CHECK constraint).
+    entryMl: { min: 1, max: 5000 },
+    // A day above this is allowed but the UI warns.
+    dailyWarnMl: 10000,
+    // A write that would push a day past this is rejected.
+    dailyMaxMl: 15000,
+    // The same amount added again for the same day within this window is the
+    // same tap, not a second drink.
+    duplicateWindowMs: 1500,
+    // Preset and save buttons stay disabled this long after a submit.
+    submitCooldownMs: 1000,
+    // The custom amount input moves in steps of this many ml.
+    customStepMl: 50,
+    // Seconds the "Undo" action stays on an add/delete toast.
+    undoSeconds: 5,
+  },
   steps: { default: 8000, lose: 10000 },
   // Weight change since the targets were calculated that prompts "Recalculate targets?".
   recalcThresholdKg: 2,
@@ -406,6 +427,13 @@ export type FoodImportFormat = (typeof FOOD_IMPORT_FORMAT_VALUES)[number];
 
 export const FOOD_IMPORT_STATUS_VALUES = ["completed", "failed"] as const;
 export type FoodImportStatus = (typeof FOOD_IMPORT_STATUS_VALUES)[number];
+
+// ---------------------------------------------------------------------------
+// Hydration (spec 6)
+// ---------------------------------------------------------------------------
+
+// One-tap amounts on the dashboard card and the water page.
+export const WATER_PRESETS_ML = [250, 500, 750, 1000] as const;
 
 // ---------------------------------------------------------------------------
 // Activity

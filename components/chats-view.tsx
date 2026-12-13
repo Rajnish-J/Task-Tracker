@@ -117,7 +117,7 @@ export function ChatsView({ chats }: { chats: RecentConversation[] }) {
         </div>
       </header>
 
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="max-md:pb-(--dock-clearance)">
         <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6">
           {chats.length === 0 ? (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center">

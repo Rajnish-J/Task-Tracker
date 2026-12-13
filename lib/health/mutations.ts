@@ -7,10 +7,12 @@ import {
   foodItems,
   healthProfiles,
   mealLogs,
+  waterLogs,
   type BodyMetric,
   type FoodEntry,
   type FoodItem,
   type HealthProfile,
+  type WaterLog,
 } from "@/lib/db/schema";
 import {
   calculateHealthTargets,
@@ -44,6 +46,7 @@ import {
 import {
   calorieFloorIssue,
   goalWeightIssue,
+  type AddWaterValues,
   type BodyMetricValues,
   type FieldErrors,
   type FoodEntryUpdateValues,
@@ -51,8 +54,10 @@ import {
   type FoodItemValues,
   type MealLogValues,
   type OnboardingValues,
+  type UpdateWaterValues,
 } from "@/lib/health/schemas";
-import type { DeletedEntryMeal, DeletedEntrySnapshot, UndoPayload } from "@/lib/health/undo-token";
+import type { DeletedEntryMeal, DeletedEntrySnapshot, DeletedWater, UndoPayload } from "@/lib/health/undo-token";
+import { dailyCapCheck, isDuplicateWaterAdd } from "@/lib/health/water";
 
 // Write core for health profiles and body metrics. Every function takes the
 // userId from the caller (server actions read it from the session) and scopes
@@ -699,3 +704,184 @@ export async function restoreFoodEntryCore(userId: string, payload: UndoPayload)
   });
 }
 
+
+// ---------------------------------------------------------------------------
+// Water (spec 6)
+// ---------------------------------------------------------------------------
+//
+// One WaterLog row per drink; nothing is aggregated on write, so every drink
+// can be edited, deleted or undone on its own. Writes for one user take a
+// transaction-scoped advisory lock, so two concurrent adds can't both pass
+// the daily cap.
+
+async function lockUserWater(tx: Tx, userId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`health-water:${userId}`}))`);
+}
+
+async function waterDayTotal(tx: Tx, userId: string, logDate: string): Promise<number> {
+  const [{ total }] = await tx
+    .select({ total: sql<number>`coalesce(sum(${waterLogs.amountMl}), 0)`.mapWith(Number) })
+    .from(waterLogs)
+    .where(and(eq(waterLogs.userId, userId), eq(waterLogs.logDate, logDate)));
+  return total;
+}
+
+function capError(message: string) {
+  return new HealthMutationError("invalid", message, { amountMl: message });
+}
+
+export type SavedWater = {
+  id: string;
+  logDate: string;
+  amountMl: number;
+  dayTotalMl: number;
+  // The day is above the 10,000 ml warning line (still allowed).
+  warning: boolean;
+  // The same add arrived twice; this is the first one's row, nothing new
+  // was written.
+  duplicate: boolean;
+};
+
+// The newest drink of this amount on this day, if it was added within the
+// duplicate window. Judged with clock_timestamp() on both sides (the insert
+// stamps createdAt with it too): now() is the transaction's start time, so it
+// would count the first request's whole transaction towards the window.
+async function findDuplicateWater(tx: Tx, userId: string, logDate: string, amountMl: number): Promise<string | null> {
+  const [recent] = await tx
+    .select({
+      id: waterLogs.id,
+      createdAt: waterLogs.createdAt,
+      now: sql<Date>`clock_timestamp()`.mapWith((value) => new Date(value)),
+    })
+    .from(waterLogs)
+    .where(
+      and(
+        eq(waterLogs.userId, userId),
+        eq(waterLogs.logDate, logDate),
+        eq(waterLogs.amountMl, amountMl),
+        sql`${waterLogs.createdAt} > clock_timestamp() - make_interval(secs => ${HEALTH_LIMITS.water.duplicateWindowMs / 1000})`,
+      ),
+    )
+    .orderBy(desc(waterLogs.createdAt))
+    .limit(1);
+  return recent && isDuplicateWaterAdd(recent.createdAt, recent.now) ? recent.id : null;
+}
+
+// Logs one drink. Rejects it when the day would go past 15,000 ml. The same
+// amount for the same day again within 1.5 s returns the first row instead of
+// a second one; the advisory lock makes that hold for concurrent requests.
+export async function addWaterCore(userId: string, values: AddWaterValues): Promise<SavedWater> {
+  const amountMl = values.amountMl as number;
+  return db.transaction(async (tx) => {
+    await lockUserWater(tx, userId);
+    // Checked first, as close to the lock as possible.
+    const duplicate = await findDuplicateWater(tx, userId, values.logDate, amountMl);
+    const dayTotalMl = await waterDayTotal(tx, userId, values.logDate);
+    if (duplicate) {
+      return {
+        id: duplicate,
+        logDate: values.logDate,
+        amountMl,
+        dayTotalMl,
+        warning: dayTotalMl > HEALTH_LIMITS.water.dailyWarnMl,
+        duplicate: true,
+      };
+    }
+
+    const cap = dailyCapCheck(dayTotalMl, amountMl);
+    if (!cap.ok) throw capError(cap.message);
+
+    const [created] = await tx
+      .insert(waterLogs)
+      .values({
+        userId,
+        logDate: values.logDate,
+        amountMl,
+        loggedAt: sql`clock_timestamp()`,
+        createdAt: sql`clock_timestamp()`,
+      })
+      .returning({ id: waterLogs.id });
+    return {
+      id: created.id,
+      logDate: values.logDate,
+      amountMl,
+      dayTotalMl: cap.totalMl,
+      warning: cap.warning,
+      duplicate: false,
+    };
+  });
+}
+
+async function loadOwnedWater(tx: Tx, userId: string, id: string): Promise<WaterLog> {
+  const [row] = await tx
+    .select()
+    .from(waterLogs)
+    .where(and(eq(waterLogs.id, id), eq(waterLogs.userId, userId)))
+    .limit(1);
+  if (!row) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  return row;
+}
+
+// Changes a drink's amount, and nothing else (its date and time stay).
+export async function updateWaterCore(userId: string, values: UpdateWaterValues): Promise<SavedWater> {
+  const amountMl = values.amountMl as number;
+  return db.transaction(async (tx) => {
+    await lockUserWater(tx, userId);
+    const row = await loadOwnedWater(tx, userId, values.id);
+    const others = (await waterDayTotal(tx, userId, row.logDate)) - row.amountMl;
+    const cap = dailyCapCheck(others, amountMl);
+    if (!cap.ok) throw capError(cap.message);
+
+    await tx.update(waterLogs).set({ amountMl }).where(eq(waterLogs.id, row.id));
+    return {
+      id: row.id,
+      logDate: row.logDate,
+      amountMl,
+      dayTotalMl: cap.totalMl,
+      warning: cap.warning,
+      duplicate: false,
+    };
+  });
+}
+
+// Deletes one of the user's drinks and returns it as it was.
+export async function deleteWaterCore(userId: string, id: string): Promise<WaterLog> {
+  return db.transaction(async (tx) => {
+    await lockUserWater(tx, userId);
+    const row = await loadOwnedWater(tx, userId, id);
+    await tx.delete(waterLogs).where(eq(waterLogs.id, row.id));
+    return row;
+  });
+}
+
+// Puts back a deleted drink from a verified undo token: same id, date, amount
+// and times, so a second undo does nothing. The daily cap still applies,
+// since more may have been logged since the delete.
+export async function restoreWaterCore(userId: string, water: DeletedWater): Promise<{ restored: boolean }> {
+  return db.transaction(async (tx) => {
+    await lockUserWater(tx, userId);
+    const [existing] = await tx
+      .select({ id: waterLogs.id })
+      .from(waterLogs)
+      .where(and(eq(waterLogs.id, water.id), eq(waterLogs.userId, userId)))
+      .limit(1);
+    if (existing) return { restored: false };
+
+    const cap = dailyCapCheck(await waterDayTotal(tx, userId, water.logDate), water.amountMl);
+    if (!cap.ok) throw capError(cap.message);
+
+    const inserted = await tx
+      .insert(waterLogs)
+      .values({
+        id: water.id,
+        userId,
+        logDate: water.logDate,
+        amountMl: water.amountMl,
+        loggedAt: new Date(water.loggedAt),
+        createdAt: new Date(water.createdAt),
+      })
+      .onConflictDoNothing()
+      .returning({ id: waterLogs.id });
+    return { restored: inserted.length > 0 };
+  });
+}

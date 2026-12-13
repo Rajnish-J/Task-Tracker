@@ -178,7 +178,8 @@ export function ChatWidget() {
         <Button
           size="icon"
           aria-label="Open assistant chat"
-          className="fixed right-4 bottom-4 z-50 size-12 rounded-full shadow-lg"
+          // Phones: above the floating dock.
+          className="fixed right-4 bottom-4 z-50 size-12 rounded-full shadow-lg max-md:bottom-(--dock-clearance)"
           onClick={() => setOpen(true)}
         >
           <MessageCircle className="size-5" />

@@ -106,7 +106,7 @@ export function DashboardShell({
         </div>
       </header>
 
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="max-md:pb-(--dock-clearance)">
         {isPending ? <DashboardSkeleton /> : children}
       </ScrollArea>
     </div>

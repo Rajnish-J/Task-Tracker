@@ -25,7 +25,7 @@ export function ChatHero({ onSubmit, ...settings }: ChatHeroProps) {
     // on a short viewport the title + composer + template cards can exceed the
     // space SidebarInset actually has, and without it they would just get
     // silently clipped rather than scroll into view.
-    <ScrollArea className="min-h-0 flex-1">
+    <ScrollArea className="min-h-0 flex-1" viewportClassName="max-md:pb-(--dock-clearance)">
     <div className="flex min-h-full flex-col items-center justify-center gap-8 px-4 py-10">
       <div className="text-center">
         <h1 className="text-4xl font-bold tracking-tight">Ask anything</h1>

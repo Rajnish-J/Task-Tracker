@@ -512,6 +512,56 @@ export const foodEntryUpdateSchema = z.object({
 export type FoodEntryUpdateValues = z.output<typeof foodEntryUpdateSchema>;
 
 // ---------------------------------------------------------------------------
+// Water (spec 6 HT-WATER-01/04)
+// ---------------------------------------------------------------------------
+//
+// One drink is a whole number of ml from 1 to 5,000. The daily cap needs the
+// day's total, so it is checked in the mutation (lib/health/water.ts), not here.
+
+const WATER = HEALTH_LIMITS.water;
+const waterAmountMessage = `Enter an amount from ${WATER.entryMl.min} to ${WATER.entryMl.max.toLocaleString("en-US")} ml.`;
+
+const waterAmountField = z.preprocess(
+  toNumber,
+  z
+    .number({ error: "Enter an amount in ml." })
+    .refine(Number.isFinite, "Enter an amount in ml.")
+    .refine(Number.isInteger, "Use whole millilitres.")
+    .min(WATER.entryMl.min, waterAmountMessage)
+    .max(WATER.entryMl.max, waterAmountMessage),
+);
+
+// `latestLogDate` is the latest date a write may use and `today` the user's
+// today (they differ only before the timezone cookie exists). A missing date
+// means today; past dates are a backfill.
+export function addWaterSchema(latestLogDate: string, today: string = latestLogDate) {
+  return z.object({
+    amountMl: waterAmountField,
+    logDate: z.preprocess(
+      (value) => (value === undefined || value === null || (typeof value === "string" && value.trim() === "") ? today : value),
+      logDateField(latestLogDate),
+    ),
+  });
+}
+
+export type AddWaterValues = z.output<ReturnType<typeof addWaterSchema>>;
+
+// Editing a drink changes its amount only.
+export const updateWaterSchema = z.object({
+  id: idField("That entry no longer exists."),
+  amountMl: waterAmountField,
+});
+
+export type UpdateWaterValues = z.output<typeof updateWaterSchema>;
+
+// The custom amount and edit inputs: the same bounds in steps of 50 ml. The
+// server accepts any whole amount from 1 to 5,000 ml; the step is a UI rule.
+export const customWaterAmountSchema = waterAmountField.refine(
+  (value) => typeof value === "number" && value % WATER.customStepMl === 0,
+  `Use steps of ${WATER.customStepMl} ml.`,
+);
+
+// ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 

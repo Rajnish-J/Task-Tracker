@@ -1,3 +1,4 @@
+import { AppDock } from "@/components/app-dock";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ChatWidget } from "@/components/chat/chat-widget";
 import { GlowBackdrop } from "@/components/glow-backdrop";
@@ -70,6 +71,9 @@ export function AppShell({
             <SiteHeader basePath={teamId ? `/teams/${teamId}` : ""} unreadCount={unreadCount} />
             {children}
           </SidebarInset>
+          {/* Phones: the floating dock replaces the sidebar's top-level links;
+              the page runs edge to edge underneath it. */}
+          <AppDock />
           {/* The chat assistant operates on personal data only. */}
           {teamId ? null : <ChatWidget />}
         </SidebarProvider>

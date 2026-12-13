@@ -24,6 +24,7 @@ import { eachDayIso } from "@/lib/health/dates";
 import { pickNutrients, type Nutrients } from "@/lib/health/nutrients";
 import type { MealForEdit, NutritionEntryRow } from "@/lib/health/nutrition";
 import type { DailyTotals, WeightPoint } from "@/lib/health/progress";
+import type { WaterEntryRow } from "@/lib/health/water";
 
 // Read helpers for the health module. Every function derives the user from the
 // session (redirecting to /login without one), so data is always owner-scoped.
@@ -440,4 +441,27 @@ export const getMealForEdit = cache(async (mealLogId: string): Promise<MealForEd
       snapshot: { ...pickNutrients(row.entry), quantityInBase: row.entry.quantityInBase },
     })),
   };
+});
+
+// ---------------------------------------------------------------------------
+// Water (spec 6)
+// ---------------------------------------------------------------------------
+
+// Every drink logged from–to (inclusive), ordered by loggedAt then id. The
+// water page and the dashboard card both summarise these rows with
+// summarizeWater, so their totals always agree.
+export const getWaterLogs = cache(async (from: string, to: string): Promise<WaterEntryRow[]> => {
+  const userId = await getCurrentUserId();
+  const rows = await db
+    .select()
+    .from(waterLogs)
+    .where(and(eq(waterLogs.userId, userId), gte(waterLogs.logDate, from), lte(waterLogs.logDate, to)))
+    .orderBy(asc(waterLogs.loggedAt), asc(waterLogs.id));
+  return rows.map((row) => ({
+    id: row.id,
+    logDate: row.logDate,
+    amountMl: row.amountMl,
+    loggedAt: row.loggedAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+  }));
 });

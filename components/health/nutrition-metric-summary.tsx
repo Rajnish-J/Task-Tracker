@@ -11,7 +11,7 @@ import { cn } from "@/lib/utils";
 // negative "remaining".
 
 function format(value: number, unit: string): string {
-  const decimals = unit === "kcal" ? 0 : 1;
+  const decimals = unit === "kcal" || unit === "ml" ? 0 : 1;
   return `${new Intl.NumberFormat("en-US", { maximumFractionDigits: decimals }).format(value)} ${unit}`;
 }
 
