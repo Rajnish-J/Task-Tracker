@@ -2,6 +2,7 @@ import {
   ACTIVITY_TYPE_LABELS,
   HEALTH_LIMITS,
   HEALTH_PROFILE_DEFAULTS,
+  isActivityType,
   isStepActivityType,
   type ActivityType,
   type Intensity,
@@ -262,5 +263,102 @@ export function summarizeSteps(
     streakCapped: streak > 0 && day < historyStart,
     suspicious: [...series].reverse().filter((point) => point.value > ACTIVITY.suspiciousDailySteps),
     entries: stepRows.filter((row) => row.logDate >= from).sort(compareActivityEntriesDesc),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Workouts (HT-ACT-04)
+// ---------------------------------------------------------------------------
+//
+// A workout is any entry with a duration. Steps-only entries (no duration)
+// add no active minutes and are not workouts; they live on the steps page.
+
+// `?type=`: one activity type, or null for "All". Anything else is "All".
+export function parseActivityTypeFilter(raw: string | string[] | null | undefined): ActivityType | null {
+  return isActivityType(raw) ? raw : null;
+}
+
+export type ActivityDayPoint = { date: string; burned: number; minutes: number };
+
+export type ActivityTypeBreakdown = {
+  type: ActivityType;
+  count: number;
+  minutes: number;
+  burned: number;
+};
+
+export type ActivitySummary = {
+  // The type filter applied to everything below except `breakdown`.
+  type: ActivityType | null;
+  workouts: number;
+  activeMinutes: number;
+  // Estimated kcal; entries without a burn add nothing.
+  burned: number;
+  days: number;
+  // Active minutes in the 7 days ending `to` (from the loaded history),
+  // against the weekly goal.
+  weekMinutes: number;
+  weeklyGoal: number;
+  // One point per day from–to, zeros for days without workouts.
+  series: ActivityDayPoint[];
+  // Every type with a workout in the range (unfiltered), most minutes first.
+  breakdown: ActivityTypeBreakdown[];
+  // Workouts in the range, newest first.
+  entries: ActivityEntryRow[];
+};
+
+export function isWorkout(row: { durationMin: number | null }): boolean {
+  return row.durationMin !== null && row.durationMin > 0;
+}
+
+// Everything the workouts page and the dashboard Workouts card show, from one
+// set of rows. Several workouts on one day are summed. Rows before `from`
+// (see stepHistoryFrom) only feed the weekly minutes.
+export function summarizeActivity(
+  rows: readonly ActivityEntryRow[],
+  from: string,
+  to: string,
+  type: ActivityType | null = null,
+  weeklyGoal: number = ACTIVITY.weeklyActiveMinGoal,
+): ActivitySummary {
+  const workouts = rows.filter((row) => isWorkout(row) && row.logDate <= to);
+  const matching = workouts.filter((row) => type === null || row.type === type);
+  const inRange = matching.filter((row) => row.logDate >= from);
+
+  const byDate = new Map<string, ActivityDayPoint>();
+  for (const row of inRange) {
+    const point = byDate.get(row.logDate) ?? { date: row.logDate, burned: 0, minutes: 0 };
+    point.burned += row.caloriesBurned ?? 0;
+    point.minutes += row.durationMin ?? 0;
+    byDate.set(row.logDate, point);
+  }
+  const series = eachDayIso(from, to).map((date) => byDate.get(date) ?? { date, burned: 0, minutes: 0 });
+
+  const weekFrom = addDaysIso(to, -6);
+  const weekMinutes = matching
+    .filter((row) => row.logDate >= weekFrom)
+    .reduce((sum, row) => sum + (row.durationMin ?? 0), 0);
+
+  const types = new Map<ActivityType, ActivityTypeBreakdown>();
+  for (const row of workouts) {
+    if (row.logDate < from) continue;
+    const entry = types.get(row.type) ?? { type: row.type, count: 0, minutes: 0, burned: 0 };
+    entry.count += 1;
+    entry.minutes += row.durationMin ?? 0;
+    entry.burned += row.caloriesBurned ?? 0;
+    types.set(row.type, entry);
+  }
+
+  return {
+    type,
+    workouts: inRange.length,
+    activeMinutes: series.reduce((sum, point) => sum + point.minutes, 0),
+    burned: series.reduce((sum, point) => sum + point.burned, 0),
+    days: series.length,
+    weekMinutes,
+    weeklyGoal,
+    series,
+    breakdown: [...types.values()].sort((a, b) => b.minutes - a.minutes || b.count - a.count),
+    entries: [...inRange].sort(compareActivityEntriesDesc),
   };
 }

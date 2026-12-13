@@ -39,6 +39,7 @@ import {
   HEALTH_LIMITS,
   INTENSITY_LABELS,
   INTENSITY_VALUES,
+  isActivityType,
   type ActivityType,
   type Intensity,
 } from "@/lib/health/constants";
@@ -55,6 +56,29 @@ import { cn } from "@/lib/utils";
 // parameter and keeps the range.
 
 const ACTIVITY = HEALTH_LIMITS.activity;
+
+// "+ Add workout" opens on the type last saved from it (HT-ACT-04), kept on
+// this device only.
+const LAST_WORKOUT_TYPE_KEY = "health:last-workout-type";
+
+function readLastWorkoutType(): ActivityType | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const value = window.localStorage.getItem(LAST_WORKOUT_TYPE_KEY);
+    return isActivityType(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberWorkoutType(type: ActivityType | null) {
+  if (!type) return;
+  try {
+    window.localStorage.setItem(LAST_WORKOUT_TYPE_KEY, type);
+  } catch {
+    // Storage may be unavailable (private mode); the default is fine.
+  }
+}
 
 export type ActivityDialogMode = "steps" | "workout";
 
@@ -503,7 +527,7 @@ function useActivityForm({
   today: string;
   initial: () => FormState;
   entryId?: string;
-  onSaved: () => void;
+  onSaved: (type: ActivityType | null) => void;
 }) {
   const router = useRouter();
   const [state, setState] = React.useState<FormState>(initial);
@@ -555,7 +579,7 @@ function useActivityForm({
           description:
             burned === null ? undefined : result.data.caloriesBurnedManual ? `${burned} kcal burned` : `About ${burned} kcal burned (estimate)`,
         });
-        onSaved();
+        onSaved(state.type);
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
@@ -651,7 +675,8 @@ export function ActivityLogDialog({
   const [innerOpen, setInnerOpen] = React.useState(false);
   const deepLinked = deepLink && addParam === mode;
   const open = innerOpen || deepLinked;
-  const presetType = (): ActivityType | null => (mode === "steps" ? "walking" : null);
+  // Read only when the dialog opens (never during the server render).
+  const presetType = (): ActivityType | null => (mode === "steps" ? "walking" : readLastWorkoutType());
 
   function setOpen(next: boolean) {
     setInnerOpen(next);
@@ -660,8 +685,11 @@ export function ActivityLogDialog({
 
   const form = useActivityForm({
     today,
-    initial: () => emptyState(today, presetType()),
-    onSaved: () => setOpen(false),
+    initial: () => emptyState(today, mode === "steps" ? "walking" : null),
+    onSaved: (type) => {
+      if (mode === "workout") rememberWorkoutType(type);
+      setOpen(false);
+    },
   });
 
   // Fresh state on every open (render-time adjustment, not an effect).

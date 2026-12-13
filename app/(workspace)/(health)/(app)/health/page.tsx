@@ -7,7 +7,8 @@ import { HealthInsights } from "@/components/health/health-insights";
 import { HealthPagePlaceholder } from "@/components/health/health-page-placeholder";
 import { StepsSummaryCard } from "@/components/health/steps-summary-card";
 import { WaterSummaryCard } from "@/components/health/water-summary-card";
-import { stepHistoryFrom, stepTarget, summarizeSteps } from "@/lib/health/activity";
+import { WorkoutsSummaryCard } from "@/components/health/workouts-summary-card";
+import { stepHistoryFrom, stepTarget, summarizeActivity, summarizeSteps } from "@/lib/health/activity";
 import { HEALTH_PROFILE_DEFAULTS, type HealthGoal } from "@/lib/health/constants";
 import {
   getActivityLogs,
@@ -82,6 +83,12 @@ export default async function HealthDashboardPage({
         <StepsSummaryCard
           summary={summarizeSteps(activity, from, to, steps.value, activityFrom)}
           target={steps}
+          range={range}
+          today={today}
+          burnWeight={burnWeight}
+        />
+        <WorkoutsSummaryCard
+          summary={summarizeActivity(activity, from, to)}
           range={range}
           today={today}
           burnWeight={burnWeight}

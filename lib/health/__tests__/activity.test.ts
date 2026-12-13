@@ -6,9 +6,11 @@ import {
   formatKm,
   formatMinutes,
   incompatibleFields,
+  parseActivityTypeFilter,
   stepHistoryFrom,
   stepTarget,
   suggestDistanceKm,
+  summarizeActivity,
   summarizeSteps,
   type ActivityEntryRow,
 } from "@/lib/health/activity";
@@ -315,5 +317,68 @@ describe("summarizeSteps (HT-ACT-03)", () => {
     expect(formatKm(null)).toBe("—");
     expect(formatKm(0)).toBe("0 km");
     expect(formatKm(6.4)).toBe("6.4 km");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HT-ACT-04 · Workout detail page
+// ---------------------------------------------------------------------------
+
+describe("summarizeActivity (HT-ACT-04)", () => {
+  const rows = [
+    row(day(0), { type: "running", durationMin: 30, caloriesBurned: 385, distanceKm: 5 }),
+    row(day(0), { type: "gym", durationMin: 45, caloriesBurned: 263 }),
+    row(day(0), { type: "walking", steps: 8000 }), // steps-only: not a workout
+    row(day(-3), { type: "yoga", durationMin: 60, caloriesBurned: 210 }),
+    row(day(-10), { type: "running", durationMin: 40, caloriesBurned: 513 }),
+    row(day(-20), { type: "swimming", durationMin: 30, caloriesBurned: null }),
+  ];
+
+  it("sums several workouts a day and leaves steps-only entries out", () => {
+    const summary = summarizeActivity(rows, day(0), day(0));
+    expect(summary.workouts).toBe(2);
+    expect(summary.activeMinutes).toBe(75);
+    expect(summary.burned).toBe(648);
+    expect(summary.series).toEqual([{ date: day(0), burned: 648, minutes: 75 }]);
+    expect(summary.entries.map((entry) => entry.type)).toEqual(["gym", "running"]);
+  });
+
+  it("counts the last 7 days against the weekly goal, from history", () => {
+    const summary = summarizeActivity(rows, day(0), day(0));
+    expect(summary.weekMinutes).toBe(135);
+    expect(summary.weeklyGoal).toBe(150);
+  });
+
+  it("filters the list, totals and chart by type but keeps the breakdown whole", () => {
+    const summary = summarizeActivity(rows, day(-13), day(0), "running");
+    expect(summary.workouts).toBe(2);
+    expect(summary.activeMinutes).toBe(70);
+    expect(summary.burned).toBe(898);
+    expect(summary.entries.every((entry) => entry.type === "running")).toBe(true);
+    expect(summary.series.find((point) => point.date === day(-3))).toEqual({ date: day(-3), burned: 0, minutes: 0 });
+    expect(summary.breakdown.map((entry) => entry.type)).toEqual(["running", "yoga", "gym"]);
+  });
+
+  it("renders a 30-day range with a zero for every quiet day", () => {
+    const summary = summarizeActivity(rows, day(-29), day(0));
+    expect(summary.series).toHaveLength(30);
+    expect(summary.series.filter((point) => point.minutes > 0)).toHaveLength(4);
+    expect(summary.workouts).toBe(5);
+    // A workout without a burn adds minutes but no kcal.
+    expect(summary.burned).toBe(385 + 263 + 210 + 513);
+    expect(summary.activeMinutes).toBe(30 + 45 + 60 + 40 + 30);
+  });
+
+  it("handles an empty range", () => {
+    const summary = summarizeActivity([], day(-6), day(0));
+    expect(summary).toMatchObject({ workouts: 0, activeMinutes: 0, burned: 0, weekMinutes: 0, breakdown: [], entries: [] });
+    expect(summary.series).toHaveLength(7);
+  });
+
+  it("reads ?type= and treats anything unknown as All", () => {
+    expect(parseActivityTypeFilter("yoga")).toBe("yoga");
+    expect(parseActivityTypeFilter("pilates")).toBeNull();
+    expect(parseActivityTypeFilter(["yoga", "gym"])).toBeNull();
+    expect(parseActivityTypeFilter(undefined)).toBeNull();
   });
 });
