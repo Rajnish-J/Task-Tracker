@@ -16,6 +16,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import type { HealthRange } from "@/lib/health/constants";
+import { buildHealthHref } from "@/lib/health/range";
+
 // UI registry for the health module: labels, routes, accents and icons for
 // every metric page and every rail/bottom-bar destination. The rail, metric
 // tabs, page headers (and, from spec 8, cards and charts) read from here so a
@@ -44,74 +47,88 @@ export type HealthAccent =
 //   soft      — filled background + text for an active icon button
 //   solid     — solid fill for the rail's accent bar / tab underline
 //   text      — icon/text tint
+//   border    — hover/focus border for the dashboard's metric cards
 export const HEALTH_ACCENT_CLASSES: Record<
   HealthAccent,
-  { soft: string; solid: string; text: string }
+  { soft: string; solid: string; text: string; border: string }
 > = {
   emerald: {
     soft: "bg-emerald-500/15 text-emerald-600 dark:bg-emerald-400/15 dark:text-emerald-400",
     solid: "bg-emerald-500 dark:bg-emerald-400",
     text: "text-emerald-600 dark:text-emerald-400",
+    border: "hover:border-emerald-500/40 dark:hover:border-emerald-400/40",
   },
   amber: {
     soft: "bg-amber-500/15 text-amber-600 dark:bg-amber-400/15 dark:text-amber-400",
     solid: "bg-amber-500 dark:bg-amber-400",
     text: "text-amber-600 dark:text-amber-400",
+    border: "hover:border-amber-500/40 dark:hover:border-amber-400/40",
   },
   orange: {
     soft: "bg-orange-500/15 text-orange-600 dark:bg-orange-400/15 dark:text-orange-400",
     solid: "bg-orange-500 dark:bg-orange-400",
     text: "text-orange-600 dark:text-orange-400",
+    border: "hover:border-orange-500/40 dark:hover:border-orange-400/40",
   },
   yellow: {
     soft: "bg-yellow-500/15 text-yellow-600 dark:bg-yellow-400/15 dark:text-yellow-400",
     solid: "bg-yellow-500 dark:bg-yellow-400",
     text: "text-yellow-600 dark:text-yellow-400",
+    border: "hover:border-yellow-500/40 dark:hover:border-yellow-400/40",
   },
   pink: {
     soft: "bg-pink-500/15 text-pink-600 dark:bg-pink-400/15 dark:text-pink-400",
     solid: "bg-pink-500 dark:bg-pink-400",
     text: "text-pink-600 dark:text-pink-400",
+    border: "hover:border-pink-500/40 dark:hover:border-pink-400/40",
   },
   red: {
     soft: "bg-red-500/15 text-red-600 dark:bg-red-400/15 dark:text-red-400",
     solid: "bg-red-500 dark:bg-red-400",
     text: "text-red-600 dark:text-red-400",
+    border: "hover:border-red-500/40 dark:hover:border-red-400/40",
   },
   lime: {
     soft: "bg-lime-500/15 text-lime-700 dark:bg-lime-400/15 dark:text-lime-400",
     solid: "bg-lime-600 dark:bg-lime-400",
     text: "text-lime-700 dark:text-lime-400",
+    border: "hover:border-lime-500/40 dark:hover:border-lime-400/40",
   },
   teal: {
     soft: "bg-teal-500/15 text-teal-600 dark:bg-teal-400/15 dark:text-teal-400",
     solid: "bg-teal-500 dark:bg-teal-400",
     text: "text-teal-600 dark:text-teal-400",
+    border: "hover:border-teal-500/40 dark:hover:border-teal-400/40",
   },
   sky: {
     soft: "bg-sky-500/15 text-sky-600 dark:bg-sky-400/15 dark:text-sky-400",
     solid: "bg-sky-500 dark:bg-sky-400",
     text: "text-sky-600 dark:text-sky-400",
+    border: "hover:border-sky-500/40 dark:hover:border-sky-400/40",
   },
   violet: {
     soft: "bg-violet-500/15 text-violet-600 dark:bg-violet-400/15 dark:text-violet-400",
     solid: "bg-violet-500 dark:bg-violet-400",
     text: "text-violet-600 dark:text-violet-400",
+    border: "hover:border-violet-500/40 dark:hover:border-violet-400/40",
   },
   indigo: {
     soft: "bg-indigo-500/15 text-indigo-600 dark:bg-indigo-400/15 dark:text-indigo-400",
     solid: "bg-indigo-500 dark:bg-indigo-400",
     text: "text-indigo-600 dark:text-indigo-400",
+    border: "hover:border-indigo-500/40 dark:hover:border-indigo-400/40",
   },
   rose: {
     soft: "bg-rose-500/15 text-rose-600 dark:bg-rose-400/15 dark:text-rose-400",
     solid: "bg-rose-500 dark:bg-rose-400",
     text: "text-rose-600 dark:text-rose-400",
+    border: "hover:border-rose-500/40 dark:hover:border-rose-400/40",
   },
   slate: {
     soft: "bg-slate-500/15 text-slate-700 dark:bg-slate-400/15 dark:text-slate-300",
     solid: "bg-slate-600 dark:bg-slate-300",
     text: "text-slate-700 dark:text-slate-300",
+    border: "hover:border-slate-500/40 dark:hover:border-slate-400/40",
   },
 };
 
@@ -328,6 +345,12 @@ export const HEALTH_NAV_ITEMS: readonly HealthNavItem[] = [
     routes: ["/health/settings"],
   },
 ];
+
+// A metric's page for the same range (spec 8 HT-DASH-05). Only the range is
+// carried over: a dialog param such as `?add=` never follows a card link.
+export function healthMetricHref(key: HealthMetricKey, range: HealthRange): string {
+  return buildHealthHref(HEALTH_METRICS[key].href, null, { range });
+}
 
 export function matchesHealthRoute(pathname: string, route: string): boolean {
   if (route === "/health") return pathname === "/health";

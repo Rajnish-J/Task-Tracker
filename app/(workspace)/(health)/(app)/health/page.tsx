@@ -1,32 +1,31 @@
 import type { Metadata } from "next";
-import { Gauge } from "lucide-react";
+import { Plus } from "lucide-react";
 
+import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
 import { GoalProgressCard } from "@/components/health/goal-progress-card";
+import { HealthDashboardCards } from "@/components/health/health-dashboard-cards";
+import { HealthDashboardSkeleton } from "@/components/health/health-dashboard-skeleton";
 import { HealthHeader } from "@/components/health/health-header";
 import { HealthInsights } from "@/components/health/health-insights";
 import { HealthRangeSummary } from "@/components/health/health-range-summary";
 import { HealthRangePending } from "@/components/health/health-range-transition";
-import { HealthPagePlaceholder } from "@/components/health/health-page-placeholder";
-import { StepsSummaryCard } from "@/components/health/steps-summary-card";
-import { WaterSummaryCard } from "@/components/health/water-summary-card";
-import { WorkoutsSummaryCard } from "@/components/health/workouts-summary-card";
-import { stepHistoryFrom, stepTarget, summarizeActivity, summarizeSteps } from "@/lib/health/activity";
+import { WaterQuickAddPopover } from "@/components/health/water-quick-add";
+import { Button } from "@/components/ui/button";
 import { HEALTH_PROFILE_DEFAULTS, type HealthGoal } from "@/lib/health/constants";
+import { dashboardCards } from "@/lib/health/dashboard-cards";
 import {
-  getActivityLogs,
   getBurnWeight,
   getDailyInsightTotals,
+  getHealthDashboardData,
   getHealthProfile,
   getLatestBodyMetric,
-  getWaterLogs,
   getWeightHistory,
 } from "@/lib/health/data";
 import { addDaysIso } from "@/lib/health/dates";
 import { buildInsights, goalProgress, INSIGHT_WINDOW_DAYS } from "@/lib/health/progress";
-import { parseHealthRange, resolveHealthRange } from "@/lib/health/range";
+import { parseHealthRange } from "@/lib/health/range";
 import { getHealthToday } from "@/lib/health/today";
 import { toPrefill } from "@/lib/health/view-data";
-import { summarizeWater, waterTarget } from "@/lib/health/water";
 
 export const dynamic = "force-dynamic";
 
@@ -40,20 +39,14 @@ export default async function HealthDashboardPage({
   const { range } = parseHealthRange((await searchParams).range);
   const today = await getHealthToday();
   const insightFrom = addDaysIso(today, -(INSIGHT_WINDOW_DAYS - 1));
-  const resolved = resolveHealthRange(range, today);
-  const { from, to } = resolved;
-  const activityFrom = stepHistoryFrom(from, to);
-  const [profile, history, latest, daily, water, activity, burnWeight] = await Promise.all([
+  const [data, profile, history, latest, daily, burnWeight] = await Promise.all([
+    getHealthDashboardData(range),
     getHealthProfile(),
     getWeightHistory(),
     getLatestBodyMetric(),
     getDailyInsightTotals(insightFrom, today),
-    getWaterLogs(from, to),
-    getActivityLogs(activityFrom, to),
     getBurnWeight(),
   ]);
-  const hydration = waterTarget(profile);
-  const steps = stepTarget(profile);
 
   const progress = goalProgress(
     {
@@ -69,41 +62,35 @@ export default async function HealthDashboardPage({
     waterTargetMl: profile?.waterTargetMl ?? HEALTH_PROFILE_DEFAULTS.waterTargetMl,
   });
 
+  const addButton = (label: string) => (
+    <Button type="button" variant="outline" size="icon-sm" aria-label={label} className="bg-background/80">
+      <Plus />
+    </Button>
+  );
+
   return (
     <>
       <HealthHeader title="Dashboard" description="Your nutrition, hydration, activity and weight at a glance." />
-      <HealthRangePending>
-        <HealthRangeSummary range={resolved} className="mb-4" />
-        <div className="grid gap-4 lg:grid-cols-5">
+      <HealthRangePending fallback={<HealthDashboardSkeleton />}>
+        <HealthRangeSummary range={data.range} className="mb-4" />
+        <HealthDashboardCards
+          cards={dashboardCards(data)}
+          range={range}
+          actions={{
+            water: <WaterQuickAddPopover />,
+            steps: <ActivityLogDialog today={today} burnWeight={burnWeight} mode="steps" trigger={addButton("Add steps")} />,
+            activity: (
+              <ActivityLogDialog today={today} burnWeight={burnWeight} mode="workout" trigger={addButton("Add workout")} />
+            ),
+          }}
+        />
+        <div className="mt-4 grid gap-4 lg:grid-cols-5">
           <div className="lg:col-span-3">
             <GoalProgressCard progress={progress} today={today} latest={toPrefill(latest)} />
           </div>
           <div className="lg:col-span-2">
             <HealthInsights insights={insights} windowDays={INSIGHT_WINDOW_DAYS} />
           </div>
-        </div>
-        {/* Spec 8 (HT-DASH-03) moves these cards into the dashboard card grid. */}
-        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <WaterSummaryCard summary={summarizeWater(water, from, to, hydration.value)} target={hydration} range={range} />
-          <StepsSummaryCard
-            summary={summarizeSteps(activity, from, to, steps.value, activityFrom)}
-            target={steps}
-            range={range}
-            today={today}
-            burnWeight={burnWeight}
-          />
-          <WorkoutsSummaryCard
-            summary={summarizeActivity(activity, from, to)}
-            range={range}
-            today={today}
-            burnWeight={burnWeight}
-          />
-        </div>
-        <div className="mt-4">
-          <HealthPagePlaceholder
-            icon={Gauge}
-            message="Summary cards and charts for every metric arrive in spec 8. Use the rail to open each metric page."
-          />
         </div>
       </HealthRangePending>
     </>
