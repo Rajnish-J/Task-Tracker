@@ -1,0 +1,7 @@
+[
+  { "name": "Dal, tadka", "category": "dal_legume", "base_unit": "g", "serving_label": "1 katori", "serving_size": 150, "calories": 120, "protein": 6.8, "carbs": 15.2, "sugar": 1.1, "fat": 3.9, "fiber": 4.1, "sodium": 320, "aliases": ["arhar dal", "yellow dal"] },
+  { "name": "Idli", "category": "grain", "base_unit": "g", "serving_label": "1 idli", "serving_size": 40, "calories": 132, "protein": 3.9, "carbs": 28.6, "sugar": 0.3, "fat": 0.4, "fiber": 1.1, "sodium": "tr" },
+  { "name": "Masala chai", "category": "beverage", "base_unit": "ml", "serving_label": "1 cup", "serving_size": 150, "calories": 52, "protein": 1.4, "carbs": 6.3, "sugar": 6.0, "fat": 1.8, "sodium": 12, "aliases": ["chai"] },
+  { "name": "", "base_unit": "g", "calories": 100 },
+  { "name": "Bad sugar", "category": "snack", "base_unit": "g", "calories": 400, "protein": 5, "carbs": 10, "sugar": 30, "fat": 5 }
+]
