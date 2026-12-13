@@ -68,19 +68,25 @@ export function useAddWater() {
   return { add, pending };
 }
 
+export type AddWaterController = ReturnType<typeof useAddWater>;
+
 export function WaterPresetButtons({
   size = "large",
   logDate,
   onAdded,
+  controller,
   className,
 }: {
   size?: "compact" | "large";
   // Defaults to today on the server.
   logDate?: string;
   onAdded?: (result: SaveWaterData) => void;
+  // Share one in-flight guard with other add controls (the add dialog).
+  controller?: AddWaterController;
   className?: string;
 }) {
-  const { add, pending } = useAddWater();
+  const own = useAddWater();
+  const { add, pending } = controller ?? own;
 
   async function handle(amountMl: number) {
     const result = await add(amountMl, logDate);
