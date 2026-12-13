@@ -5,6 +5,7 @@ import Link from "next/link";
 import { HealthMetricTabs } from "@/components/health/health-metric-tabs";
 import { HealthProfileChip } from "@/components/health/health-profile-chip";
 import { HealthRangeCanonicalizer, HealthRangeFilter } from "@/components/health/health-range-filter";
+import { useHealthHomeHref } from "@/components/health/health-rail";
 import { useHealthShell } from "@/components/health/health-shell-context";
 import { HeaderNotificationBell } from "@/components/header-notification-bell";
 import {
@@ -42,6 +43,7 @@ export function HealthHeader({
   actions?: React.ReactNode;
 }) {
   const { unreadCount } = useHealthShell();
+  const homeHref = useHealthHomeHref();
 
   return (
     <header className="mb-6 flex flex-col gap-4">
@@ -51,7 +53,7 @@ export function HealthHeader({
           <Breadcrumb>
             <BreadcrumbList>
               <BreadcrumbItem>
-                <BreadcrumbLink render={<Link href="/health" />}>Health</BreadcrumbLink>
+                <BreadcrumbLink render={<Link href={homeHref} />}>Health</BreadcrumbLink>
               </BreadcrumbItem>
               {breadcrumb?.parent ? (
                 <>

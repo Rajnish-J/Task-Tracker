@@ -1,9 +1,14 @@
 import { cache } from "react";
-import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, max, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, max, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 
 import { getCurrentUserId } from "@/lib/auth-session";
 import { db } from "@/lib/db";
-import { toActivityEntryRow, type ActivityEntryRow } from "@/lib/health/activity";
+import {
+  compareActivityEntriesDesc,
+  isWorkout,
+  toActivityEntryRow,
+  type ActivityEntryRow,
+} from "@/lib/health/activity";
 import { resolveBurnWeight, type BurnWeight } from "@/lib/health/calculations";
 import {
   activityLogs,
@@ -20,12 +25,26 @@ import {
   type HealthProfile,
   type MealLog,
 } from "@/lib/db/schema";
-import type { FoodBaseUnit, FoodCategory, FoodEntryUnit, MealType } from "@/lib/health/constants";
+import type { FoodBaseUnit, FoodCategory, FoodEntryUnit, HealthRange, MealType } from "@/lib/health/constants";
+import {
+  buildDashboardData,
+  dashboardLoadFrom,
+  type DashboardFoodDay,
+  type HealthDashboardData,
+} from "@/lib/health/dashboard";
 import { escapeLike, normalizeSearchQuery, type FoodSearchResult } from "@/lib/health/food-ranking";
 import { eachDayIso } from "@/lib/health/dates";
-import { pickNutrients, type Nutrients } from "@/lib/health/nutrients";
-import type { MealForEdit, NutritionEntryRow } from "@/lib/health/nutrition";
+import { HEALTH_METRICS, type HealthMetricKey } from "@/lib/health/metrics";
+import { NUTRIENT_KEYS, pickNutrients, type NutrientKey, type Nutrients } from "@/lib/health/nutrients";
+import {
+  summarizeNutrition,
+  type MealForEdit,
+  type NutritionEntryRow,
+  type NutritionSummary,
+} from "@/lib/health/nutrition";
 import type { DailyTotals, WeightPoint } from "@/lib/health/progress";
+import { resolveHealthRange } from "@/lib/health/range";
+import { getHealthToday } from "@/lib/health/today";
 import type { WaterEntryRow } from "@/lib/health/water";
 
 // Read helpers for the health module. Every function derives the user from the
@@ -496,4 +515,179 @@ export const getWaterLogs = cache(async (from: string, to: string): Promise<Wate
     loggedAt: row.loggedAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
   }));
+});
+
+// ---------------------------------------------------------------------------
+// Dashboard (spec 8)
+// ---------------------------------------------------------------------------
+
+const sumNumber = (column: SQL | AnyColumn) => sql<number>`coalesce(sum(${column}), 0)`.mapWith(Number);
+const workoutFilter = sql`${activityLogs.durationMin} > 0`;
+
+// Everything the dashboard shows for a range, in six queries whatever its
+// length: the profile, then per-day sums of food, water and activity over the
+// range plus the window before it (for deltas and the weekly workout goal),
+// and the weigh-ins in the range plus the last one before it. SQL does the
+// summing; buildDashboardData (lib/health/dashboard.ts) shapes the result.
+export const getHealthDashboardData = cache(async (range: HealthRange): Promise<HealthDashboardData> => {
+  const userId = await getCurrentUserId();
+  const resolved = resolveHealthRange(range, await getHealthToday());
+  const loadFrom = dashboardLoadFrom(resolved);
+  const { from, to } = resolved;
+
+  const foodSums = Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, sumNumber(foodEntries[key])])) as Record<NutrientKey, SQL<number>>;
+
+  const [profile, foodRows, waterRows, activityRows, weights] = await Promise.all([
+    getHealthProfile(),
+    db
+      .select({ date: mealLogs.logDate, ...foodSums })
+      .from(foodEntries)
+      .innerJoin(mealLogs, eq(foodEntries.mealLogId, mealLogs.id))
+      .where(
+        and(
+          eq(mealLogs.userId, userId),
+          eq(foodEntries.userId, userId),
+          gte(mealLogs.logDate, loadFrom),
+          lte(mealLogs.logDate, to),
+        ),
+      )
+      .groupBy(mealLogs.logDate),
+    db
+      .select({ date: waterLogs.logDate, waterMl: sumNumber(waterLogs.amountMl) })
+      .from(waterLogs)
+      .where(and(eq(waterLogs.userId, userId), gte(waterLogs.logDate, loadFrom), lte(waterLogs.logDate, to)))
+      .groupBy(waterLogs.logDate),
+    db
+      .select({
+        date: activityLogs.logDate,
+        steps: sumNumber(activityLogs.steps),
+        activeMinutes: sql<number>`coalesce(sum(${activityLogs.durationMin}) filter (where ${workoutFilter}), 0)`.mapWith(Number),
+        burned: sql<number>`coalesce(sum(${activityLogs.caloriesBurned}) filter (where ${workoutFilter}), 0)`.mapWith(Number),
+        workouts: sql<number>`count(*) filter (where ${workoutFilter})`.mapWith(Number),
+      })
+      .from(activityLogs)
+      .where(and(eq(activityLogs.userId, userId), gte(activityLogs.logDate, loadFrom), lte(activityLogs.logDate, to)))
+      .groupBy(activityLogs.logDate),
+    getBodyMetricsInRange(from, to),
+  ]);
+
+  const point = (metric: BodyMetric): WeightPoint => ({ date: metric.logDate, weightKg: metric.weightKg });
+  return buildDashboardData(
+    {
+      food: foodRows as DashboardFoodDay[],
+      water: waterRows,
+      activity: activityRows,
+      weighIns: weights.metrics.map(point),
+      weightBefore: weights.before ? point(weights.before) : null,
+    },
+    resolved,
+    profile,
+  );
+});
+
+// One day's meals with their entries and totals, for the nutrition pages.
+export const getDailyNutrition = cache(
+  async (date: string): Promise<NutritionSummary<NutritionEntryWithFood>> =>
+    summarizeNutrition(await getNutritionEntries(date, date), date, date),
+);
+
+// The newest entries of one metric in a range, for detail tables. Each domain
+// reuses its own loader, so the rows match what the pages and cards summarise.
+export type HealthEntries =
+  | { domain: "nutrition"; rows: NutritionEntryWithFood[] }
+  | { domain: "water"; rows: WaterEntryRow[] }
+  | { domain: "activity"; rows: ActivityEntryRow[] }
+  | { domain: "weight"; rows: BodyMetric[] };
+
+export async function getHealthEntries({
+  metric,
+  range,
+  limit = 50,
+}: {
+  metric: HealthMetricKey;
+  range: HealthRange;
+  limit?: number;
+}): Promise<HealthEntries> {
+  const { from, to } = resolveHealthRange(range, await getHealthToday());
+  switch (HEALTH_METRICS[metric].domain) {
+    case "nutrition": {
+      const rows = await getNutritionEntries(from, to);
+      return { domain: "nutrition", rows: rows.slice(0, limit) };
+    }
+    case "water": {
+      const rows = await getWaterLogs(from, to);
+      return { domain: "water", rows: [...rows].reverse().slice(0, limit) };
+    }
+    case "activity": {
+      const rows = await getActivityLogs(from, to);
+      const matching = metric === "steps" ? rows.filter((row) => row.steps !== null) : rows.filter(isWorkout);
+      return { domain: "activity", rows: matching.sort(compareActivityEntriesDesc).slice(0, limit) };
+    }
+    case "weight": {
+      const { metrics } = await getBodyMetricsInRange(from, to);
+      return { domain: "weight", rows: [...metrics].reverse().slice(0, limit) };
+    }
+  }
+}
+
+// The newest logs of each kind, whatever the range (spec 8 HT-DASH-07): every
+// list is a bounded `order by … desc limit n` query, never the whole history.
+export type RecentMeal = { id: string; mealType: MealType; items: number; calories: number; createdAt: string };
+export type RecentWater = { id: string; logDate: string; amountMl: number; loggedAt: string };
+
+export type HealthRecentActivity = {
+  // Today's meals, earliest first.
+  meals: RecentMeal[];
+  water: RecentWater[];
+  // Steps entries and workouts alike, newest first.
+  activity: ActivityEntryRow[];
+  latestWeighIn: BodyMetric | null;
+};
+
+export const RECENT_LIMITS = { meals: 5, water: 5, activity: 3 } as const;
+
+export const getHealthRecentActivity = cache(async (today: string): Promise<HealthRecentActivity> => {
+  const userId = await getCurrentUserId();
+  const [meals, water, activity, latestWeighIn] = await Promise.all([
+    db
+      .select({
+        id: mealLogs.id,
+        mealType: mealLogs.mealType,
+        createdAt: mealLogs.createdAt,
+        items: sql<number>`count(${foodEntries.id})`.mapWith(Number),
+        calories: sumNumber(foodEntries.calories),
+      })
+      .from(mealLogs)
+      .leftJoin(foodEntries, eq(foodEntries.mealLogId, mealLogs.id))
+      .where(and(eq(mealLogs.userId, userId), eq(mealLogs.logDate, today)))
+      .groupBy(mealLogs.id)
+      .orderBy(asc(mealLogs.createdAt))
+      .limit(RECENT_LIMITS.meals),
+    db
+      .select({ id: waterLogs.id, logDate: waterLogs.logDate, amountMl: waterLogs.amountMl, loggedAt: waterLogs.loggedAt })
+      .from(waterLogs)
+      .where(eq(waterLogs.userId, userId))
+      .orderBy(desc(waterLogs.loggedAt), desc(waterLogs.id))
+      .limit(RECENT_LIMITS.water),
+    db
+      .select()
+      .from(activityLogs)
+      .where(eq(activityLogs.userId, userId))
+      .orderBy(desc(activityLogs.logDate), desc(activityLogs.createdAt), desc(activityLogs.id))
+      .limit(RECENT_LIMITS.activity),
+    getLatestBodyMetric(),
+  ]);
+
+  return {
+    meals: meals.map((meal) => ({
+      id: meal.id,
+      mealType: meal.mealType as MealType,
+      items: meal.items,
+      calories: meal.calories,
+      createdAt: meal.createdAt.toISOString(),
+    })),
+    water: water.map((row) => ({ ...row, loggedAt: row.loggedAt.toISOString() })),
+    activity: activity.map(toActivityEntryRow),
+    latestWeighIn,
+  };
 });

@@ -5,6 +5,7 @@ import { Plus, Scale } from "lucide-react";
 
 import { saveBodyMetric, type SaveBodyMetricData } from "@/app/health-actions";
 import { HealthField, HealthForm, HealthSubmitButton, useHealthField, FieldMessage } from "@/components/health/health-form";
+import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
 import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -45,35 +46,50 @@ export function BodyMetricDialog({
   today,
   latest,
   trigger,
+  deepLink = false,
 }: {
   today: string;
   // The most recent weigh-in, used to prefill the fields.
   latest?: BodyMetricPrefill | null;
-  trigger?: React.ReactElement;
+  // Replaces the default "Add weigh-in" button; null renders no trigger (the
+  // dialog is opened through its deep link).
+  trigger?: React.ReactElement | null;
+  // Open when the URL has `?add=weight`, and drop the param on close.
+  deepLink?: boolean;
 }) {
-  const [open, setOpen] = React.useState(false);
-  // Remount the form on every open so it starts from fresh defaults.
+  const [addParam, clearAddParam] = useHealthDeepLink("add");
+  const [innerOpen, setInnerOpen] = React.useState(false);
+  const deepLinked = deepLink && addParam === "weight";
+  const open = innerOpen || deepLinked;
+  // Remount the form on every open so it starts from fresh defaults
+  // (render-time adjustment, not an effect).
   const [formKey, setFormKey] = React.useState(0);
+  const [wasOpen, setWasOpen] = React.useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setFormKey((key) => key + 1);
+  }
   const sameDay = latest?.logDate === today;
 
+  function setOpen(next: boolean) {
+    setInnerOpen(next);
+    if (!next && deepLinked) clearAddParam();
+  }
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) setFormKey((key) => key + 1);
-      }}
-    >
-      <DialogTrigger
-        render={
-          trigger ?? (
-            <Button size="sm">
-              <Plus />
-              Add weigh-in
-            </Button>
-          )
-        }
-      />
+    <Dialog open={open} onOpenChange={setOpen}>
+      {trigger === null ? null : (
+        <DialogTrigger
+          render={
+            trigger ?? (
+              <Button size="sm">
+                <Plus />
+                Add weigh-in
+              </Button>
+            )
+          }
+        />
+      )}
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">

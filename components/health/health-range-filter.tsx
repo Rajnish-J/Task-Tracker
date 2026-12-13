@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
+import { useHealthRangeTransition } from "@/components/health/health-range-transition";
 import { HEALTH_RANGE_LABELS, HEALTH_RANGE_VALUES, type HealthRange } from "@/lib/health/constants";
 import { buildHealthHref, parseHealthRange } from "@/lib/health/range";
 import { cn } from "@/lib/utils";
@@ -18,12 +19,15 @@ const SHORT_LABELS: Record<HealthRange, string> = {
   "30d": "1M",
 };
 
-// Segmented date-range control. The range lives in `?range=` (links push a
-// history entry, so back/forward restore the previous range) and every other
-// param is kept. Spec 8 wraps navigation in a transition for its data.
+// Segmented date-range control. The range lives in `?range=` (each pick pushes
+// a history entry, so back/forward restore the previous range) and every other
+// param is kept. A plain click navigates inside the shared range transition so
+// the page can show its skeleton at once; the segments stay real links, so
+// modified clicks (new tab, new window) still work.
 export function HealthRangeFilter({ className }: { className?: string }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const { navigate } = useHealthRangeTransition();
   const { range: active } = parseHealthRange(searchParams.get("range"));
 
   return (
@@ -37,11 +41,18 @@ export function HealthRangeFilter({ className }: { className?: string }) {
     >
       {HEALTH_RANGE_VALUES.map((range) => {
         const selected = range === active;
+        const href = buildHealthHref(pathname, searchParams, { range });
         return (
           <Link
             key={range}
-            href={buildHealthHref(pathname, searchParams, { range })}
+            href={href}
             scroll={false}
+            onClick={(event) => {
+              if (event.defaultPrevented || event.button !== 0) return;
+              if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              if (!selected) navigate(href);
+            }}
             aria-current={selected ? "true" : undefined}
             aria-label={HEALTH_RANGE_LABELS[range]}
             title={HEALTH_RANGE_LABELS[range]}
