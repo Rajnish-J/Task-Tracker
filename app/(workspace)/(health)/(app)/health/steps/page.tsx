@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { HealthHeader } from "@/components/health/health-header";
 import { StepsDetailView } from "@/components/health/steps-detail-view";
 import { mergeableStepEntries, stepHistoryFrom, stepTarget, summarizeSteps } from "@/lib/health/activity";
@@ -38,7 +38,7 @@ export default async function HealthStepsPage({
         title={HEALTH_METRICS.steps.label}
         description={HEALTH_METRICS.steps.description}
         tabs="activity"
-        actions={<ActivityLogDialog today={today} burnWeight={burnWeight} mode="steps" deepLink />}
+        actions={<HealthAddButton metric="steps" />}
       />
       <StepsDetailView
         summary={summarizeSteps(rows, from, to, target.value, historyFrom)}

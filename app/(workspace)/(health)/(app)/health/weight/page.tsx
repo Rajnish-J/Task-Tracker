@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { BodyMetricDialog } from "@/components/health/body-metric-dialog";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { HealthHeader } from "@/components/health/health-header";
 import { WeightDetailView } from "@/components/health/weight-detail-view";
 import { calculateBmi } from "@/lib/health/calculations";
@@ -11,7 +11,7 @@ import { HEALTH_METRICS } from "@/lib/health/metrics";
 import { movingAverage, rangePaceSummary } from "@/lib/health/progress";
 import { parseHealthRange } from "@/lib/health/range";
 import { getHealthToday } from "@/lib/health/today";
-import { recalcHint, toPrefill, toWeightRow } from "@/lib/health/view-data";
+import { recalcHint, toWeightRow } from "@/lib/health/view-data";
 
 export const dynamic = "force-dynamic";
 
@@ -47,7 +47,7 @@ export default async function HealthWeightPage({
       <HealthHeader
         title={HEALTH_METRICS.weight.label}
         description={HEALTH_METRICS.weight.description}
-        actions={latest ? <BodyMetricDialog today={today} latest={toPrefill(latest)} /> : undefined}
+        actions={latest ? <HealthAddButton metric="weight" /> : undefined}
       />
       <WeightDetailView
         data={{

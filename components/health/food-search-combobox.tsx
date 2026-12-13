@@ -353,8 +353,16 @@ export function FoodSearchCombobox({
   );
 }
 
+function lastUsedHint(food: FoodSearchResult): string | null {
+  if (!food.lastUsed) return null;
+  const { quantity, unit } = food.lastUsed;
+  const unitLabel = unit === "piece" ? (quantity === 1 ? "piece" : "pieces") : unit;
+  return `Last: ${quantity} ${unitLabel}`;
+}
+
 function FoodOptionContent({ food }: { food: FoodSearchResult }) {
-  const hint = servingHint(food);
+  // A recent food shows the amount last logged, which the composer prefills.
+  const hint = lastUsedHint(food) ?? servingHint(food);
   return (
     <>
       <span className="min-w-0">

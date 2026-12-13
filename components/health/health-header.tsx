@@ -20,8 +20,7 @@ import type { HealthTabGroup } from "@/lib/health/metrics";
 
 // Shared header for every health page: breadcrumb, the page's single <h1>, a
 // one-line description, the date-range filter, an actions slot (the spec 9
-// "+ Add" button), notifications, and — on phones, where the rail is hidden —
-// the account menu. Nutrition and activity pages add their metric tabs.
+// "+ Add" button), notifications and the account menu. Nutrition and activity pages add their metric tabs.
 //
 // The breadcrumb is rendered here rather than published to SiteHeader: the
 // health shell has no SiteHeader / HeaderSlotsProvider.
@@ -88,7 +87,7 @@ export function HealthHeader({
 
         <div className="order-2 flex shrink-0 items-center gap-1 lg:order-3">
           <HeaderNotificationBell unreadCount={unreadCount} />
-          <HealthProfileChip side="bottom" align="end" className="md:hidden" />
+          <HealthProfileChip side="bottom" align="end" />
         </div>
       </div>
 

@@ -1,9 +1,12 @@
 import type { Metadata, Viewport } from "next";
 import { redirect } from "next/navigation";
 
+import { HealthAddProvider } from "@/components/health/health-add-provider";
 import { HealthShell } from "@/components/health/health-shell";
-import { getHealthProfile } from "@/lib/health/data";
+import { getBurnWeight, getHealthProfile, getLatestBodyMetric, getRecentFoods } from "@/lib/health/data";
 import { requireHealthSession } from "@/lib/health/session";
+import { getHealthToday } from "@/lib/health/today";
+import { toPrefill } from "@/lib/health/view-data";
 import { getUnreadNotificationCount } from "@/lib/team-data";
 
 export const dynamic = "force-dynamic";
@@ -26,6 +29,10 @@ const HEALTH_ONBOARDING_REQUIRED = true;
 // /health/onboarding from its own redirect without looping.
 //
 // Personal-only: no teamId is read and no team/chat data is loaded.
+//
+// The add provider (spec 9) lives here so every page shares one add dialog
+// and `?add=` works on any page. Its loaders are cache()d, so a page that
+// reads the same data doesn't query twice.
 export default async function HealthLayout({
   children,
 }: Readonly<{
@@ -37,9 +44,17 @@ export default async function HealthLayout({
     getUnreadNotificationCount(),
   ]);
 
+  // The onboarding redirect wins over any `?add=`.
   if (HEALTH_ONBOARDING_REQUIRED && !profile?.onboardingCompletedAt) {
     redirect("/health/onboarding");
   }
+
+  const [today, burnWeight, recentFoods, latest] = await Promise.all([
+    getHealthToday(),
+    getBurnWeight(),
+    getRecentFoods(),
+    getLatestBodyMetric(),
+  ]);
 
   return (
     <HealthShell
@@ -50,7 +65,9 @@ export default async function HealthLayout({
       }}
       unreadCount={unreadCount}
     >
-      {children}
+      <HealthAddProvider data={{ today, burnWeight, recentFoods, latestWeighIn: toPrefill(latest) }}>
+        {children}
+      </HealthAddProvider>
     </HealthShell>
   );
 }

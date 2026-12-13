@@ -24,6 +24,7 @@ import type { EntryFood } from "@/lib/health/data";
 import { snapshotFood, type NutritionEntryRow } from "@/lib/health/nutrition";
 import { pickNutrients } from "@/lib/health/nutrients";
 import { isRedirectError } from "@/lib/toast-action";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 
 export type EditableEntry = NutritionEntryRow & { food: EntryFood };
 
@@ -90,12 +91,12 @@ export function FoodEntryEditDialog({
           toast.error(result.message);
           return;
         }
-        toast.success(`Updated ${entry.foodName}`);
+        toast.success(HEALTH_FEEDBACK.entryUpdated, { description: entry.foodName });
         onOpenChange(false);
         router.refresh();
       } catch (caught) {
         if (isRedirectError(caught)) throw caught;
-        toast.error("Couldn't update the entry. Please try again.");
+        toast.error(networkFailure("update the entry"));
       }
     });
   }

@@ -2,16 +2,17 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, Plus, Trash2, Utensils } from "lucide-react";
+import { AlertCircle, History, Plus, Trash2, Utensils } from "lucide-react";
 import { toast } from "sonner";
 
-import { createMeal, updateMeal } from "@/app/health-actions";
+import { createMeal, getLastMeal, updateMeal } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { CustomFoodDialog } from "@/components/health/custom-food-dialog";
+import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { FoodQuantityInput, type FoodQuantityValue } from "@/components/health/food-quantity-input";
 import { FoodSearchCombobox } from "@/components/health/food-search-combobox";
 import { FieldMessage } from "@/components/health/health-form";
-import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
+import { RepeatMealsButton } from "@/components/health/repeat-meals-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -35,6 +36,7 @@ import {
   type FoodEntryUnit,
   type MealType,
 } from "@/lib/health/constants";
+import { countLabel, HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { formatNutrientValue } from "@/lib/health/food-format";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import { snapshotFood, type MealForEdit } from "@/lib/health/nutrition";
@@ -78,7 +80,8 @@ function rowsReducer(rows: Row[], action: Action): Row[] {
     case "food":
       return rows.map((row) =>
         row.rowId === action.rowId
-          ? { ...row, food: action.food, removed: undefined, initial: undefined, value: null }
+          ? // A recent food starts at the quantity last logged (HT-ADD-04).
+            { ...row, food: action.food, removed: undefined, initial: action.food?.lastUsed, value: null }
           : row,
       );
     case "value":
@@ -109,6 +112,23 @@ function rowsFromMeal(meal: MealForEdit | undefined): Row[] {
   });
 }
 
+// "Repeat last meal": the earlier meal's foods as new rows, at the same
+// quantities. Foods that left the catalog can't be logged again and are
+// skipped.
+function rowsFromEarlierMeal(meal: MealForEdit): { rows: Row[]; skipped: number } {
+  const rows: Row[] = [];
+  for (const entry of meal.entries) {
+    if (!entry.food) continue;
+    rows.push({
+      rowId: crypto.randomUUID(),
+      food: entry.food,
+      initial: { quantity: entry.quantity, unit: entry.unit },
+      value: null,
+    });
+  }
+  return { rows, skipped: meal.entries.length - rows.length };
+}
+
 function isRowValid(row: Row): boolean {
   return Boolean(row.food && row.value?.scaled.ok);
 }
@@ -132,33 +152,39 @@ export function MealLogDialog({
   meal,
   open: openProp,
   onOpenChange,
+  onOpenChangeComplete,
+  onBack,
+  defaultLogDate,
   trigger,
-  deepLink = false,
 }: {
   today: string;
   recentFoods?: FoodSearchResult[];
+  // A page's preset date for a new meal (applied on open); today otherwise.
+  defaultLogDate?: string;
   // Edit mode: hydrate from this meal.
   meal?: MealForEdit;
+  // Controlled mode (the add provider, an edit row); otherwise the trigger
+  // opens it.
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  // Shows a back arrow that returns to the dashboard chooser.
+  onBack?: () => void;
   // null renders no trigger (the dialog is opened from elsewhere).
   trigger?: React.ReactElement | null;
-  // Open when the URL has `?add=food`, and drop the param on close.
-  deepLink?: boolean;
 }) {
   const router = useRouter();
-  const [addParam, clearAddParam] = useHealthDeepLink("add");
   const [innerOpen, setInnerOpen] = React.useState(false);
-  const deepLinked = deepLink && addParam === "food";
-  const open = openProp ?? (innerOpen || deepLinked);
+  const open = openProp ?? innerOpen;
 
   const [rows, dispatch] = React.useReducer(rowsReducer, meal, rowsFromMeal);
-  const [logDate, setLogDate] = React.useState(meal?.logDate ?? today);
+  const [logDate, setLogDate] = React.useState(meal?.logDate ?? defaultLogDate ?? today);
   const [mealType, setMealType] = React.useState<MealType>(meal?.mealType ?? defaultMealType(new Date().getHours()));
   const [notes, setNotes] = React.useState(meal?.notes ?? "");
   const [dirty, setDirty] = React.useState(false);
   const [errors, setErrors] = React.useState<FieldErrors>({});
-  const [confirmDiscard, setConfirmDiscard] = React.useState(false);
+  // What "Discard" does once confirmed: close, or go back to the chooser.
+  const [confirmDiscard, setConfirmDiscard] = React.useState<"close" | "back" | null>(null);
   const [pending, startTransition] = React.useTransition();
   const [custom, setCustom] = React.useState<{ rowId: string; name: string } | null>(null);
   const [recent, setRecent] = React.useState(recentFoods);
@@ -169,7 +195,7 @@ export function MealLogDialog({
     setWasOpen(open);
     if (open) {
       dispatch({ type: "reset", rows: rowsFromMeal(meal) });
-      setLogDate(meal?.logDate ?? today);
+      setLogDate(meal?.logDate ?? defaultLogDate ?? today);
       setMealType(meal?.mealType ?? defaultMealType(new Date().getHours()));
       setNotes(meal?.notes ?? "");
       setDirty(false);
@@ -181,17 +207,61 @@ export function MealLogDialog({
   function setOpen(next: boolean) {
     if (openProp === undefined) setInnerOpen(next);
     onOpenChange?.(next);
-    if (!next && deepLinked) clearAddParam();
   }
 
   function requestClose() {
-    if (dirty && !pending) setConfirmDiscard(true);
+    if (dirty && !pending) setConfirmDiscard("close");
     else setOpen(false);
+  }
+
+  // Going back drops the composed meal, so it asks first like closing does.
+  function requestBack() {
+    if (!onBack || pending) return;
+    if (dirty) setConfirmDiscard("back");
+    else onBack();
   }
 
   function update(action: Action) {
     setDirty(true);
     dispatch(action);
+  }
+
+  const [loadingLast, setLoadingLast] = React.useState(false);
+
+  // Keeps the foods already picked and adds the last meal of this type after
+  // them (within the per-meal limit).
+  async function repeatLastMeal() {
+    if (loadingLast) return;
+    setLoadingLast(true);
+    try {
+      const result = await getLastMeal(mealType);
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      const label = MEAL_TYPE_LABELS[mealType].toLowerCase();
+      if (!result.data) {
+        toast.info(`There's no earlier ${label} to repeat yet.`);
+        return;
+      }
+      const { rows: copied, skipped } = rowsFromEarlierMeal(result.data);
+      if (copied.length === 0) {
+        toast.info(`The foods in your last ${label} are no longer in the catalog.`);
+        return;
+      }
+      const kept = rows.filter((row) => row.food);
+      update({ type: "reset", rows: [...kept, ...copied].slice(0, NUTRITION.maxEntriesPerMeal) });
+      if (skipped > 0) {
+        toast.warning(`${skipped} food${skipped === 1 ? " was" : "s were"} left out`, {
+          description: "They were removed from the catalog.",
+        });
+      }
+    } catch (error) {
+      if (isRedirectError(error)) throw error;
+      toast.error("Couldn't load your last meal. Please try again.");
+    } finally {
+      setLoadingLast(false);
+    }
   }
 
   function selectFood(rowId: string, food: FoodSearchResult | null) {
@@ -228,7 +298,9 @@ export function MealLogDialog({
   const validRows = rows.filter(isRowValid);
   const canSave = !pending && rows.length > 0 && validRows.length === rows.length && logDate !== "" && logDate <= today;
 
-  function submit() {
+  // "Save and add another" keeps the composer open on the same date and meal
+  // with empty rows (HT-ADD-05); plain Save closes it.
+  function submit({ another = false }: { another?: boolean } = {}) {
     if (!canSave) return;
     const formData = new FormData();
     if (meal) formData.set("mealLogId", meal.id);
@@ -256,20 +328,25 @@ export function MealLogDialog({
           toast.error(result.message);
           return;
         }
-        const label = MEAL_TYPE_LABELS[mealType].toLowerCase();
+        const description = `${countLabel(result.data.entryCount, "food")} · ${MEAL_TYPE_LABELS[mealType]}`;
         toast.success(
-          meal
-            ? `Updated ${label}`
-            : result.data.duplicate
-              ? `That ${label} was already saved`
-              : `Logged ${result.data.entryCount} food${result.data.entryCount === 1 ? "" : "s"} to ${label}`,
+          meal ? HEALTH_FEEDBACK.mealUpdated : result.data.duplicate ? HEALTH_FEEDBACK.mealAlreadySaved : HEALTH_FEEDBACK.mealLogged,
+          { description },
         );
         setDirty(false);
-        setOpen(false);
+        if (another && !meal) {
+          dispatch({ type: "reset", rows: [newRow()] });
+          setNotes("");
+          setErrors({});
+        } else {
+          setOpen(false);
+        }
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't save the meal. Please try again.");
+        toast.error(networkFailure("save the meal"), {
+          action: { label: "Retry", onClick: () => submit({ another }) },
+        });
       }
     });
   }
@@ -278,7 +355,11 @@ export function MealLogDialog({
 
   return (
     <>
-      <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : requestClose())}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => (next ? setOpen(true) : requestClose())}
+        onOpenChangeComplete={onOpenChangeComplete}
+      >
         {trigger === null ? null : (
           <DialogTrigger
             render={
@@ -300,6 +381,7 @@ export function MealLogDialog({
         >
           <DialogHeader className="border-b p-4">
             <DialogTitle className="flex items-center gap-2">
+              {onBack ? <DialogBackButton onClick={requestBack} /> : null}
               <Utensils className="size-4 text-muted-foreground" />
               {title}
             </DialogTitle>
@@ -431,16 +513,28 @@ export function MealLogDialog({
                   );
                 })}
               </ol>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() => update({ type: "add" })}
-                disabled={rows.length >= NUTRITION.maxEntriesPerMeal}
-              >
-                <Plus />
-                Add another food
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => update({ type: "add" })}
+                  disabled={rows.length >= NUTRITION.maxEntriesPerMeal}
+                >
+                  <Plus />
+                  Add another food
+                </Button>
+                {meal ? null : (
+                  <Button type="button" variant="ghost" size="sm" onClick={() => void repeatLastMeal()} disabled={loadingLast}>
+                    <History />
+                    {loadingLast ? "Loading..." : `Repeat last ${MEAL_TYPE_LABELS[mealType].toLowerCase()}`}
+                  </Button>
+                )}
+                {/* Nothing composed yet: copy a whole day instead. */}
+                {meal || dirty ? null : (
+                  <RepeatMealsButton today={today} toDate={logDate} variant="ghost" onRepeated={() => setOpen(false)} />
+                )}
+              </div>
               {errors.entries ? (
                 <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
                   <AlertCircle className="size-4 shrink-0" />
@@ -490,6 +584,11 @@ export function MealLogDialog({
               <Button type="button" variant="outline" onClick={requestClose}>
                 Cancel
               </Button>
+              {meal ? null : (
+                <Button type="button" variant="secondary" disabled={!canSave} onClick={() => submit({ another: true })}>
+                  Save and add another
+                </Button>
+              )}
               <Button type="submit" form="meal-log-form" disabled={!canSave}>
                 {pending ? "Saving..." : meal ? "Save changes" : "Save meal"}
               </Button>
@@ -498,7 +597,7 @@ export function MealLogDialog({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={confirmDiscard} onOpenChange={setConfirmDiscard}>
+      <Dialog open={confirmDiscard !== null} onOpenChange={(next) => !next && setConfirmDiscard(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle>Discard this meal?</DialogTitle>
@@ -510,9 +609,11 @@ export function MealLogDialog({
               type="button"
               variant="destructive"
               onClick={() => {
-                setConfirmDiscard(false);
+                const then = confirmDiscard;
+                setConfirmDiscard(null);
                 setDirty(false);
-                setOpen(false);
+                if (then === "back") onBack?.();
+                else setOpen(false);
               }}
             >
               Discard

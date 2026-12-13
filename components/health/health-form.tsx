@@ -5,6 +5,7 @@ import { toast } from "sonner";
 
 import type { HealthActionResult } from "@/app/health-actions";
 import { Button } from "@/components/ui/button";
+import { networkFailure } from "@/lib/health/feedback";
 import type { FieldErrors } from "@/lib/health/schemas";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
@@ -13,6 +14,13 @@ import { cn } from "@/lib/utils";
 // Unlike <form action>, it submits through onSubmit + a transition so React
 // does not reset the fields afterwards: on a validation error everything the
 // user typed stays put and each field shows its message inline.
+//
+// Spec 9 HT-ADD-05: an optional `validate` runs the shared Zod schema in the
+// browser first, so a bad field is flagged inline without a round trip (the
+// server still validates). Field errors are shown inline only, never also as
+// a toast. A request that fails to reach the server offers Retry.
+
+export type HealthSuccessMessage = string | { title: string; description?: string };
 
 type HealthFormContextValue = {
   pending: boolean;
@@ -33,7 +41,11 @@ export function useHealthForm() {
 type HealthFormProps<T> = Omit<React.ComponentProps<"form">, "action" | "onSubmit"> & {
   action: (formData: FormData) => Promise<HealthActionResult<T>>;
   onSuccess?: (data: T) => void;
-  successMessage?: string | ((data: T) => string);
+  successMessage?: HealthSuccessMessage | ((data: T) => HealthSuccessMessage);
+  // Client-side check before submitting; field errors or null.
+  validate?: (formData: FormData) => FieldErrors | null;
+  // Names the action in the network-failure toast ("save the weigh-in").
+  actionLabel?: string;
   // Namespaces field ids when several forms share a page.
   idPrefix?: string;
 };
@@ -42,6 +54,8 @@ export function HealthForm<T>({
   action,
   onSuccess,
   successMessage,
+  validate,
+  actionLabel = "save this",
   idPrefix = "health",
   className,
   children,
@@ -60,24 +74,34 @@ export function HealthForm<T>({
         className={className}
         onSubmit={(event) => {
           event.preventDefault();
+          if (pending) return;
           const formData = new FormData(event.currentTarget);
-          startTransition(async () => {
-            try {
-              const result = await action(formData);
-              if (result.ok) {
-                setErrors({});
-                const message = typeof successMessage === "function" ? successMessage(result.data) : successMessage;
-                if (message) toast.success(message);
-                onSuccess?.(result.data);
-              } else {
-                setErrors(result.fieldErrors);
-                toast.error(result.message);
+          const clientErrors = validate?.(formData);
+          if (clientErrors && Object.keys(clientErrors).length > 0) {
+            setErrors(clientErrors);
+            return;
+          }
+          const run = () =>
+            startTransition(async () => {
+              try {
+                const result = await action(formData);
+                if (result.ok) {
+                  setErrors({});
+                  const message = typeof successMessage === "function" ? successMessage(result.data) : successMessage;
+                  if (typeof message === "string") toast.success(message);
+                  else if (message) toast.success(message.title, { description: message.description });
+                  onSuccess?.(result.data);
+                } else {
+                  setErrors(result.fieldErrors);
+                  // Field errors are shown inline; only a form-level problem toasts.
+                  if (Object.keys(result.fieldErrors).length === 0) toast.error(result.message);
+                }
+              } catch (error) {
+                if (isRedirectError(error)) throw error;
+                toast.error(networkFailure(actionLabel), { action: { label: "Retry", onClick: run } });
               }
-            } catch (error) {
-              if (isRedirectError(error)) throw error;
-              toast.error("Something went wrong. Please try again.");
-            }
-          });
+            });
+          run();
         }}
       >
         {children}

@@ -11,6 +11,7 @@ import {
   mealLogSchema,
   onboardingSchema,
   profileSettingsSchema,
+  repeatMealsSchema,
   targetsSchemaFor,
   toFieldErrors,
   updateWaterSchema,
@@ -289,5 +290,40 @@ describe("customWaterAmountSchema", () => {
     for (const value of ["0", "-50", "50.5", "abc", "5050"]) {
       expect(customWaterAmountSchema.safeParse(value).success).toBe(false);
     }
+  });
+});
+
+describe("repeatMealsSchema", () => {
+  const parse = (input: Record<string, unknown>) => repeatMealsSchema(TODAY).safeParse(input);
+  const fieldErrors = (input: Record<string, unknown>) => {
+    const result = parse(input);
+    return result.success ? {} : toFieldErrors(result.error);
+  };
+
+  it("repeats yesterday into today, without confirmation by default", () => {
+    const result = parse({ fromDate: "2026-12-11", toDate: TODAY });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.confirm).toBe(false);
+  });
+
+  it("accepts a source exactly 7 days back", () => {
+    expect(parse({ fromDate: "2026-12-05", toDate: TODAY, confirm: true }).success).toBe(true);
+  });
+
+  it("rejects a source more than 7 days back", () => {
+    expect(fieldErrors({ fromDate: "2026-12-04", toDate: TODAY }).fromDate).toMatch(/last 7 days/);
+  });
+
+  it("never repeats into a future date", () => {
+    expect(fieldErrors({ fromDate: TODAY, toDate: "2026-12-13" }).toDate).toMatch(/future/);
+  });
+
+  it("needs the source before the target", () => {
+    expect(fieldErrors({ fromDate: TODAY, toDate: TODAY }).fromDate).toMatch(/before/);
+    expect(fieldErrors({ fromDate: TODAY, toDate: "2026-12-10" }).fromDate).toMatch(/before/);
+  });
+
+  it("rejects malformed dates", () => {
+    expect(fieldErrors({ fromDate: "yesterday", toDate: TODAY }).fromDate).toBeTruthy();
   });
 });

@@ -1,4 +1,4 @@
-import type { FoodBaseUnit, FoodCategory } from "./constants";
+import type { FoodBaseUnit, FoodCategory, FoodEntryUnit } from "./constants";
 import { normalizeFoodName } from "./food-text";
 
 // Pure parts of food search (spec 4 HT-FOOD-05): result types, ranking,
@@ -23,6 +23,9 @@ export type FoodSearchResult = {
   fiberG: number;
   // The signed-in user's own custom food.
   isCustom: boolean;
+  // Recent foods only (spec 9 HT-ADD-04): the quantity last logged, which
+  // the composer prefills.
+  lastUsed?: { quantity: number; unit: FoodEntryUnit };
 };
 
 // A row from the candidate query, before ranking.

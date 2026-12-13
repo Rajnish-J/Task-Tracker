@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { addActivity, updateActivity } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { UnitInput } from "@/components/health/unit-input";
-import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
+import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -45,6 +45,7 @@ import {
   type Intensity,
 } from "@/lib/health/constants";
 import { formatIsoDate } from "@/lib/health/dates";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { activityLogSchema, toFieldErrors, type FieldErrors } from "@/lib/health/schemas";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
@@ -53,29 +54,44 @@ import { cn } from "@/lib/utils";
 // fields follow the chosen type (steps for walking/jogging/running; a required
 // duration and an intensity for workouts; no distance for gym or yoga).
 // Switching to a type that doesn't use a filled field asks before clearing it.
-// `?add=steps` and `?add=workout` open the add dialog; closing it removes the
-// parameter and keeps the range.
+// The add provider (spec 9) opens it for `?add=activity` (and the older
+// `?add=steps` / `?add=workout`) and every "Add steps" / "Add workout" button.
 
 const ACTIVITY = HEALTH_LIMITS.activity;
 
-// "+ Add workout" opens on the type last saved from it (HT-ACT-04), kept on
-// this device only.
+// "+ Add workout" opens on the type last saved from it (HT-ACT-04) and, from
+// spec 9 HT-ADD-04, that workout's duration and intensity, kept on this
+// device only. A convenience: nothing requires it.
 const LAST_WORKOUT_TYPE_KEY = "health:last-workout-type";
+const LAST_WORKOUT_KEY = "health:last-workout";
 
-function readLastWorkoutType(): ActivityType | null {
+type LastWorkout = { type: ActivityType; durationMin: string; intensity: Intensity };
+
+function readLastWorkout(): LastWorkout | null {
   if (typeof window === "undefined") return null;
   try {
-    const value = window.localStorage.getItem(LAST_WORKOUT_TYPE_KEY);
-    return isActivityType(value) ? value : null;
+    const saved = JSON.parse(window.localStorage.getItem(LAST_WORKOUT_KEY) ?? "null") as Partial<LastWorkout> | null;
+    if (saved && isActivityType(saved.type)) {
+      return {
+        type: saved.type,
+        durationMin: typeof saved.durationMin === "string" && /^\d{1,4}$/.test(saved.durationMin) ? saved.durationMin : "",
+        intensity: (INTENSITY_VALUES as readonly unknown[]).includes(saved.intensity) ? (saved.intensity as Intensity) : "moderate",
+      };
+    }
+    // Saved before the duration was remembered: the type alone.
+    const type = window.localStorage.getItem(LAST_WORKOUT_TYPE_KEY);
+    return isActivityType(type) ? { type, durationMin: "", intensity: "moderate" } : null;
   } catch {
     return null;
   }
 }
 
-function rememberWorkoutType(type: ActivityType | null) {
-  if (!type) return;
+function rememberWorkout(state: FormState) {
+  if (!state.type) return;
   try {
-    window.localStorage.setItem(LAST_WORKOUT_TYPE_KEY, type);
+    const saved: LastWorkout = { type: state.type, durationMin: state.durationMin.trim(), intensity: state.intensity };
+    window.localStorage.setItem(LAST_WORKOUT_KEY, JSON.stringify(saved));
+    window.localStorage.setItem(LAST_WORKOUT_TYPE_KEY, state.type);
   } catch {
     // Storage may be unavailable (private mode); the default is fine.
   }
@@ -333,6 +349,7 @@ function ActivityForm({
   state,
   setState,
   errors,
+  autoFocusSteps = false,
 }: {
   formId: string;
   today: string;
@@ -340,6 +357,8 @@ function ActivityForm({
   state: FormState;
   setState: React.Dispatch<React.SetStateAction<FormState>>;
   errors: FieldErrors;
+  // "Add steps" opens with the cursor in the steps field.
+  autoFocusSteps?: boolean;
 }) {
   const [pendingSwitch, setPendingSwitch] = React.useState<{ type: ActivityType; clears: ActivityFieldKey[] } | null>(null);
   const fields = state.type ? activityFields(state.type) : null;
@@ -430,6 +449,7 @@ function ActivityForm({
               value={state.steps}
               onChange={(value) => update("steps", value)}
               error={errors.steps}
+              autoFocus={autoFocusSteps}
             />
           ) : null}
           <NumberField
@@ -528,7 +548,8 @@ function useActivityForm({
   today: string;
   initial: () => FormState;
   entryId?: string;
-  onSaved: (type: ActivityType | null) => void;
+  // `another`: the user chose "Save and add another".
+  onSaved: (state: FormState, another: boolean) => void;
 }) {
   const router = useRouter();
   const [state, setState] = React.useState<FormState>(initial);
@@ -570,11 +591,12 @@ function useActivityForm({
     setSubmitted(false);
   }
 
-  function submit(event: React.FormEvent) {
-    event.preventDefault();
+  function submit(event?: React.FormEvent, { another = false }: { another?: boolean } = {}) {
+    event?.preventDefault();
     setSubmitted(true);
     if (!parsed.success || pending) return;
     const label = describeActivity(parsed.data);
+    const resend = () => submit(undefined, { another });
     startTransition(async () => {
       try {
         const formData = toFormData(payload);
@@ -587,18 +609,18 @@ function useActivityForm({
         const burned = result.data.caloriesBurned;
         const burnText =
           burned === null ? undefined : result.data.caloriesBurnedManual ? `${burned} kcal burned` : `About ${burned} kcal burned (estimate)`;
-        const title = entryId ? `Updated ${label}` : `Logged ${label}`;
+        const title = entryId ? HEALTH_FEEDBACK.activityUpdated : HEALTH_FEEDBACK.activityLogged;
         // Warnings never block the save (HT-ACT-05).
         if (result.data.warnings.length > 0) {
-          toast.warning(title, { description: result.data.warnings.join(" ") });
+          toast.warning(title, { description: `${label}. ${result.data.warnings.join(" ")}` });
         } else {
-          toast.success(title, { description: burnText });
+          toast.success(title, { description: burnText ? `${label} · ${burnText}` : label });
         }
-        onSaved(state.type);
+        onSaved(state, another);
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't save the activity. Please try again.");
+        toast.error(networkFailure("save the activity"), { action: { label: "Retry", onClick: resend } });
       }
     });
   }
@@ -627,6 +649,9 @@ function DialogBody({
   form,
   submitLabel,
   onCancel,
+  onBack,
+  onSaveAnother,
+  autoFocusSteps,
 }: {
   formId: string;
   title: string;
@@ -637,6 +662,10 @@ function DialogBody({
   form: ReturnType<typeof useActivityForm>;
   submitLabel: string;
   onCancel: () => void;
+  onBack?: () => void;
+  // Shows "Save and add another" (add mode only).
+  onSaveAnother?: () => void;
+  autoFocusSteps?: boolean;
 }) {
   return (
     <DialogContent
@@ -648,6 +677,7 @@ function DialogBody({
     >
       <DialogHeader className="border-b p-4">
         <DialogTitle className="flex items-center gap-2">
+          {onBack ? <DialogBackButton onClick={onBack} /> : null}
           {icon}
           {title}
         </DialogTitle>
@@ -662,6 +692,7 @@ function DialogBody({
             state={form.state}
             setState={form.setState}
             errors={form.errors}
+            autoFocusSteps={autoFocusSteps}
           />
           {form.warnings.length > 0 ? (
             <p
@@ -681,6 +712,11 @@ function DialogBody({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
+        {onSaveAnother ? (
+          <Button type="button" variant="secondary" disabled={!form.canSave} onClick={onSaveAnother}>
+            Save and add another
+          </Button>
+        ) : null}
         <Button type="submit" form={formId} disabled={!form.canSave}>
           {form.pending ? "Saving..." : submitLabel}
         </Button>
@@ -695,36 +731,55 @@ export function ActivityLogDialog({
   today,
   burnWeight,
   mode,
-  deepLink = false,
+  open: openProp,
+  onOpenChange,
+  onOpenChangeComplete,
+  onBack,
+  defaultLogDate,
   trigger,
 }: {
   today: string;
   // The weight the burn preview uses (the server uses the same).
   burnWeight: BurnWeight;
   mode: ActivityDialogMode;
-  deepLink?: boolean;
+  // A page's preset date (applied on open); today otherwise.
+  defaultLogDate?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  // Shows a back arrow that returns to the dashboard chooser.
+  onBack?: () => void;
   // Replaces the default "Add steps" / "Add workout" button; null renders no
-  // trigger (the dialog is opened through its deep link).
+  // trigger (the dialog is opened from elsewhere).
   trigger?: React.ReactElement | null;
 }) {
-  const [addParam, clearAddParam] = useHealthDeepLink("add");
   const [innerOpen, setInnerOpen] = React.useState(false);
-  const deepLinked = deepLink && addParam === mode;
-  const open = innerOpen || deepLinked;
+  const open = openProp ?? innerOpen;
   // Read only when the dialog opens (never during the server render).
-  const presetType = (): ActivityType | null => (mode === "steps" ? "walking" : readLastWorkoutType());
+  function presetState(): FormState {
+    const logDate = defaultLogDate ?? today;
+    if (mode === "steps") return emptyState(logDate, "walking");
+    const last = readLastWorkout();
+    if (!last) return emptyState(logDate, null);
+    return { ...emptyState(logDate, last.type), durationMin: last.durationMin, intensity: last.intensity };
+  }
 
   function setOpen(next: boolean) {
-    setInnerOpen(next);
-    if (!next && deepLinked) clearAddParam();
+    if (openProp === undefined) setInnerOpen(next);
+    onOpenChange?.(next);
   }
 
   const form = useActivityForm({
     today,
     initial: () => emptyState(today, mode === "steps" ? "walking" : null),
-    onSaved: (type) => {
-      if (mode === "workout") rememberWorkoutType(type);
-      setOpen(false);
+    onSaved: (saved, another) => {
+      if (mode === "workout") rememberWorkout(saved);
+      // "Save and add another": a fresh form on the same date and type.
+      if (another) {
+        form.reset(emptyState(saved.logDate, saved.type));
+      } else {
+        setOpen(false);
+      }
     },
   });
 
@@ -732,14 +787,14 @@ export function ActivityLogDialog({
   const [wasOpen, setWasOpen] = React.useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) form.reset(emptyState(today, presetType()));
+    if (open) form.reset(presetState());
   }
 
   const formId = `activity-add-${mode}`;
   const backfill = form.state.logDate !== today;
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={setOpen} onOpenChangeComplete={onOpenChangeComplete}>
       {trigger === null ? null : (
         <DialogTrigger
           render={
@@ -774,6 +829,9 @@ export function ActivityLogDialog({
         form={form}
         submitLabel="Save"
         onCancel={() => setOpen(false)}
+        onBack={onBack}
+        onSaveAnother={() => form.submit(undefined, { another: true })}
+        autoFocusSteps={mode === "steps"}
       />
     </Dialog>
   );

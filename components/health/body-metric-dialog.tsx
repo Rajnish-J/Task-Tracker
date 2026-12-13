@@ -4,8 +4,15 @@ import * as React from "react";
 import { Plus, Scale } from "lucide-react";
 
 import { saveBodyMetric, type SaveBodyMetricData } from "@/app/health-actions";
-import { HealthField, HealthForm, HealthSubmitButton, useHealthField, FieldMessage } from "@/components/health/health-form";
-import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
+import {
+  FieldMessage,
+  HealthField,
+  HealthForm,
+  HealthSubmitButton,
+  useHealthField,
+  type HealthSuccessMessage,
+} from "@/components/health/health-form";
+import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -21,7 +28,9 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
+import { HEALTH_FEEDBACK } from "@/lib/health/feedback";
 import { formatSignedKg } from "@/lib/health/progress";
+import { bodyMetricSchema, formDataToObject, toFieldErrors, type FieldErrors } from "@/lib/health/schemas";
 
 export type BodyMetricPrefill = {
   logDate: string;
@@ -33,9 +42,20 @@ export type BodyMetricPrefill = {
   notes: string | null;
 };
 
-function toastFor(data: SaveBodyMetricData): string {
-  if (data.deltaKg === null) return `Weigh-in saved: ${data.weightKg.toFixed(1)} kg`;
-  return `${formatSignedKg(data.deltaKg)} since last entry`;
+function toastFor(data: SaveBodyMetricData): HealthSuccessMessage {
+  const weight = `${data.weightKg.toFixed(1)} kg`;
+  return {
+    title: HEALTH_FEEDBACK.weighInSaved,
+    description: data.deltaKg === null ? weight : `${weight} · ${formatSignedKg(data.deltaKg)} since last entry`,
+  };
+}
+
+// The shared schema, run in the browser before saving (HT-ADD-05).
+function validateWeighIn(today: string) {
+  return (formData: FormData): FieldErrors | null => {
+    const parsed = bodyMetricSchema(today).safeParse(formDataToObject(formData));
+    return parsed.success ? null : toFieldErrors(parsed.error);
+  };
 }
 
 const numberValue = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value));
@@ -45,22 +65,29 @@ const numberValue = (value: number | null | undefined) => (value === null || val
 export function BodyMetricDialog({
   today,
   latest,
+  open: openProp,
+  onOpenChange,
+  onOpenChangeComplete,
+  onBack,
+  defaultLogDate,
   trigger,
-  deepLink = false,
 }: {
   today: string;
+  // A page's preset date (applied on open); today otherwise.
+  defaultLogDate?: string;
   // The most recent weigh-in, used to prefill the fields.
   latest?: BodyMetricPrefill | null;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  // Shows a back arrow that returns to the dashboard chooser.
+  onBack?: () => void;
   // Replaces the default "Add weigh-in" button; null renders no trigger (the
-  // dialog is opened through its deep link).
+  // dialog is opened from elsewhere).
   trigger?: React.ReactElement | null;
-  // Open when the URL has `?add=weight`, and drop the param on close.
-  deepLink?: boolean;
 }) {
-  const [addParam, clearAddParam] = useHealthDeepLink("add");
   const [innerOpen, setInnerOpen] = React.useState(false);
-  const deepLinked = deepLink && addParam === "weight";
-  const open = innerOpen || deepLinked;
+  const open = openProp ?? innerOpen;
   // Remount the form on every open so it starts from fresh defaults
   // (render-time adjustment, not an effect).
   const [formKey, setFormKey] = React.useState(0);
@@ -72,12 +99,12 @@ export function BodyMetricDialog({
   const sameDay = latest?.logDate === today;
 
   function setOpen(next: boolean) {
-    setInnerOpen(next);
-    if (!next && deepLinked) clearAddParam();
+    if (openProp === undefined) setInnerOpen(next);
+    onOpenChange?.(next);
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={setOpen} onOpenChangeComplete={onOpenChangeComplete}>
       {trigger === null ? null : (
         <DialogTrigger
           render={
@@ -93,6 +120,7 @@ export function BodyMetricDialog({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
+            {onBack ? <DialogBackButton onClick={onBack} /> : null}
             <Scale className="size-4 text-muted-foreground" />
             {sameDay ? "Update today's weigh-in" : "Add weigh-in"}
           </DialogTitle>
@@ -105,11 +133,13 @@ export function BodyMetricDialog({
           action={saveBodyMetric}
           idPrefix="body-metric"
           successMessage={toastFor}
+          validate={validateWeighIn(today)}
+          actionLabel="save the weigh-in"
           onSuccess={() => setOpen(false)}
           className="space-y-4"
         >
           <div className="grid gap-4 sm:grid-cols-2">
-            <DateField today={today} />
+            <DateField today={today} defaultValue={defaultLogDate ?? today} />
             <HealthField
               name="weightKg"
               label="Weight"
@@ -164,7 +194,7 @@ export function BodyMetricDialog({
   );
 }
 
-function DateField({ today }: { today: string }) {
+function DateField({ today, defaultValue }: { today: string; defaultValue: string }) {
   const field = useHealthField("logDate");
   return (
     <div className="space-y-1.5">
@@ -174,7 +204,7 @@ function DateField({ today }: { today: string }) {
       <DatePicker
         id={field.id}
         name="logDate"
-        defaultValue={today}
+        defaultValue={defaultValue}
         max={today}
         aria-invalid={Boolean(field.error)}
         aria-describedby={field.error ? `${field.id}-error` : undefined}

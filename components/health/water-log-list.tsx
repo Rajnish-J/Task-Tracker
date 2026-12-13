@@ -7,6 +7,7 @@ import { GlassWater, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { deleteWater, restoreWater } from "@/app/health-actions";
+import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
 import { WaterEditDialog } from "@/components/health/water-log-dialog";
 import { WaterPresetButtons } from "@/components/health/water-quick-add";
 import { Button } from "@/components/ui/button";
@@ -15,6 +16,7 @@ import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { parseIsoDate } from "@/lib/health/dates";
 import { formatMl, type WaterDayGroup, type WaterEntryRow } from "@/lib/health/water";
 import { isRedirectError } from "@/lib/toast-action";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { cn } from "@/lib/utils";
 
 // The drinks in the range, grouped by day (newest first) and ordered by time
@@ -52,6 +54,13 @@ export function WaterLogList({
 }) {
   const [editing, setEditing] = React.useState<WaterEntryRow | null>(null);
   const count = groups.reduce((sum, group) => sum + group.entries.length, 0);
+  // `?entry=<id>` opens that drink's editor when it's in the range (spec 9
+  // HT-ADD-06); closing removes the param.
+  const [entryParam, clearEntryParam] = useHealthDeepLink("entry");
+  const linked = entryParam
+    ? (groups.flatMap((group) => group.entries).find((entry) => entry.id === entryParam) ?? null)
+    : null;
+  const editorEntry = editing ?? linked;
 
   return (
     <Card className="bg-card/80 backdrop-blur">
@@ -89,7 +98,15 @@ export function WaterLogList({
           ))
         )}
       </CardContent>
-      <WaterEditDialog entry={editing} open={editing !== null} onOpenChange={(open) => !open && setEditing(null)} />
+      <WaterEditDialog
+        entry={editorEntry}
+        open={editorEntry !== null}
+        onOpenChange={(open) => {
+          if (open) return;
+          setEditing(null);
+          if (entryParam) clearEntryParam();
+        }}
+      />
     </Card>
   );
 }
@@ -118,7 +135,8 @@ function WaterLogRow({
         }
         setHidden(true);
         const { undoToken } = result.data;
-        toast.success(`Removed ${amount}`, {
+        toast.success(HEALTH_FEEDBACK.entryDeleted, {
+          description: amount,
           duration: HEALTH_LIMITS.water.undoSeconds * 1000,
           action: {
             label: "Undo",
@@ -130,7 +148,7 @@ function WaterLogRow({
                   return;
                 }
                 setHidden(false);
-                toast.success(`Restored ${amount}`);
+                toast.success(HEALTH_FEEDBACK.entryRestored, { description: amount });
                 router.refresh();
               } catch (error) {
                 if (isRedirectError(error)) throw error;
@@ -142,7 +160,7 @@ function WaterLogRow({
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't delete the entry. Please try again.");
+        toast.error(networkFailure("delete the entry"), { action: { label: "Retry", onClick: remove } });
       }
     });
   }

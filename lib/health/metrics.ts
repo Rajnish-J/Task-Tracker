@@ -151,6 +151,14 @@ export type HealthMetricKey =
 
 export type HealthDomain = "nutrition" | "water" | "activity" | "weight";
 
+// What a metric page's "+ Add" opens (spec 9 HT-ADD-01). See the add
+// registry further down.
+export type HealthMetricAdd = {
+  kind: AddKind;
+  preset?: ActivityAddPreset;
+  label: string;
+};
+
 export type HealthMetricConfig = {
   label: string;
   // Compact label for tabs; falls back to `label`.
@@ -160,7 +168,10 @@ export type HealthMetricConfig = {
   domain: HealthDomain;
   accent: HealthAccent;
   icon: LucideIcon;
+  add: HealthMetricAdd;
 };
+
+const ADD_FOOD: HealthMetricAdd = { kind: "food", label: "Add food" };
 
 export const HEALTH_METRICS = {
   calories: {
@@ -170,6 +181,7 @@ export const HEALTH_METRICS = {
     domain: "nutrition",
     accent: "amber",
     icon: Flame,
+    add: ADD_FOOD,
   },
   carbs: {
     label: "Carbs",
@@ -178,6 +190,7 @@ export const HEALTH_METRICS = {
     domain: "nutrition",
     accent: "yellow",
     icon: Wheat,
+    add: ADD_FOOD,
   },
   sugar: {
     label: "Sugar",
@@ -186,6 +199,7 @@ export const HEALTH_METRICS = {
     domain: "nutrition",
     accent: "pink",
     icon: Candy,
+    add: ADD_FOOD,
   },
   protein: {
     label: "Protein",
@@ -194,6 +208,7 @@ export const HEALTH_METRICS = {
     domain: "nutrition",
     accent: "red",
     icon: Beef,
+    add: ADD_FOOD,
   },
   fat: {
     label: "Fat",
@@ -202,6 +217,7 @@ export const HEALTH_METRICS = {
     domain: "nutrition",
     accent: "orange",
     icon: Droplet,
+    add: ADD_FOOD,
   },
   fiber: {
     label: "Fiber",
@@ -210,6 +226,7 @@ export const HEALTH_METRICS = {
     domain: "nutrition",
     accent: "lime",
     icon: Leaf,
+    add: ADD_FOOD,
   },
   micros: {
     label: "Micronutrients",
@@ -219,6 +236,7 @@ export const HEALTH_METRICS = {
     domain: "nutrition",
     accent: "teal",
     icon: Pill,
+    add: ADD_FOOD,
   },
   water: {
     label: "Water",
@@ -227,6 +245,7 @@ export const HEALTH_METRICS = {
     domain: "water",
     accent: "sky",
     icon: GlassWater,
+    add: { kind: "water", label: "Add water" },
   },
   steps: {
     label: "Steps",
@@ -235,6 +254,7 @@ export const HEALTH_METRICS = {
     domain: "activity",
     accent: "violet",
     icon: Footprints,
+    add: { kind: "activity", preset: "steps", label: "Add steps" },
   },
   activity: {
     label: "Workouts",
@@ -243,6 +263,7 @@ export const HEALTH_METRICS = {
     domain: "activity",
     accent: "indigo",
     icon: Dumbbell,
+    add: { kind: "activity", preset: "workout", label: "Add workout" },
   },
   weight: {
     label: "Weight",
@@ -251,6 +272,7 @@ export const HEALTH_METRICS = {
     domain: "weight",
     accent: "rose",
     icon: Scale,
+    add: { kind: "weight", label: "Add weigh-in" },
   },
 } as const satisfies Record<HealthMetricKey, HealthMetricConfig>;
 
@@ -365,4 +387,89 @@ export function isHealthNavItemActive(item: HealthNavItem, pathname: string): bo
 // one decimal.
 export function isWholeUnit(unit: string): boolean {
   return unit === "kcal" || unit === "ml" || unit === "steps" || unit === "min";
+}
+
+// ---------------------------------------------------------------------------
+// Add registry (spec 9 HT-ADD-01)
+// ---------------------------------------------------------------------------
+
+// The four things a user can add. Every "+ Add" in the module resolves to one
+// of these; components/health/health-add-registry.tsx maps each to its dialog.
+export const HEALTH_ADD_KINDS = ["food", "water", "activity", "weight"] as const;
+export type AddKind = (typeof HEALTH_ADD_KINDS)[number];
+
+// The activity dialog opens either on steps (walking, steps field first) or
+// on a workout (the last type used).
+export type ActivityAddPreset = "steps" | "workout";
+
+// Values a page can preset in the form it opens (HT-ADD-03). They apply when
+// the dialog opens and never overwrite what the user then types.
+export type HealthAddDefaults = { logDate?: string };
+
+export type HealthAddTarget = { kind: AddKind; preset?: ActivityAddPreset; defaults?: HealthAddDefaults };
+
+export type HealthAddOption = {
+  // The chooser card's title, and the action a direct button names.
+  label: string;
+  action: string;
+  description: string;
+  accent: HealthAccent;
+  icon: LucideIcon;
+};
+
+export const HEALTH_ADD_OPTIONS: Record<AddKind, HealthAddOption> = {
+  food: {
+    label: "Food",
+    action: "Log food",
+    description: "A meal or snack from the food catalog.",
+    accent: "amber",
+    icon: Apple,
+  },
+  water: {
+    label: "Water",
+    action: "Add water",
+    description: "A glass, a bottle or your own amount.",
+    accent: "sky",
+    icon: GlassWater,
+  },
+  activity: {
+    label: "Activity",
+    action: "Log activity",
+    description: "Steps, a walk, a run or a workout.",
+    accent: "violet",
+    icon: Dumbbell,
+  },
+  weight: {
+    label: "Weight",
+    action: "Log weigh-in",
+    description: "Your weight and body measurements.",
+    accent: "rose",
+    icon: Scale,
+  },
+};
+
+export function isAddKind(value: unknown): value is AddKind {
+  return typeof value === "string" && (HEALTH_ADD_KINDS as readonly string[]).includes(value);
+}
+
+// `?add=steps` and `?add=workout` shipped with specs 7 and 8; they still work
+// and open the activity dialog on that preset.
+const ADD_PARAM_ALIASES: Record<string, HealthAddTarget> = {
+  steps: { kind: "activity", preset: "steps" },
+  workout: { kind: "activity", preset: "workout" },
+};
+
+// Reads `?add=`. Unknown values are ignored (null), never an error.
+export function parseAddParam(value: string | string[] | null | undefined): HealthAddTarget | null {
+  const raw = Array.isArray(value) ? value[0] : value;
+  if (!raw) return null;
+  if (isAddKind(raw)) return { kind: raw };
+  return ADD_PARAM_ALIASES[raw] ?? null;
+}
+
+// Routes with no "+ Add": onboarding and settings are forms already.
+const ADD_HIDDEN_ROUTES = ["/health/onboarding", "/health/settings"] as const;
+
+export function isHealthAddHidden(pathname: string): boolean {
+  return ADD_HIDDEN_ROUTES.some((route) => matchesHealthRoute(pathname, route));
 }

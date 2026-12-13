@@ -2,22 +2,22 @@
 
 import { Apple, Footprints, GlassWater, NotebookPen } from "lucide-react";
 
-import { useOpenHealthAdd, type HealthAddKind } from "@/components/health/health-add-dialogs";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import type { HealthAddTarget } from "@/lib/health/metrics";
 
 // Shown instead of the cards and charts when nothing is logged in the range
 // (spec 8 HT-DASH-06), with the three primary add actions. Each opens its
 // dialog right here on the dashboard.
 
-const ACTIONS: { kind: HealthAddKind; label: string; icon: typeof Apple }[] = [
-  { kind: "food", label: "Log food", icon: Apple },
-  { kind: "water", label: "Add water", icon: GlassWater },
-  { kind: "steps", label: "Log activity", icon: Footprints },
+const ACTIONS: { target: HealthAddTarget; label: string; icon: typeof Apple }[] = [
+  { target: { kind: "food" }, label: "Log food", icon: Apple },
+  { target: { kind: "water" }, label: "Add water", icon: GlassWater },
+  { target: { kind: "activity", preset: "steps" }, label: "Log activity", icon: Footprints },
 ];
 
 export function HealthDashboardEmpty({ rangeLabel }: { rangeLabel: string }) {
-  const openAdd = useOpenHealthAdd();
   return (
     <Card className="bg-card/80 backdrop-blur">
       <CardContent className="flex flex-col items-center gap-4 py-10 text-center">
@@ -32,11 +32,18 @@ export function HealthDashboardEmpty({ rangeLabel }: { rangeLabel: string }) {
           </p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
-          {ACTIONS.map(({ kind, label, icon: Icon }) => (
-            <Button key={kind} type="button" variant={kind === "food" ? "default" : "outline"} onClick={() => openAdd(kind)}>
-              <Icon />
-              {label}
-            </Button>
+          {ACTIONS.map(({ target, label, icon: Icon }) => (
+            <HealthAddButton
+              key={target.kind}
+              kind={target.kind}
+              preset={target.preset}
+              render={
+                <Button type="button" variant={target.kind === "food" ? "default" : "outline"}>
+                  <Icon />
+                  {label}
+                </Button>
+              }
+            />
           ))}
         </div>
       </CardContent>

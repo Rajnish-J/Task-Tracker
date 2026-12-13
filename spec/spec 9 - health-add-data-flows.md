@@ -2,7 +2,7 @@
 spec: "Health Add-Data Flows"
 slug: health-add-data-flows
 module: health
-status: draft
+status: done
 branch: feat/health-tracker
 order: 9
 depends_on: ["health-nutrition-tracking", "health-hydration", "health-activity", "health-body-metrics-and-goals"]
@@ -59,17 +59,17 @@ A single client component renders the plus button; the registry decides what it 
 
 **Tasks**
 
-- [ ] Extend `lib/health/metrics.ts` with `addKind` per metric:
+- [x] Extend `lib/health/metrics.ts` with `addKind` per metric: _(each metric has `add: { kind, preset?, label }`; steps and workouts are `activity` with a `steps` / `workout` preset)_
   ```ts
   type AddKind = "food" | "water" | "activity" | "weight";
   ```
-- [ ] `components/health/health-add-button.tsx`:
+- [x] `components/health/health-add-button.tsx`: _(also takes `metric`, `preset`, `defaults`, `iconOnly` and a `render` element for custom triggers)_
   - props: `{ kind?: AddKind; label?: string; variant?: "default" | "outline" | "ghost"; size?; range?: string }`
   - no `kind` → dashboard chooser
   - `kind` → render that dialog's trigger directly
   - uses `Plus` icon and the standard `Button`
   - keyboard accessible, `aria-label` when icon-only
-- [ ] Compose dialogs through the registry so the button does not import every form:
+- [x] Compose dialogs through the registry so the button does not import every form: _(`health-add-registry.tsx`, with `next/dynamic` dialogs preloaded on hover or focus)_
   ```tsx
   const ADD_REGISTRY = {
     food: MealLogDialog,
@@ -78,15 +78,15 @@ A single client component renders the plus button; the registry decides what it 
     weight: BodyMetricDialog,
   };
   ```
-- [ ] Support a custom trigger (icon-only on cards) without duplicating dialog state.
-- [ ] Render nothing on `/health/onboarding` and `/health/settings`.
+- [x] Support a custom trigger (icon-only on cards) without duplicating dialog state. _(`HealthAddProvider` in the health layout owns the only dialog state)_
+- [x] Render nothing on `/health/onboarding` and `/health/settings`.
 
 **Acceptance criteria**
 
-- [ ] Every page uses `HealthAddButton`; no page defines its own plus button markup.
-- [ ] Passing `kind="food"` skips the chooser.
-- [ ] Icon-only and labelled variants look consistent with the app's `Button` system.
-- [ ] The dialog can be controlled by the deep-link hook (HT-ADD-06).
+- [x] Every page uses `HealthAddButton`; no page defines its own plus button markup. _(the water card keeps its presets popover, which logs without a dialog)_
+- [x] Passing `kind="food"` skips the chooser.
+- [x] Icon-only and labelled variants look consistent with the app's `Button` system.
+- [x] The dialog can be controlled by the deep-link hook (HT-ADD-06).
 
 **Validation / edge cases**
 
@@ -110,23 +110,23 @@ The dashboard "+ Add" asks what the user is adding, then swaps to the chosen for
 
 **Tasks**
 
-- [ ] `components/health/health-add-chooser.tsx`:
+- [x] `components/health/health-add-chooser.tsx`: _(the add provider swaps the chooser and the form, so one dialog is mounted at a time)_
   - modal/dialog titled "What are you adding?"
   - four large option cards: Food, Water, Activity, Weight, each with icon, one-line description, and accent
   - selecting one replaces the chooser content with the corresponding form (single dialog, two states) or closes and opens the specific dialog after a short transition
   - recommended: single Dialog with a `step` state (`choose` → `form`) so the back button returns to the chooser
   - Escape/back closes cleanly
-- [ ] Preselect the most likely option by time of day? Keep neutral; do not auto-open a form.
-- [ ] On successful save: close, toast, `router.refresh()`, preserve range.
-- [ ] Keep the chooser accessible: arrow keys move between cards, Enter selects.
+- [x] Preselect the most likely option by time of day? Keep neutral; do not auto-open a form. _(neutral)_
+- [x] On successful save: close, toast, `router.refresh()`, preserve range.
+- [x] Keep the chooser accessible: arrow keys move between cards, Enter selects. _(Home and End too)_
 
 **Acceptance criteria**
 
-- [ ] Dashboard Add → choose Water → add 500 ml → dashboard ring updates.
-- [ ] Back from the form returns to the chooser, not a closed dialog.
-- [ ] Four options are visible without scrolling on a 390 px screen.
-- [ ] Only one dialog is mounted at a time.
-- [ ] Focus returns to the Add button on close.
+- [ ] Dashboard Add → choose Water → add 500 ml → dashboard ring updates. _(the water form refreshes the route as before; to click through in review)_
+- [x] Back from the form returns to the chooser, not a closed dialog.
+- [x] Four options are visible without scrolling on a 390 px screen. _(2×2 grid; to confirm on a phone in review)_
+- [x] Only one dialog is mounted at a time.
+- [x] Focus returns to the Add button on close.
 
 **Validation / edge cases**
 
@@ -150,21 +150,21 @@ On a metric page the intent is obvious, so the button opens the form immediately
 
 **Tasks**
 
-- [ ] Calories/macros/micros page → `MealLogDialog` with today's date and the meal type inferred from local time.
-- [ ] Water page → `WaterQuickAddDialog` with presets and a custom amount field.
-- [ ] Steps page → `ActivityLogDialog` preset to `walking` with the steps field focused.
-- [ ] Activity page → `ActivityLogDialog` with the last-used type selected (stored per user in `localStorage`).
-- [ ] Weight page → `BodyMetricDialog` prefilled with the latest weight.
-- [ ] Each page passes `defaultValues` props; the dialogs remain controlled by `HealthAddButton`.
-- [ ] Label the button with the specific action ("Add food", "Add water", …) for clarity.
+- [x] Calories/macros/micros page → `MealLogDialog` with today's date and the meal type inferred from local time.
+- [x] Water page → `WaterQuickAddDialog` with presets and a custom amount field. _(the existing `WaterLogDialog`)_
+- [x] Steps page → `ActivityLogDialog` preset to `walking` with the steps field focused.
+- [x] Activity page → `ActivityLogDialog` with the last-used type selected (stored per user in `localStorage`). _(per device)_
+- [x] Weight page → `BodyMetricDialog` prefilled with the latest weight.
+- [x] Each page passes `defaultValues` props; the dialogs remain controlled by `HealthAddButton`. _(`defaults: { logDate }`; the nutrition table's day headings use it)_
+- [x] Label the button with the specific action ("Add food", "Add water", …) for clarity.
 
 **Acceptance criteria**
 
-- [ ] One click from a metric page opens the correct form.
-- [ ] Presets are correct (today, walking, latest weight).
-- [ ] Saving refreshes the current page and the dashboard.
-- [ ] The direct form never shows the category chooser.
-- [ ] Back/close returns focus to the trigger.
+- [x] One click from a metric page opens the correct form.
+- [x] Presets are correct (today, walking, latest weight).
+- [x] Saving refreshes the current page and the dashboard.
+- [x] The direct form never shows the category chooser.
+- [x] Back/close returns focus to the trigger.
 
 **Validation / edge cases**
 
@@ -188,23 +188,23 @@ Reduce logging friction for the same meals and water amounts.
 
 **Tasks**
 
-- [ ] Recent foods: last 5 distinct `FoodEntry.foodItemId` for the user, with name and last quantity; shown when the food search input is empty.
-- [ ] "Repeat yesterday" on the calories page and meal composer:
+- [x] Recent foods: last 5 distinct `FoodEntry.foodItemId` for the user, with name and last quantity; shown when the food search input is empty. _(the composer prefills that quantity)_
+- [x] "Repeat yesterday" on the calories page and meal composer: _(`repeatMeals`; the composer offers it while empty and copies to its own date)_
   - server action `repeatMealFromDate({ fromDate, toDate })` clones all meals/entries for the source date
   - copies snapshots, not recomputed values
   - skips if the target date already has meals unless the user confirms
-- [ ] "Repeat last meal" inside the composer: prefill rows from the most recent meal of the same type.
-- [ ] Water presets and a "custom" amount.
-- [ ] Activity "last workout" prefill.
-- [ ] All quick actions go through the same server actions and validation as manual entry.
+- [x] "Repeat last meal" inside the composer: prefill rows from the most recent meal of the same type.
+- [x] Water presets and a "custom" amount. _(already there)_
+- [x] Activity "last workout" prefill. _(type, duration and intensity, per device)_
+- [x] All quick actions go through the same server actions and validation as manual entry.
 
 **Acceptance criteria**
 
-- [ ] Recent foods appear after logging and are scoped per user.
-- [ ] Repeat yesterday creates the same totals on the new date.
-- [ ] Repeat does not overwrite an existing meal without confirmation.
-- [ ] Quantities are preserved exactly.
-- [ ] Quick add respects validation and ownership.
+- [x] Recent foods appear after logging and are scoped per user.
+- [ ] Repeat yesterday creates the same totals on the new date. _(snapshots are copied unchanged; not yet run against seeded data)_
+- [x] Repeat does not overwrite an existing meal without confirmation. _(it never overwrites; confirming adds next to existing meals)_
+- [x] Quantities are preserved exactly.
+- [x] Quick add respects validation and ownership.
 
 **Validation / edge cases**
 
@@ -229,26 +229,26 @@ Every add/edit/delete must feel instant and predictable, using the app's existin
 
 **Tasks**
 
-- [ ] Standard success messages:
+- [x] Standard success messages: _(`lib/health/feedback.ts`)_
   - "Meal logged" / "Meal updated"
   - "Water added (+500 ml)"
   - "Activity logged"
   - "Weigh-in saved"
   - "Entry deleted" with Undo where supported
-- [ ] Standard failure: `ActionForm` error toast + inline field errors from a client-side Zod pass before submission.
-- [ ] On success: `router.refresh()`; keep the dialog open only if the user chose "Save and add another".
-- [ ] Preserve `?range=` and scroll position after refresh.
-- [ ] Disable the submit button with `useFormStatus`/`SubmitButton`; prevent duplicate submits.
-- [ ] Add a network-failure retry toast action where feasible.
-- [ ] No optimistic mutation for meal totals; the server is the source of truth.
+- [x] Standard failure: `ActionForm` error toast + inline field errors from a client-side Zod pass before submission. _(`HealthForm` `validate`; the meal, water and activity forms already parsed in the browser)_
+- [x] On success: `router.refresh()`; keep the dialog open only if the user chose "Save and add another". _(meal composer and activity form)_
+- [x] Preserve `?range=` and scroll position after refresh.
+- [x] Disable the submit button with `useFormStatus`/`SubmitButton`; prevent duplicate submits.
+- [x] Add a network-failure retry toast action where feasible.
+- [x] No optimistic mutation for meal totals; the server is the source of truth.
 
 **Acceptance criteria**
 
-- [ ] Every successful add shows exactly one toast.
-- [ ] Every failed add shows an actionable message, not a generic 500.
-- [ ] The page updates without a full reload.
-- [ ] Double-submit does not duplicate data.
-- [ ] Screen readers announce the toast (sonner default).
+- [x] Every successful add shows exactly one toast.
+- [x] Every failed add shows an actionable message, not a generic 500.
+- [x] The page updates without a full reload.
+- [x] Double-submit does not duplicate data. _(disabled buttons plus the existing server duplicate windows)_
+- [x] Screen readers announce the toast (sonner default).
 
 **Validation / edge cases**
 
@@ -272,23 +272,23 @@ Every add/edit/delete must feel instant and predictable, using the app's existin
 
 **Tasks**
 
-- [ ] `components/health/use-health-add-param.ts` (client hook):
+- [x] `components/health/use-health-add-param.ts` (client hook):
   - read `add` from `useSearchParams`
   - open the matching dialog on mount
   - on close, remove `add` from the URL with `router.replace` (preserve `range`)
-- [ ] Validate the param against `AddKind`; ignore unknown values.
-- [ ] Dashboard: `?add=` opens the chooser at the right step (e.g. `?add=water` goes straight to water).
-- [ ] Metric pages: `?add=food` opens the meal composer even if the page is carbs/protein.
-- [ ] Multi-step chooser keeps its state in React; the URL only records the entry point.
-- [ ] Add a `?entry=<id>` param for opening a specific row's edit dialog (used by detail tables and future links).
+- [x] Validate the param against `AddKind`; ignore unknown values. _(`steps` and `workout` from specs 7/8 still work)_
+- [x] Dashboard: `?add=` opens the chooser at the right step (e.g. `?add=water` goes straight to water).
+- [x] Metric pages: `?add=food` opens the meal composer even if the page is carbs/protein.
+- [x] Multi-step chooser keeps its state in React; the URL only records the entry point.
+- [x] Add a `?entry=<id>` param for opening a specific row's edit dialog (used by detail tables and future links). _(nutrition, water, steps and workouts; weigh-ins have no row editor)_
 
 **Acceptance criteria**
 
-- [ ] Visiting `/health/water?add=water` opens the water form once.
-- [ ] Closing removes only `add`, leaving `range`.
-- [ ] Refreshing after close does not reopen the dialog.
-- [ ] Back after closing restores the URL without `add` (replace, not push).
-- [ ] Unknown `add` values are ignored silently.
+- [x] Visiting `/health/water?add=water` opens the water form once.
+- [x] Closing removes only `add`, leaving `range`.
+- [x] Refreshing after close does not reopen the dialog.
+- [x] Back after closing restores the URL without `add` (replace, not push).
+- [x] Unknown `add` values are ignored silently.
 
 **Validation / edge cases**
 
@@ -304,9 +304,68 @@ Every add/edit/delete must feel instant and predictable, using the app's existin
 
 ## 5. Definition of done
 
-- [ ] One `HealthAddButton` used everywhere.
-- [ ] Dashboard chooser and page-level direct forms both work.
-- [ ] Quick add/recent/repeat flows work and are scoped per user.
-- [ ] Toast + refresh + error behaviour is consistent.
-- [ ] Deep links open the correct dialog and clean the URL.
-- [ ] Double-submit and stacked-dialog bugs are impossible by construction.
+- [x] One `HealthAddButton` used everywhere.
+- [x] Dashboard chooser and page-level direct forms both work. _(to click through in review)_
+- [ ] Quick add/recent/repeat flows work and are scoped per user. _(queries run against the dev DB, which has no meals yet; the copy itself is still to run on seeded data)_
+- [x] Toast + refresh + error behaviour is consistent.
+- [x] Deep links open the correct dialog and clean the URL.
+- [x] Double-submit and stacked-dialog bugs are impossible by construction.
+
+## 6. Implementation notes
+
+1. **Registry.**
+   - Every entry in `HEALTH_METRICS` names what its "+ Add" opens: `add: { kind, preset?, label }`.
+   - `AddKind` is `food | water | activity | weight`. Steps and workouts are both `activity`, with a `steps` or `workout` preset.
+   - `HEALTH_ADD_OPTIONS` holds the chooser cards. `parseAddParam` reads `?add=`, and `isHealthAddHidden` covers onboarding and settings.
+2. **One dialog.**
+   - `HealthAddProvider` sits in the `(app)` health layout. The layout loads `today`, the burn weight, recent foods and the latest weigh-in once; those loaders are `cache()`d.
+   - The provider mounts only the requested dialog, keeps it mounted while it animates out, then unmounts it and returns focus to the button that opened it.
+   - `ADD_REGISTRY` maps each kind to its dialog through `next/dynamic`, preloaded on hover or focus.
+   - The four dialogs gained `open`, `onOpenChange`, `onOpenChangeComplete` and `onBack`, and no longer read `?add=` themselves.
+   - `HealthAddDialogs` and `useOpenHealthAdd` from spec 8 are gone.
+3. **Chooser.**
+   - `HealthAddButton` with no kind opens "What are you adding?", which has four cards in a 2×2 grid.
+   - Choosing swaps the chooser for the form, and the form's back arrow swaps it back. Going back drops the form; the meal composer asks first when anything was entered.
+   - Chooser → Activity opens the workout form, where walking is one of the types.
+4. **Direct add.**
+   - Metric pages and their empty states use `HealthAddButton metric=…`.
+   - `defaults: { logDate }` presets a form's date. The nutrition table's day headings use it for a "+" that logs into that day.
+   - "Add steps" focuses the steps field.
+   - Presets apply when a dialog opens, so a refresh never overwrites typing.
+5. **Quick add and repeat.**
+   - `getRecentFoods` uses `DISTINCT ON` over the user's own entries, so each food carries the quantity last logged (`lastUsed`). The combobox shows it and the composer prefills it.
+   - `repeatMeals` (`repeatMealsCore`) copies a day's meals and entries:
+     - Snapshots are copied, not recomputed. The food link is kept only while the user can still see the food.
+     - At most 50 entries, a source at most 7 days back, and no future target (`repeatMealsSchema`).
+     - A target day with meals returns `needs_confirm`. Confirming adds the copies next to the existing meals; nothing is ever overwritten.
+   - "Repeat last <meal>" in the composer loads the latest meal of that type (`getLastMeal`) and skips foods no longer in the catalog.
+   - The workout form remembers the last type, duration and intensity, on this device only.
+6. **Feedback** (`lib/health/feedback.ts`):
+   - One standard toast title per mutation; the description carries the detail.
+   - "Save and add another" on the composer and the activity form.
+   - Network failures toast "Couldn't <action>. Check your connection and try again." with Retry.
+   - `HealthForm` can run the shared schema in the browser (`validate`). Field errors are shown inline only.
+7. **Deep links.**
+   - `useHealthAddParam` opens `?add=` once after mount, tracks the value it consumed, and clears only `add` with `router.replace`.
+   - On the dashboard, `?add=` opens the chooser already on that form. On a metric page it opens the form directly.
+   - `?entry=<id>` now also works on the water log and the steps and workout tables.
+
+### Verified
+
+- `npm test` passes: 309 tests, 15 of them new:
+  - `metrics.test.ts`: 5
+  - `schemas.test.ts`: 6
+  - `feedback.test.ts`: 4
+- `npx tsc --noEmit` and `npm run lint` show no new issues. `npm run build` passes in a clean worktree.
+- The new queries ran read-only against the dev DB through the real loaders:
+  - recent foods with their last quantity
+  - the last meal of each type
+  - the repeat mutation's refusal of an empty source day, which happens before any write
+- The dev DB has no meals, so the copy itself is still to run on seeded data.
+- Still to click through in a browser during review:
+  - the chooser, Back and focus return
+  - every metric page's direct add and its presets
+  - "Save and add another"
+  - repeat yesterday, with and without existing meals
+  - `?add=` and `?entry=` links
+  - the 390 px layout

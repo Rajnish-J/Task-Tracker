@@ -1,13 +1,13 @@
 import { ChevronDown } from "lucide-react";
 
 import { HealthHeader } from "@/components/health/health-header";
-import { MealLogDialog } from "@/components/health/meal-log-dialog";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { Note } from "@/components/health/nutrition-detail-view";
 import { ProgressRing } from "@/components/health/progress-ring";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { HEALTH_RANGE_LABELS } from "@/lib/health/constants";
-import { getHealthProfile, getNutritionEntries, getRecentFoods } from "@/lib/health/data";
+import { getHealthProfile, getNutritionEntries } from "@/lib/health/data";
 import { rangeBounds } from "@/lib/health/dates";
 import { HEALTH_METRICS } from "@/lib/health/metrics";
 import {
@@ -48,11 +48,7 @@ export async function MicroNutrientsPage({ searchParams }: { searchParams: Searc
   const { range } = parseHealthRange((await searchParams).range);
   const today = await getHealthToday();
   const { from, to, days } = rangeBounds(range, today);
-  const [profile, rows, recentFoods] = await Promise.all([
-    getHealthProfile(),
-    getNutritionEntries(from, to),
-    getRecentFoods(),
-  ]);
+  const [profile, rows] = await Promise.all([getHealthProfile(), getNutritionEntries(from, to)]);
 
   const summary = summarizeNutrition(rows, from, to);
   const coverage = microCoverage(summary.totals, days, microReferencesForProfile(profile, today));
@@ -64,7 +60,7 @@ export async function MicroNutrientsPage({ searchParams }: { searchParams: Searc
         title={config.label}
         description={config.description}
         tabs="nutrition"
-        actions={<MealLogDialog today={today} recentFoods={recentFoods} deepLink />}
+        actions={<HealthAddButton metric="micros" />}
       />
       <div className="space-y-6">
         <Card className="bg-card/80 backdrop-blur">

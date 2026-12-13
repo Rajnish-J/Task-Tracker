@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/app-shell";
+import { getCurrentUser } from "@/lib/auth-session";
 import { flattenSectionTree, getSectionsTree } from "@/lib/data";
 import { getSpaceContext } from "@/lib/space";
 import { getUnreadNotificationCount, getUserTeams } from "@/lib/team-data";
@@ -17,10 +18,11 @@ export default async function TeamWorkspaceLayout({
   // re-resolves the space itself — this check is UX, not the security boundary.
   const space = await getSpaceContext(teamId);
 
-  const [{ tree, ungroupedProjects }, teams, unreadCount] = await Promise.all([
+  const [{ tree, ungroupedProjects }, teams, unreadCount, user] = await Promise.all([
     getSectionsTree(teamId),
     getUserTeams(),
     getUnreadNotificationCount(),
+    getCurrentUser(),
   ]);
   const sectionOptions = flattenSectionTree(tree);
 
@@ -33,6 +35,7 @@ export default async function TeamWorkspaceLayout({
       role={space.role}
       teams={teams}
       unreadCount={unreadCount}
+      user={{ name: user.name, email: user.email, image: user.image }}
     >
       {children}
     </AppShell>

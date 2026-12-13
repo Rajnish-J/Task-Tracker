@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { updateWater } from "@/app/health-actions";
 import { UnitInput } from "@/components/health/unit-input";
-import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
+import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { useAddWater, WaterPresetButtons } from "@/components/health/water-quick-add";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -26,10 +26,11 @@ import { formatIsoDate } from "@/lib/health/dates";
 import { addWaterSchema, customWaterAmountSchema, toFieldErrors, updateWaterSchema } from "@/lib/health/schemas";
 import { formatMl, type WaterEntryRow } from "@/lib/health/water";
 import { isRedirectError } from "@/lib/toast-action";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 
 // Add water (date, presets, custom amount) or edit one drink's amount
-// (spec 6 HT-WATER-03). `?add=water` opens the add dialog, like `?add=food`;
-// closing it removes the parameter and keeps the range.
+// (spec 6 HT-WATER-03). The add provider (spec 9) opens it for `?add=water`
+// and every "Add water" button.
 
 const WATER = HEALTH_LIMITS.water;
 
@@ -79,18 +80,26 @@ function AmountField({
 
 export function WaterLogDialog({
   today,
-  deepLink = false,
+  open: openProp,
+  onOpenChange,
+  onOpenChangeComplete,
+  onBack,
+  defaultLogDate,
   trigger,
 }: {
   today: string;
-  deepLink?: boolean;
-  // null renders no trigger (the dialog is opened through its deep link).
-  trigger?: null;
+  // A page's preset date (applied on open); today otherwise.
+  defaultLogDate?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onOpenChangeComplete?: (open: boolean) => void;
+  // Shows a back arrow that returns to the dashboard chooser.
+  onBack?: () => void;
+  // null renders no trigger (the dialog is opened from elsewhere).
+  trigger?: React.ReactElement | null;
 }) {
-  const [addParam, clearAddParam] = useHealthDeepLink("add");
   const [innerOpen, setInnerOpen] = React.useState(false);
-  const deepLinked = deepLink && addParam === "water";
-  const open = innerOpen || deepLinked;
+  const open = openProp ?? innerOpen;
   const controller = useAddWater();
 
   const [logDate, setLogDate] = React.useState(today);
@@ -102,15 +111,15 @@ export function WaterLogDialog({
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setLogDate(today);
+      setLogDate(defaultLogDate ?? today);
       setAmount("");
       setError(undefined);
     }
   }
 
   function setOpen(next: boolean) {
-    setInnerOpen(next);
-    if (!next && deepLinked) clearAddParam();
+    if (openProp === undefined) setInnerOpen(next);
+    onOpenChange?.(next);
   }
 
   async function addCustom(event: React.FormEvent) {
@@ -135,20 +144,23 @@ export function WaterLogDialog({
   const backfill = logDate !== today;
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={setOpen} onOpenChangeComplete={onOpenChangeComplete}>
       {trigger === null ? null : (
         <DialogTrigger
           render={
-            <Button size="sm">
-              <Plus />
-              Add water
-            </Button>
+            trigger ?? (
+              <Button size="sm">
+                <Plus />
+                Add water
+              </Button>
+            )
           }
         />
       )}
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
+            {onBack ? <DialogBackButton onClick={onBack} /> : null}
             <GlassWater className="size-4 text-sky-600 dark:text-sky-400" />
             Add water
           </DialogTitle>
@@ -247,17 +259,17 @@ export function WaterEditDialog({
           return;
         }
         if (result.data.warning) {
-          toast.warning(`Updated to ${formatMl(result.data.amountMl)}`, {
-            description: `That day is now at ${formatMl(result.data.dayTotalMl)}. Double-check the amounts.`,
+          toast.warning(HEALTH_FEEDBACK.waterUpdated, {
+            description: `${formatMl(result.data.amountMl)}. That day is now at ${formatMl(result.data.dayTotalMl)}; double-check the amounts.`,
           });
         } else {
-          toast.success(`Updated to ${formatMl(result.data.amountMl)}`);
+          toast.success(HEALTH_FEEDBACK.waterUpdated, { description: formatMl(result.data.amountMl) });
         }
         onOpenChange(false);
         router.refresh();
       } catch (caught) {
         if (isRedirectError(caught)) throw caught;
-        toast.error("Couldn't update the entry. Please try again.");
+        toast.error(networkFailure("update the entry"));
       }
     });
   }

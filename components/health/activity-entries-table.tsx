@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { deleteActivity, restoreActivity } from "@/app/health-actions";
 import { ActivityEditDialog } from "@/components/health/activity-log-dialog";
+import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -31,6 +32,7 @@ import type { BurnWeight } from "@/lib/health/calculations";
 import { ACTIVITY_TYPE_LABELS, HEALTH_LIMITS, INTENSITY_LABELS } from "@/lib/health/constants";
 import { formatIsoDate } from "@/lib/health/dates";
 import { isRedirectError } from "@/lib/toast-action";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { cn } from "@/lib/utils";
 
 // The entries behind a steps or workouts page (spec 7 HT-ACT-03/04): one row
@@ -55,6 +57,11 @@ export function ActivityEntriesTable({
   burnWeight: BurnWeight;
 }) {
   const [editing, setEditing] = React.useState<ActivityEntryRow | null>(null);
+  // `?entry=<id>` opens that entry's editor when it's in this table (spec 9
+  // HT-ADD-06); closing removes the param.
+  const [entryParam, clearEntryParam] = useHealthDeepLink("entry");
+  const linked = entryParam ? (entries.find((entry) => entry.id === entryParam) ?? null) : null;
+  const editorEntry = editing ?? linked;
 
   return (
     <>
@@ -91,11 +98,15 @@ export function ActivityEntriesTable({
         </Table>
       </ScrollArea>
       <ActivityEditDialog
-        entry={editing}
+        entry={editorEntry}
         today={today}
         burnWeight={burnWeight}
-        open={editing !== null}
-        onOpenChange={(open) => !open && setEditing(null)}
+        open={editorEntry !== null}
+        onOpenChange={(open) => {
+          if (open) return;
+          setEditing(null);
+          if (entryParam) clearEntryParam();
+        }}
       />
     </>
   );
@@ -130,7 +141,8 @@ function EntryRow({
         setConfirming(false);
         setHidden(true);
         const { undoToken } = result.data;
-        toast.success(`Removed ${label}`, {
+        toast.success(HEALTH_FEEDBACK.entryDeleted, {
+          description: label,
           duration: HEALTH_LIMITS.activity.undoSeconds * 1000,
           action: {
             label: "Undo",
@@ -142,7 +154,7 @@ function EntryRow({
                   return;
                 }
                 setHidden(false);
-                toast.success(`Restored ${label}`);
+                toast.success(HEALTH_FEEDBACK.entryRestored, { description: label });
                 router.refresh();
               } catch (error) {
                 if (isRedirectError(error)) throw error;
@@ -154,7 +166,7 @@ function EntryRow({
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't delete the entry. Please try again.");
+        toast.error(networkFailure("delete the entry"), { action: { label: "Retry", onClick: remove } });
       }
     });
   }

@@ -1,12 +1,9 @@
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
-import { Plus } from "lucide-react";
 
-import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
-import { HealthAddChooser } from "@/components/health/health-add-chooser";
-import { HealthAddDialogs } from "@/components/health/health-add-dialogs";
 import { GoalProgressCard } from "@/components/health/goal-progress-card";
 import { HealthDashboardCharts } from "@/components/health/health-charts";
+import { HealthAddButton } from "@/components/health/health-add-button";
 import { HealthDashboardCards } from "@/components/health/health-dashboard-cards";
 import { HealthDashboardEmpty } from "@/components/health/health-dashboard-empty";
 import { HealthDashboardViews } from "@/components/health/health-dashboard-views";
@@ -15,25 +12,20 @@ import { HealthInsights } from "@/components/health/health-insights";
 import { HealthRecentActivity } from "@/components/health/health-recent-activity";
 import { HealthRangeSummary } from "@/components/health/health-range-summary";
 import { WaterQuickAddPopover } from "@/components/health/water-quick-add";
-import { Button } from "@/components/ui/button";
 import { HEALTH_PROFILE_DEFAULTS, type HealthGoal } from "@/lib/health/constants";
 import { dashboardCards } from "@/lib/health/dashboard-cards";
 import { HEALTH_DASHBOARD_VIEW_COOKIE, parseHealthDashboardView } from "@/lib/health/dashboard-view";
 import {
-  getBurnWeight,
   getDailyInsightTotals,
   getHealthDashboardData,
   getHealthProfile,
   getHealthRecentActivity,
-  getLatestBodyMetric,
-  getRecentFoods,
   getWeightHistory,
 } from "@/lib/health/data";
 import { addDaysIso } from "@/lib/health/dates";
 import { buildInsights, goalProgress, INSIGHT_WINDOW_DAYS } from "@/lib/health/progress";
 import { parseHealthRange } from "@/lib/health/range";
 import { getHealthTimeZone, getHealthToday } from "@/lib/health/today";
-import { toPrefill } from "@/lib/health/view-data";
 
 export const dynamic = "force-dynamic";
 
@@ -48,14 +40,11 @@ export default async function HealthDashboardPage({
   const today = await getHealthToday();
   const view = parseHealthDashboardView((await cookies()).get(HEALTH_DASHBOARD_VIEW_COOKIE)?.value);
   const insightFrom = addDaysIso(today, -(INSIGHT_WINDOW_DAYS - 1));
-  const [data, profile, history, latest, daily, burnWeight, recentFoods, recent, timeZone] = await Promise.all([
+  const [data, profile, history, daily, recent, timeZone] = await Promise.all([
     getHealthDashboardData(range),
     getHealthProfile(),
     getWeightHistory(),
-    getLatestBodyMetric(),
     getDailyInsightTotals(insightFrom, today),
-    getBurnWeight(),
-    getRecentFoods(),
     getHealthRecentActivity(today),
     getHealthTimeZone(),
   ]);
@@ -74,12 +63,6 @@ export default async function HealthDashboardPage({
     waterTargetMl: profile?.waterTargetMl ?? HEALTH_PROFILE_DEFAULTS.waterTargetMl,
   });
 
-  const addButton = (label: string) => (
-    <Button type="button" variant="outline" size="icon-sm" aria-label={label} className="bg-background/80">
-      <Plus />
-    </Button>
-  );
-
   const empty = <HealthDashboardEmpty rangeLabel={data.range.label} />;
 
   return (
@@ -87,7 +70,7 @@ export default async function HealthDashboardPage({
       <HealthHeader
         title="Dashboard"
         description="Your nutrition, hydration, activity and weight at a glance."
-        actions={<HealthAddChooser />}
+        actions={<HealthAddButton />}
       />
       <HealthDashboardViews
         initialView={view}
@@ -96,7 +79,7 @@ export default async function HealthDashboardPage({
           <>
             <div className="grid gap-4 lg:grid-cols-5">
               <div className="lg:col-span-3">
-                <GoalProgressCard progress={progress} today={today} latest={toPrefill(latest)} />
+                <GoalProgressCard progress={progress} />
               </div>
               <div className="lg:col-span-2">
                 <HealthInsights insights={insights} windowDays={INSIGHT_WINDOW_DAYS} />
@@ -126,10 +109,8 @@ export default async function HealthDashboardPage({
               range={range}
               actions={{
                 water: <WaterQuickAddPopover />,
-                steps: <ActivityLogDialog today={today} burnWeight={burnWeight} mode="steps" trigger={addButton("Add steps")} />,
-                activity: (
-                  <ActivityLogDialog today={today} burnWeight={burnWeight} mode="workout" trigger={addButton("Add workout")} />
-                ),
+                steps: <HealthAddButton metric="steps" iconOnly variant="outline" className="bg-background/80" />,
+                activity: <HealthAddButton metric="activity" iconOnly variant="outline" className="bg-background/80" />,
               }}
             />
           ) : (
@@ -137,7 +118,6 @@ export default async function HealthDashboardPage({
           )
         }
       />
-      <HealthAddDialogs today={today} burnWeight={burnWeight} recentFoods={recentFoods} latestWeighIn={toPrefill(latest)} />
     </>
   );
 }
