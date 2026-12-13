@@ -14,6 +14,7 @@ import {
   ACTIVITY_TYPE_VALUES,
   FOOD_BASE_UNIT_VALUES,
   FOOD_CATEGORY_VALUES,
+  FOOD_DIET_VALUES,
   FOOD_ENTRY_UNIT_VALUES,
   HEALTH_GOAL_VALUES,
   HEALTH_LIMITS,
@@ -27,7 +28,9 @@ import {
   type Sex,
 } from "./constants";
 import { checkActivityConsistency } from "./activity";
-import { addDaysIso, addYearsIso, isIsoDate } from "./dates";
+import { addDaysIso, isIsoDate } from "./dates";
+import { logDateIssue } from "./rules";
+import type { FieldErrors } from "./errors";
 import { normalizeFoodName } from "./food-text";
 import { NUTRIENT_KEYS, NUTRIENTS, type NutrientKey, type Nutrients } from "./nutrients";
 
@@ -191,11 +194,13 @@ export function dateOfBirthField(today: string) {
 // A log date that is a real calendar day, not after `latest` and at most
 // HEALTH_LIMITS.logDateMaxYearsBack years before it.
 export function logDateField(latest: string) {
-  const years = HEALTH_LIMITS.logDateMaxYearsBack;
-  const earliest = addYearsIso(latest, -years);
-  return isoDateSchema
-    .refine((value) => value <= latest, "The date can't be in the future.")
-    .refine((value) => value >= earliest, `The date can't be more than ${years} years ago.`);
+  return z
+    .string({ error: "Choose a date." })
+    .trim()
+    .superRefine((value, ctx) => {
+      const issue = logDateIssue(value, latest);
+      if (issue) ctx.addIssue({ code: "custom", message: issue });
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -244,13 +249,15 @@ const TARGET_LABELS: Record<HealthTargetKey, [label: string, unit: string]> = {
 function targetField(key: HealthTargetKey) {
   const [label, unit] = TARGET_LABELS[key];
   const max = HEALTH_LIMITS.maxTargets[key];
+  const min = HEALTH_LIMITS.minTargets[key];
+  const number = z
+    .number({ error: `Enter a ${label}.` })
+    .int(`Use a whole number for the ${label}.`)
+    .positive(`The ${label} must be more than 0.`)
+    .max(max, `The ${label} can't be more than ${max.toLocaleString("en-US")} ${unit}.`);
   return z.preprocess(
     toNumber,
-    z
-      .number({ error: `Enter a ${label}.` })
-      .int(`Use a whole number for the ${label}.`)
-      .positive(`The ${label} must be more than 0.`)
-      .max(max, `The ${label} can't be more than ${max.toLocaleString("en-US")} ${unit}.`),
+    min === undefined ? number : number.min(min, `The ${label} must be at least ${min.toLocaleString("en-US")} ${unit}.`),
   );
 }
 
@@ -451,6 +458,35 @@ export const foodItemSchema = z
       .array(z.string().trim().min(1).max(FOOD.aliasMaxLength, `Keep each alias under ${FOOD.aliasMaxLength} characters.`))
       .max(FOOD.maxAliases, `Use at most ${FOOD.maxAliases} aliases.`)
       .default([]),
+    diet: z.preprocess(
+      (value) => (value === undefined || value === null || value === "" ? null : value),
+      enumField(FOOD_DIET_VALUES, "Diet must be veg or non-veg.").nullable(),
+    ),
+    // Named portions; the first one is also stored as servingLabel/servingSizeG.
+    servings: z
+      .array(
+        z.object({
+          label: z
+            .string({ error: "Each serving needs a label." })
+            .trim()
+            .min(1, "Each serving needs a label.")
+            .max(FOOD.servingLabelMaxLength, `Keep each serving label under ${FOOD.servingLabelMaxLength} characters.`),
+          amountG: z
+            .number({ error: "Each serving needs an amount." })
+            .min(FOOD.servingSize.min, "Serving amounts must be more than 0.")
+            .max(FOOD.servingSize.max, `Serving amounts can't be more than ${FOOD.servingSize.max.toLocaleString("en-US")}.`),
+        }),
+      )
+      .max(FOOD.maxServings, `Use at most ${FOOD.maxServings} servings.`)
+      .nullable()
+      .default(null),
+    // Nutrients the source actually gave a value for; null means all of them.
+    // Kept in NUTRIENT_KEYS order, without duplicates; calories always count.
+    providedNutrients: z
+      .array(z.enum(NUTRIENT_KEYS))
+      .nullable()
+      .default(null)
+      .transform((keys) => (keys === null ? null : NUTRIENT_KEYS.filter((key) => key === "calories" || keys.includes(key)))),
   })
   .superRefine((values, ctx) => {
     const n = values as unknown as Nutrients;
@@ -801,7 +837,7 @@ export type HealthRangeValue = z.output<typeof healthRangeSchema>;
 // Errors
 // ---------------------------------------------------------------------------
 
-export type FieldErrors = Record<string, string>;
+export type { FieldErrors } from "./errors";
 
 // First message per top-level field, for inline form errors.
 export function toFieldErrors(error: z.ZodError): FieldErrors {

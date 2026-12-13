@@ -10,6 +10,7 @@ import { checkActivityConsistency, describeActivity } from "@/lib/health/activit
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
 import { HEALTH_LIMITS, type FoodImportFormat, type Sex } from "@/lib/health/constants";
 import { getHealthProfile, getLastMealOfType } from "@/lib/health/data";
+import { HealthValidationError } from "@/lib/health/errors";
 import {
   detectFoodImportFormat,
   parseFoodImport,
@@ -34,7 +35,6 @@ import {
   deleteFoodEntryCore,
   deleteMealLogCore,
   deleteWaterCore,
-  HealthMutationError,
   mergeStepEntriesCore,
   restoreActivityCore,
   restoreFoodEntryCore,
@@ -102,7 +102,7 @@ function invalid(fieldErrors: FieldErrors, message = "Check the highlighted fiel
 }
 
 function fromMutationError(error: unknown): HealthActionResult<never> {
-  if (error instanceof HealthMutationError) return invalid(error.fieldErrors, error.message);
+  if (error instanceof HealthValidationError) return invalid(error.fieldErrors, error.message);
   throw error;
 }
 

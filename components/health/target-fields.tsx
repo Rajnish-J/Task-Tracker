@@ -57,7 +57,7 @@ export function TargetFields({
               name={key}
               unit={meta.unit}
               inputMode="numeric"
-              min={1}
+              min={HEALTH_LIMITS.minTargets[key] ?? 1}
               max={HEALTH_LIMITS.maxTargets[key]}
               step={meta.step}
               required

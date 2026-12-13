@@ -457,3 +457,31 @@ describe("updateHealthSettingsSchema", () => {
     expect(errorsOf(male.safeParse({ section: "targets", ...targets, calorieTarget: "1400" }))).toHaveProperty("calorieTarget");
   });
 });
+
+describe("target bounds (spec 10 §3)", () => {
+  const targets = (overrides: Record<string, string>) =>
+    targetsSchemaFor("male").safeParse({
+      calorieTarget: "2200",
+      proteinTargetG: "150",
+      carbTargetG: "250",
+      fatTargetG: "70",
+      fiberTargetG: "30",
+      sugarLimitG: "50",
+      waterTargetMl: "3000",
+      stepTarget: "8000",
+      ...overrides,
+    });
+
+  it("keeps the water target within 500–10,000 ml", () => {
+    expect(targets({ waterTargetMl: "500" }).success).toBe(true);
+    expect(errorsOf(targets({ waterTargetMl: "499" }))).toEqual({ waterTargetMl: "The water target must be at least 500 ml." });
+    expect(targets({ waterTargetMl: "10001" }).success).toBe(false);
+  });
+
+  it("keeps the step target within 1,000–50,000", () => {
+    expect(targets({ stepTarget: "1000" }).success).toBe(true);
+    expect(targets({ stepTarget: "50000" }).success).toBe(true);
+    expect(targets({ stepTarget: "999" }).success).toBe(false);
+    expect(targets({ stepTarget: "50001" }).success).toBe(false);
+  });
+});

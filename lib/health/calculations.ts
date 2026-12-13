@@ -341,30 +341,40 @@ export type ScaledNutrients =
 // display). "piece" converts with servingSizeG; g/ml must match the food's
 // base unit, since there is no density data to convert between them. The
 // result in base units must be 0.1–5,000 g/ml (spec 10).
-export function scaleNutrients(food: ScalableFood, quantity: number, unit: FoodEntryUnit): ScaledNutrients {
-  const { min, max } = HEALTH_LIMITS.food.quantity;
-  if (!Number.isFinite(quantity) || quantity <= 0) {
-    return { ok: false, reason: "quantity_out_of_range", message: "Enter a quantity above 0." };
-  }
-
-  let quantityInBase: number;
+// Whether `unit` can be logged for a food: g only for a g food, ml only for
+// an ml food (there's no density data to convert between them), and piece
+// only when the food has a serving size. Null when it can.
+export function entryUnitIssue(
+  food: Pick<ScalableFood, "baseUnit" | "servingSizeG">,
+  unit: FoodEntryUnit,
+): { reason: "unit_mismatch" | "no_serving_size"; message: string } | null {
   if (unit === "piece") {
     if (!food.servingSizeG || food.servingSizeG <= 0) {
-      return { ok: false, reason: "no_serving_size", message: "This food has no piece size. Log it in grams or ml." };
+      return { reason: "no_serving_size", message: "This food has no piece size. Log it in grams or ml." };
     }
-    quantityInBase = quantity * food.servingSizeG;
-  } else if (unit !== food.baseUnit) {
+    return null;
+  }
+  if (unit !== food.baseUnit) {
     return {
-      ok: false,
       reason: "unit_mismatch",
       message:
         food.baseUnit === "ml"
           ? "This is a liquid measured in ml; it can't be logged in grams."
           : "This food is measured in grams; it can't be logged in ml.",
     };
-  } else {
-    quantityInBase = quantity;
   }
+  return null;
+}
+
+export function scaleNutrients(food: ScalableFood, quantity: number, unit: FoodEntryUnit): ScaledNutrients {
+  const { min, max } = HEALTH_LIMITS.food.quantity;
+  if (!Number.isFinite(quantity) || quantity <= 0) {
+    return { ok: false, reason: "quantity_out_of_range", message: "Enter a quantity above 0." };
+  }
+
+  const unitIssue = entryUnitIssue(food, unit);
+  if (unitIssue) return { ok: false, ...unitIssue };
+  const quantityInBase = unit === "piece" ? quantity * (food.servingSizeG as number) : quantity;
 
   if (quantityInBase < min || quantityInBase > max) {
     return {
