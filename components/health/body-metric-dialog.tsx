@@ -4,7 +4,14 @@ import * as React from "react";
 import { Plus, Scale } from "lucide-react";
 
 import { saveBodyMetric, type SaveBodyMetricData } from "@/app/health-actions";
-import { HealthField, HealthForm, HealthSubmitButton, useHealthField, FieldMessage } from "@/components/health/health-form";
+import {
+  FieldMessage,
+  HealthField,
+  HealthForm,
+  HealthSubmitButton,
+  useHealthField,
+  type HealthSuccessMessage,
+} from "@/components/health/health-form";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
@@ -21,7 +28,9 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
+import { HEALTH_FEEDBACK } from "@/lib/health/feedback";
 import { formatSignedKg } from "@/lib/health/progress";
+import { bodyMetricSchema, formDataToObject, toFieldErrors, type FieldErrors } from "@/lib/health/schemas";
 
 export type BodyMetricPrefill = {
   logDate: string;
@@ -33,9 +42,20 @@ export type BodyMetricPrefill = {
   notes: string | null;
 };
 
-function toastFor(data: SaveBodyMetricData): string {
-  if (data.deltaKg === null) return `Weigh-in saved: ${data.weightKg.toFixed(1)} kg`;
-  return `${formatSignedKg(data.deltaKg)} since last entry`;
+function toastFor(data: SaveBodyMetricData): HealthSuccessMessage {
+  const weight = `${data.weightKg.toFixed(1)} kg`;
+  return {
+    title: HEALTH_FEEDBACK.weighInSaved,
+    description: data.deltaKg === null ? weight : `${weight} · ${formatSignedKg(data.deltaKg)} since last entry`,
+  };
+}
+
+// The shared schema, run in the browser before saving (HT-ADD-05).
+function validateWeighIn(today: string) {
+  return (formData: FormData): FieldErrors | null => {
+    const parsed = bodyMetricSchema(today).safeParse(formDataToObject(formData));
+    return parsed.success ? null : toFieldErrors(parsed.error);
+  };
 }
 
 const numberValue = (value: number | null | undefined) => (value === null || value === undefined ? "" : String(value));
@@ -113,6 +133,8 @@ export function BodyMetricDialog({
           action={saveBodyMetric}
           idPrefix="body-metric"
           successMessage={toastFor}
+          validate={validateWeighIn(today)}
+          actionLabel="save the weigh-in"
           onSuccess={() => setOpen(false)}
           className="space-y-4"
         >

@@ -27,6 +27,7 @@ import { HEALTH_GOAL_LABELS, type HealthGoal } from "@/lib/health/constants";
 import { formatIsoDate } from "@/lib/health/dates";
 import { formatSignedKg, type WeightPoint } from "@/lib/health/progress";
 import { isRedirectError } from "@/lib/toast-action";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { cn } from "@/lib/utils";
 
 export type WeightRow = {
@@ -279,14 +280,14 @@ function DeleteWeighInButton({ id, label }: { id: string; label: string }) {
                 try {
                   const result = await deleteBodyMetric(id);
                   if (result.ok) {
-                    toast.success("Weigh-in deleted");
+                    toast.success(HEALTH_FEEDBACK.entryDeleted, { description: "Weigh-in" });
                     setOpen(false);
                   } else {
                     toast.error(result.message);
                   }
                 } catch (error) {
                   if (isRedirectError(error)) throw error;
-                  toast.error("Couldn't delete the weigh-in. Please try again.");
+                  toast.error(networkFailure("delete the weigh-in"));
                 }
               })
             }

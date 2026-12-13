@@ -45,6 +45,7 @@ import {
   type Intensity,
 } from "@/lib/health/constants";
 import { formatIsoDate } from "@/lib/health/dates";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { activityLogSchema, toFieldErrors, type FieldErrors } from "@/lib/health/schemas";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
@@ -547,7 +548,8 @@ function useActivityForm({
   today: string;
   initial: () => FormState;
   entryId?: string;
-  onSaved: (state: FormState) => void;
+  // `another`: the user chose "Save and add another".
+  onSaved: (state: FormState, another: boolean) => void;
 }) {
   const router = useRouter();
   const [state, setState] = React.useState<FormState>(initial);
@@ -589,11 +591,12 @@ function useActivityForm({
     setSubmitted(false);
   }
 
-  function submit(event: React.FormEvent) {
-    event.preventDefault();
+  function submit(event?: React.FormEvent, { another = false }: { another?: boolean } = {}) {
+    event?.preventDefault();
     setSubmitted(true);
     if (!parsed.success || pending) return;
     const label = describeActivity(parsed.data);
+    const resend = () => submit(undefined, { another });
     startTransition(async () => {
       try {
         const formData = toFormData(payload);
@@ -606,18 +609,18 @@ function useActivityForm({
         const burned = result.data.caloriesBurned;
         const burnText =
           burned === null ? undefined : result.data.caloriesBurnedManual ? `${burned} kcal burned` : `About ${burned} kcal burned (estimate)`;
-        const title = entryId ? `Updated ${label}` : `Logged ${label}`;
+        const title = entryId ? HEALTH_FEEDBACK.activityUpdated : HEALTH_FEEDBACK.activityLogged;
         // Warnings never block the save (HT-ACT-05).
         if (result.data.warnings.length > 0) {
-          toast.warning(title, { description: result.data.warnings.join(" ") });
+          toast.warning(title, { description: `${label}. ${result.data.warnings.join(" ")}` });
         } else {
-          toast.success(title, { description: burnText });
+          toast.success(title, { description: burnText ? `${label} · ${burnText}` : label });
         }
-        onSaved(state);
+        onSaved(state, another);
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't save the activity. Please try again.");
+        toast.error(networkFailure("save the activity"), { action: { label: "Retry", onClick: resend } });
       }
     });
   }
@@ -647,6 +650,7 @@ function DialogBody({
   submitLabel,
   onCancel,
   onBack,
+  onSaveAnother,
   autoFocusSteps,
 }: {
   formId: string;
@@ -659,6 +663,8 @@ function DialogBody({
   submitLabel: string;
   onCancel: () => void;
   onBack?: () => void;
+  // Shows "Save and add another" (add mode only).
+  onSaveAnother?: () => void;
   autoFocusSteps?: boolean;
 }) {
   return (
@@ -706,6 +712,11 @@ function DialogBody({
         <Button type="button" variant="outline" onClick={onCancel}>
           Cancel
         </Button>
+        {onSaveAnother ? (
+          <Button type="button" variant="secondary" disabled={!form.canSave} onClick={onSaveAnother}>
+            Save and add another
+          </Button>
+        ) : null}
         <Button type="submit" form={formId} disabled={!form.canSave}>
           {form.pending ? "Saving..." : submitLabel}
         </Button>
@@ -761,9 +772,14 @@ export function ActivityLogDialog({
   const form = useActivityForm({
     today,
     initial: () => emptyState(today, mode === "steps" ? "walking" : null),
-    onSaved: (saved) => {
+    onSaved: (saved, another) => {
       if (mode === "workout") rememberWorkout(saved);
-      setOpen(false);
+      // "Save and add another": a fresh form on the same date and type.
+      if (another) {
+        form.reset(emptyState(saved.logDate, saved.type));
+      } else {
+        setOpen(false);
+      }
     },
   });
 
@@ -814,6 +830,7 @@ export function ActivityLogDialog({
         submitLabel="Save"
         onCancel={() => setOpen(false)}
         onBack={onBack}
+        onSaveAnother={() => form.submit(undefined, { another: true })}
         autoFocusSteps={mode === "steps"}
       />
     </Dialog>

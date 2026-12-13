@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { HEALTH_LIMITS, WATER_PRESETS_ML } from "@/lib/health/constants";
 import { formatMl } from "@/lib/health/water";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
 
@@ -30,7 +31,7 @@ async function undoAdd(id: string, refresh: () => void) {
       toast.error(result.message);
       return;
     }
-    toast.success("Removed");
+    toast.success(HEALTH_FEEDBACK.entryDeleted);
     refresh();
   } catch (error) {
     if (isRedirectError(error)) throw error;
@@ -48,7 +49,7 @@ export function useAddWater() {
   const [pending, setPending] = React.useState(false);
 
   const add = React.useCallback(
-    async (amountMl: number, logDate?: string): Promise<AddWaterResult> => {
+    async function addOnce(amountMl: number, logDate?: string): Promise<AddWaterResult> {
       if (inFlight.current) return undefined;
       inFlight.current = true;
       setPending(true);
@@ -71,18 +72,23 @@ export function useAddWater() {
           action: { label: "Undo", onClick: () => void undoAdd(id, () => router.refresh()) },
         };
         if (warning) {
-          toast.warning(`+${formatMl(amountMl)}`, {
+          toast.warning(HEALTH_FEEDBACK.waterAdded(amountMl), {
             ...options,
             description: `That day is now at ${formatMl(dayTotalMl)}, more than ${formatMl(WATER.dailyWarnMl)}. Double-check the amounts.`,
           });
         } else {
-          toast.success(`+${formatMl(amountMl)}`, { ...options, description: `${formatMl(dayTotalMl)} logged that day.` });
+          toast.success(HEALTH_FEEDBACK.waterAdded(amountMl), {
+            ...options,
+            description: `${formatMl(dayTotalMl)} logged that day.`,
+          });
         }
         router.refresh();
         return result;
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't log the water. Please try again.");
+        toast.error(networkFailure("log the water"), {
+          action: { label: "Retry", onClick: () => void addOnce(amountMl, logDate) },
+        });
         return undefined;
       } finally {
         const release = () => {

@@ -36,6 +36,7 @@ import {
   type FoodEntryUnit,
   type MealType,
 } from "@/lib/health/constants";
+import { countLabel, HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { formatNutrientValue } from "@/lib/health/food-format";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import { snapshotFood, type MealForEdit } from "@/lib/health/nutrition";
@@ -297,7 +298,9 @@ export function MealLogDialog({
   const validRows = rows.filter(isRowValid);
   const canSave = !pending && rows.length > 0 && validRows.length === rows.length && logDate !== "" && logDate <= today;
 
-  function submit() {
+  // "Save and add another" keeps the composer open on the same date and meal
+  // with empty rows (HT-ADD-05); plain Save closes it.
+  function submit({ another = false }: { another?: boolean } = {}) {
     if (!canSave) return;
     const formData = new FormData();
     if (meal) formData.set("mealLogId", meal.id);
@@ -325,20 +328,25 @@ export function MealLogDialog({
           toast.error(result.message);
           return;
         }
-        const label = MEAL_TYPE_LABELS[mealType].toLowerCase();
+        const description = `${countLabel(result.data.entryCount, "food")} · ${MEAL_TYPE_LABELS[mealType]}`;
         toast.success(
-          meal
-            ? `Updated ${label}`
-            : result.data.duplicate
-              ? `That ${label} was already saved`
-              : `Logged ${result.data.entryCount} food${result.data.entryCount === 1 ? "" : "s"} to ${label}`,
+          meal ? HEALTH_FEEDBACK.mealUpdated : result.data.duplicate ? HEALTH_FEEDBACK.mealAlreadySaved : HEALTH_FEEDBACK.mealLogged,
+          { description },
         );
         setDirty(false);
-        setOpen(false);
+        if (another && !meal) {
+          dispatch({ type: "reset", rows: [newRow()] });
+          setNotes("");
+          setErrors({});
+        } else {
+          setOpen(false);
+        }
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't save the meal. Please try again.");
+        toast.error(networkFailure("save the meal"), {
+          action: { label: "Retry", onClick: () => submit({ another }) },
+        });
       }
     });
   }
@@ -576,6 +584,11 @@ export function MealLogDialog({
               <Button type="button" variant="outline" onClick={requestClose}>
                 Cancel
               </Button>
+              {meal ? null : (
+                <Button type="button" variant="secondary" disabled={!canSave} onClick={() => submit({ another: true })}>
+                  Save and add another
+                </Button>
+              )}
               <Button type="submit" form="meal-log-form" disabled={!canSave}>
                 {pending ? "Saving..." : meal ? "Save changes" : "Save meal"}
               </Button>

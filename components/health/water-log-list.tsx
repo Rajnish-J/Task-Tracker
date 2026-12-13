@@ -15,6 +15,7 @@ import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { parseIsoDate } from "@/lib/health/dates";
 import { formatMl, type WaterDayGroup, type WaterEntryRow } from "@/lib/health/water";
 import { isRedirectError } from "@/lib/toast-action";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { cn } from "@/lib/utils";
 
 // The drinks in the range, grouped by day (newest first) and ordered by time
@@ -118,7 +119,8 @@ function WaterLogRow({
         }
         setHidden(true);
         const { undoToken } = result.data;
-        toast.success(`Removed ${amount}`, {
+        toast.success(HEALTH_FEEDBACK.entryDeleted, {
+          description: amount,
           duration: HEALTH_LIMITS.water.undoSeconds * 1000,
           action: {
             label: "Undo",
@@ -130,7 +132,7 @@ function WaterLogRow({
                   return;
                 }
                 setHidden(false);
-                toast.success(`Restored ${amount}`);
+                toast.success(HEALTH_FEEDBACK.entryRestored, { description: amount });
                 router.refresh();
               } catch (error) {
                 if (isRedirectError(error)) throw error;
@@ -142,7 +144,7 @@ function WaterLogRow({
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't delete the entry. Please try again.");
+        toast.error(networkFailure("delete the entry"), { action: { label: "Retry", onClick: remove } });
       }
     });
   }

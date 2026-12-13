@@ -21,6 +21,7 @@ import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { formatNutrientValue } from "@/lib/health/food-format";
 import type { NutrientKey } from "@/lib/health/nutrients";
 import { isRedirectError } from "@/lib/toast-action";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { cn } from "@/lib/utils";
 
 // "2 roti · 80 g", "150 g", "250 ml".
@@ -63,7 +64,8 @@ export function FoodEntryRow({
         setConfirming(false);
         setHidden(true);
         const { undoToken, foodName } = result.data;
-        toast.success(`Removed ${foodName}`, {
+        toast.success(HEALTH_FEEDBACK.entryDeleted, {
+          description: foodName,
           duration: HEALTH_LIMITS.nutrition.undoSeconds * 1000,
           action: {
             label: "Undo",
@@ -75,7 +77,7 @@ export function FoodEntryRow({
                   return;
                 }
                 setHidden(false);
-                toast.success(`Restored ${foodName}`);
+                toast.success(HEALTH_FEEDBACK.entryRestored, { description: foodName });
                 router.refresh();
               } catch (error) {
                 if (isRedirectError(error)) throw error;
@@ -87,7 +89,7 @@ export function FoodEntryRow({
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't delete the entry. Please try again.");
+        toast.error(networkFailure("delete the entry"), { action: { label: "Retry", onClick: remove } });
       }
     });
   }

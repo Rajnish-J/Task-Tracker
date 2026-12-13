@@ -31,6 +31,7 @@ import type { BurnWeight } from "@/lib/health/calculations";
 import { ACTIVITY_TYPE_LABELS, HEALTH_LIMITS, INTENSITY_LABELS } from "@/lib/health/constants";
 import { formatIsoDate } from "@/lib/health/dates";
 import { isRedirectError } from "@/lib/toast-action";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { cn } from "@/lib/utils";
 
 // The entries behind a steps or workouts page (spec 7 HT-ACT-03/04): one row
@@ -130,7 +131,8 @@ function EntryRow({
         setConfirming(false);
         setHidden(true);
         const { undoToken } = result.data;
-        toast.success(`Removed ${label}`, {
+        toast.success(HEALTH_FEEDBACK.entryDeleted, {
+          description: label,
           duration: HEALTH_LIMITS.activity.undoSeconds * 1000,
           action: {
             label: "Undo",
@@ -142,7 +144,7 @@ function EntryRow({
                   return;
                 }
                 setHidden(false);
-                toast.success(`Restored ${label}`);
+                toast.success(HEALTH_FEEDBACK.entryRestored, { description: label });
                 router.refresh();
               } catch (error) {
                 if (isRedirectError(error)) throw error;
@@ -154,7 +156,7 @@ function EntryRow({
         router.refresh();
       } catch (error) {
         if (isRedirectError(error)) throw error;
-        toast.error("Couldn't delete the entry. Please try again.");
+        toast.error(networkFailure("delete the entry"), { action: { label: "Retry", onClick: remove } });
       }
     });
   }

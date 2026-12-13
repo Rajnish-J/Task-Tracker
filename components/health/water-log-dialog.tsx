@@ -26,6 +26,7 @@ import { formatIsoDate } from "@/lib/health/dates";
 import { addWaterSchema, customWaterAmountSchema, toFieldErrors, updateWaterSchema } from "@/lib/health/schemas";
 import { formatMl, type WaterEntryRow } from "@/lib/health/water";
 import { isRedirectError } from "@/lib/toast-action";
+import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 
 // Add water (date, presets, custom amount) or edit one drink's amount
 // (spec 6 HT-WATER-03). The add provider (spec 9) opens it for `?add=water`
@@ -258,17 +259,17 @@ export function WaterEditDialog({
           return;
         }
         if (result.data.warning) {
-          toast.warning(`Updated to ${formatMl(result.data.amountMl)}`, {
-            description: `That day is now at ${formatMl(result.data.dayTotalMl)}. Double-check the amounts.`,
+          toast.warning(HEALTH_FEEDBACK.waterUpdated, {
+            description: `${formatMl(result.data.amountMl)}. That day is now at ${formatMl(result.data.dayTotalMl)}; double-check the amounts.`,
           });
         } else {
-          toast.success(`Updated to ${formatMl(result.data.amountMl)}`);
+          toast.success(HEALTH_FEEDBACK.waterUpdated, { description: formatMl(result.data.amountMl) });
         }
         onOpenChange(false);
         router.refresh();
       } catch (caught) {
         if (isRedirectError(caught)) throw caught;
-        toast.error("Couldn't update the entry. Please try again.");
+        toast.error(networkFailure("update the entry"));
       }
     });
   }
