@@ -7,6 +7,7 @@ import {
   type ActivityType,
   type Intensity,
 } from "./constants";
+import { autoCaloriesBurned, wasEstimatedFromSteps } from "./calculations";
 import { addDaysIso, eachDayIso } from "./dates";
 import type { DailyTarget, DailyValue } from "./nutrition";
 
@@ -425,4 +426,125 @@ export function checkActivityConsistency(values: {
   }
 
   return { errors, warnings };
+}
+
+// ---------------------------------------------------------------------------
+// Daily merge (HT-ACT-06)
+// ---------------------------------------------------------------------------
+
+// A steps-only walk: a step type with steps. It may also carry a duration and
+// a distance (a timed walk), which the merge sums. Anything else is a workout
+// and is never merged.
+export function isMergeableStepEntry(row: { type: ActivityType; steps: number | null }): boolean {
+  return isStepActivityType(row.type) && row.steps !== null;
+}
+
+// The step entries of `date` that "Merge" would combine, oldest first.
+export function mergeableStepEntries(rows: readonly ActivityEntryRow[], date: string): ActivityEntryRow[] {
+  return rows
+    .filter((row) => row.logDate === date && isMergeableStepEntry(row))
+    .sort((a, b) => -compareActivityEntriesDesc(a, b));
+}
+
+type MergeSource = Pick<
+  ActivityEntryRow,
+  "id" | "logDate" | "type" | "steps" | "durationMin" | "distanceKm" | "intensity" | "caloriesBurned" | "caloriesBurnedManual" | "notes"
+>;
+
+export type MergedStepEntry = {
+  logDate: string;
+  type: ActivityType;
+  steps: number;
+  durationMin: number | null;
+  distanceKm: number | null;
+  intensity: Intensity;
+  caloriesBurned: number | null;
+  caloriesBurnedManual: boolean;
+  notes: string | null;
+};
+
+export type StepMergePlan = { ok: true; merged: MergedStepEntry } | { ok: false; message: string };
+
+function sumOrNull(values: (number | null)[]): number | null {
+  const present = values.filter((value): value is number => value !== null);
+  return present.length === 0 ? null : present.reduce((sum, value) => sum + value, 0);
+}
+
+function sameValue<T>(values: readonly T[]): T | undefined {
+  return values.every((value) => value === values[0]) ? values[0] : undefined;
+}
+
+// One row from a day's step entries: steps, duration and distance summed. The
+// burn is recomputed from the merged values, except when every row has the
+// same manual value, which is kept. Mixed types merge as walking, mixed
+// intensities as moderate. Refused for fewer than two rows, a workout, a
+// future date, or a result outside the entry bounds or rules.
+export function planStepMerge(
+  rows: readonly MergeSource[],
+  { today, weightKg }: { today: string; weightKg: number },
+): StepMergePlan {
+  if (rows.length < 2) return { ok: false, message: "There's nothing to merge: it takes two or more step entries." };
+  const date = rows[0].logDate;
+  if (rows.some((row) => row.logDate !== date)) return { ok: false, message: "Only entries from the same day can be merged." };
+  if (date > today) return { ok: false, message: "Entries on future dates can't be merged." };
+  if (!rows.every(isMergeableStepEntry)) {
+    return { ok: false, message: "Workouts can't be merged. Only steps entries (walking, jogging, running) can." };
+  }
+
+  const steps = rows.reduce((sum, row) => sum + (row.steps ?? 0), 0);
+  const durationMin = sumOrNull(rows.map((row) => row.durationMin));
+  const rawDistance = sumOrNull(rows.map((row) => row.distanceKm));
+  const distanceKm = rawDistance === null ? null : Math.round(rawDistance * 100) / 100;
+  if (steps > ACTIVITY.steps.max) {
+    return { ok: false, message: `Together these come to more than ${ACTIVITY.steps.max.toLocaleString("en-US")} steps, the most one entry can hold.` };
+  }
+  if (durationMin !== null && durationMin > ACTIVITY.durationMin.max) {
+    return { ok: false, message: "Together these come to more than 24 hours." };
+  }
+  if (distanceKm !== null && distanceKm > ACTIVITY.distanceKm.max) {
+    return { ok: false, message: `Together these come to more than ${ACTIVITY.distanceKm.max} km.` };
+  }
+
+  const type = sameValue(rows.map((row) => row.type)) ?? "walking";
+  const intensity = sameValue(rows.map((row) => row.intensity)) ?? "moderate";
+  const { errors } = checkActivityConsistency({ type, steps, durationMin, distanceKm });
+  if (errors.length > 0) {
+    // Usually: untimed steps added to a short timed walk inflate the cadence.
+    const someUntimed = durationMin !== null && rows.some((row) => row.durationMin === null);
+    return {
+      ok: false,
+      message: someUntimed
+        ? `Only some of these entries have a duration, so the merged entry would count ${Math.round(steps / durationMin)} steps a minute. Add a duration to each entry first, or leave them separate.`
+        : `The merged entry wouldn't be valid: ${errors[0].message}`,
+    };
+  }
+
+  const manual = rows.every((row) => row.caloriesBurnedManual) ? sameValue(rows.map((row) => row.caloriesBurned)) : undefined;
+  const caloriesBurned =
+    manual !== undefined && manual !== null
+      ? manual
+      : autoCaloriesBurned(
+          { type, intensity, steps, durationMin, estimateFromSteps: rows.some(wasEstimatedFromSteps) },
+          weightKg,
+        );
+
+  const joinedNotes = rows
+    .map((row) => row.notes?.trim())
+    .filter((note): note is string => Boolean(note))
+    .join("; ");
+
+  return {
+    ok: true,
+    merged: {
+      logDate: date,
+      type,
+      steps,
+      durationMin,
+      distanceKm,
+      intensity,
+      caloriesBurned,
+      caloriesBurnedManual: manual !== undefined && manual !== null,
+      notes: joinedNotes ? joinedNotes.slice(0, ACTIVITY.notesMaxLength) : null,
+    },
+  };
 }

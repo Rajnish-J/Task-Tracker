@@ -2,11 +2,12 @@ import { CalendarCheck, Flame, Footprints, Trophy, TriangleAlert } from "lucide-
 
 import { ActivityEntriesTable } from "@/components/health/activity-entries-table";
 import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
+import { MergeStepsButton } from "@/components/health/merge-steps-button";
 import { NutritionMetricSummary } from "@/components/health/nutrition-metric-summary";
 import { NutritionTrendChart } from "@/components/health/nutrition-trend-chart";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import type { StepsSummary } from "@/lib/health/activity";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import type { ActivityEntryRow, StepsSummary } from "@/lib/health/activity";
 import type { BurnWeight } from "@/lib/health/calculations";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { formatIsoDate } from "@/lib/health/dates";
@@ -50,12 +51,15 @@ export function StepsDetailView({
   today,
   rangeLabel,
   burnWeight,
+  mergeable,
 }: {
   summary: StepsSummary;
   target: DailyTarget;
   today: string;
   rangeLabel: string;
   burnWeight: BurnWeight;
+  // Today's steps-only entries; two or more offer "Merge".
+  mergeable: ActivityEntryRow[];
 }) {
   const config = HEALTH_METRICS.steps;
   const dayLabel = (date: string) => (date === today ? "Today" : formatIsoDate(date));
@@ -141,6 +145,15 @@ export function StepsDetailView({
               ? `Nothing logged · ${rangeLabel}.`
               : `${summary.entries.length} entr${summary.entries.length === 1 ? "y" : "ies"} · ${rangeLabel}. Entries on the same day add up.`}
           </CardDescription>
+          {mergeable.length >= 2 ? (
+            <CardAction>
+              <MergeStepsButton
+                logDate={today}
+                ids={mergeable.map((entry) => entry.id)}
+                steps={mergeable.reduce((sum, entry) => sum + (entry.steps ?? 0), 0)}
+              />
+            </CardAction>
+          ) : null}
         </CardHeader>
         <CardContent>
           {summary.entries.length === 0 ? (

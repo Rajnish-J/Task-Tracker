@@ -2,11 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { zeroNutrients } from "@/lib/health/nutrients";
 import {
+  createActivityUndoToken,
   createUndoToken,
   createWaterUndoToken,
   UNDO_TOKEN_TTL_MS,
+  verifyActivityUndoToken,
   verifyUndoToken,
   verifyWaterUndoToken,
+  type DeletedActivity,
 } from "@/lib/health/undo-token";
 
 const SECRET = "test-secret";
@@ -85,5 +88,62 @@ describe("water undo tokens", () => {
     const drink = createWaterUndoToken({ userId: "user-1", water }, SECRET, NOW);
     expect(verifyWaterUndoToken(food, "user-1", SECRET, NOW)).toBeNull();
     expect(verifyUndoToken(drink, "user-1", SECRET, NOW)).toBeNull();
+  });
+});
+
+describe("activity undo tokens (spec 7 HT-ACT-06)", () => {
+  const walk: DeletedActivity = {
+    id: "act-1",
+    logDate: "2026-12-13",
+    type: "walking",
+    steps: 4200,
+    durationMin: null,
+    distanceKm: 3.36,
+    intensity: "moderate",
+    caloriesBurned: null,
+    caloriesBurnedManual: false,
+    notes: null,
+    createdAt: "2026-12-13T08:00:00.000Z",
+    updatedAt: "2026-12-13T08:00:00.000Z",
+  };
+  const run: DeletedActivity = { ...walk, id: "act-2", type: "running", steps: 3000, durationMin: 20, caloriesBurned: 257 };
+
+  it("round-trips a delete and a merge exactly", () => {
+    const deleted = createActivityUndoToken({ userId: "user-1", restore: [walk], remove: null }, SECRET, NOW);
+    expect(verifyActivityUndoToken(deleted, "user-1", SECRET, NOW + 1000)).toMatchObject({ restore: [walk], remove: null });
+
+    const merged = createActivityUndoToken({ userId: "user-1", restore: [walk, run], remove: "act-3" }, SECRET, NOW);
+    expect(verifyActivityUndoToken(merged, "user-1", SECRET, NOW + 1000)).toMatchObject({
+      restore: [walk, run],
+      remove: "act-3",
+    });
+  });
+
+  it("rejects another user, an expired token and a tampered body", () => {
+    const token = createActivityUndoToken({ userId: "user-1", restore: [walk], remove: null }, SECRET, NOW);
+    expect(verifyActivityUndoToken(token, "user-2", SECRET, NOW)).toBeNull();
+    expect(verifyActivityUndoToken(token, "user-1", SECRET, NOW + UNDO_TOKEN_TTL_MS + 1)).toBeNull();
+    const [body, signature] = token.split(".");
+    const tampered = Buffer.from(
+      Buffer.from(body, "base64url").toString("utf8").replace('"steps":4200', '"steps":42000'),
+    ).toString("base64url");
+    expect(verifyActivityUndoToken(`${tampered}.${signature}`, "user-1", SECRET, NOW)).toBeNull();
+  });
+
+  it("is never accepted as another kind of token, nor another kind as it", () => {
+    const activity = createActivityUndoToken({ userId: "user-1", restore: [walk], remove: null }, SECRET, NOW);
+    expect(verifyWaterUndoToken(activity, "user-1", SECRET, NOW)).toBeNull();
+    expect(verifyUndoToken(activity, "user-1", SECRET, NOW)).toBeNull();
+
+    const water = createWaterUndoToken(
+      {
+        userId: "user-1",
+        water: { id: "w1", logDate: "2026-12-13", amountMl: 250, loggedAt: walk.createdAt, createdAt: walk.createdAt },
+      },
+      SECRET,
+      NOW,
+    );
+    expect(verifyActivityUndoToken(water, "user-1", SECRET, NOW)).toBeNull();
+    expect(verifyActivityUndoToken(createUndoToken(input, SECRET, NOW), "user-1", SECRET, NOW)).toBeNull();
   });
 });

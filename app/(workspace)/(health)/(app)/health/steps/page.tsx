@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
 import { HealthHeader } from "@/components/health/health-header";
 import { StepsDetailView } from "@/components/health/steps-detail-view";
-import { stepHistoryFrom, stepTarget, summarizeSteps } from "@/lib/health/activity";
+import { mergeableStepEntries, stepHistoryFrom, stepTarget, summarizeSteps } from "@/lib/health/activity";
 import { HEALTH_RANGE_LABELS } from "@/lib/health/constants";
 import { getActivityLogs, getBurnWeight, getHealthProfile } from "@/lib/health/data";
 import { rangeBounds } from "@/lib/health/dates";
@@ -46,6 +46,7 @@ export default async function HealthStepsPage({
         today={today}
         rangeLabel={HEALTH_RANGE_LABELS[range]}
         burnWeight={burnWeight}
+        mergeable={mergeableStepEntries(rows, today)}
       />
     </>
   );

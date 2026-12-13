@@ -7,7 +7,7 @@ import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { getCurrentUserId } from "@/lib/auth-session";
-import { checkActivityConsistency } from "@/lib/health/activity";
+import { checkActivityConsistency, describeActivity } from "@/lib/health/activity";
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
 import { HEALTH_LIMITS, type FoodImportFormat, type Sex } from "@/lib/health/constants";
 import { getHealthProfile } from "@/lib/health/data";
@@ -20,6 +20,7 @@ import {
 } from "@/lib/health/food-import";
 import { importFoodRows, type FoodImportReport } from "@/lib/health/food-import-service";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
+import { isIsoDate } from "@/lib/health/dates";
 import { MASS_UNIT_VALUES, NUTRIENT_KEYS, NUTRIENTS, type MassUnit } from "@/lib/health/nutrients";
 import {
   addActivityCore,
@@ -27,17 +28,21 @@ import {
   applyRecalculatedTargetsCore,
   createCustomFoodCore,
   createMealLogCore,
+  deleteActivityCore,
   deleteBodyMetricCore,
   deleteFoodEntryCore,
   deleteMealLogCore,
   deleteWaterCore,
   HealthMutationError,
+  mergeStepEntriesCore,
+  restoreActivityCore,
   restoreFoodEntryCore,
   restoreWaterCore,
   saveBodyMetricCore,
   saveOnboardingCore,
-  updateFoodEntryCore,
+  toDeletedActivity,
   updateActivityCore,
+  updateFoodEntryCore,
   updateHealthSettingsCore,
   updateMealLogCore,
   updateWaterCore,
@@ -68,9 +73,11 @@ import {
 } from "@/lib/health/schemas";
 import { getHealthToday, getLatestAllowedLogDate } from "@/lib/health/today";
 import {
+  createActivityUndoToken,
   createUndoToken,
   createWaterUndoToken,
   undoSecret,
+  verifyActivityUndoToken,
   verifyUndoToken,
   verifyWaterUndoToken,
 } from "@/lib/health/undo-token";
@@ -638,4 +645,76 @@ export async function updateActivity(formData: FormData): Promise<HealthActionRe
   } catch (error) {
     return fromMutationError(error);
   }
+}
+
+export type DeleteActivityData = { label: string; logDate: string; undoToken: string };
+
+// Deletes one entry. The returned token lets restoreActivity put it back
+// exactly (same id, values and times) for a short while.
+export async function deleteActivity(id: string): Promise<HealthActionResult<DeleteActivityData>> {
+  const userId = await getCurrentUserId();
+  const parsedId = recordId.safeParse(id);
+  if (!parsedId.success) return invalid({}, "That entry no longer exists.");
+  try {
+    const deleted = await deleteActivityCore(userId, parsedId.data);
+    revalidateHealth();
+    const row = toDeletedActivity(deleted);
+    return {
+      ok: true,
+      data: {
+        label: describeActivity(row),
+        logDate: row.logDate,
+        undoToken: createActivityUndoToken({ userId, restore: [row], remove: null }, undoSecret()),
+      },
+    };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+const mergeStepsInput = z.object({
+  logDate: z.string().refine(isIsoDate, "Choose a valid date."),
+  ids: z.array(recordId).min(2).max(100),
+});
+
+export type MergeStepsData = { id: string; steps: number; count: number; undoToken: string };
+
+// Merges a day's steps-only entries into one (HT-ACT-06). Undo removes the
+// merged row and restores the originals.
+export async function mergeStepEntries(input: { logDate: string; ids: string[] }): Promise<HealthActionResult<MergeStepsData>> {
+  const userId = await getCurrentUserId();
+  const parsed = mergeStepsInput.safeParse(input);
+  if (!parsed.success) return invalid({}, "There's nothing to merge: it takes two or more step entries.");
+  try {
+    const today = await getLatestAllowedLogDate();
+    const merged = await mergeStepEntriesCore(userId, parsed.data, today);
+    revalidateHealth();
+    return {
+      ok: true,
+      data: {
+        id: merged.id,
+        steps: merged.steps,
+        count: merged.merged.length,
+        undoToken: createActivityUndoToken(
+          { userId, restore: merged.merged.map(toDeletedActivity), remove: merged.id },
+          undoSecret(),
+        ),
+      },
+    };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function restoreActivity(undoToken: string): Promise<HealthActionResult> {
+  const userId = await getCurrentUserId();
+  const payload = verifyActivityUndoToken(undoToken, userId, undoSecret());
+  if (!payload) return invalid({}, "That can no longer be undone.");
+  try {
+    await restoreActivityCore(userId, payload);
+  } catch (error) {
+    return fromMutationError(error);
+  }
+  revalidateHealth();
+  return { ok: true, data: undefined };
 }

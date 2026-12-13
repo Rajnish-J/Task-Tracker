@@ -7,7 +7,9 @@ import {
   formatKm,
   formatMinutes,
   incompatibleFields,
+  mergeableStepEntries,
   parseActivityTypeFilter,
+  planStepMerge,
   stepHistoryFrom,
   stepTarget,
   suggestDistanceKm,
@@ -464,5 +466,120 @@ describe("activity consistency rules (HT-ACT-05)", () => {
 
   it("needs notes for other", () => {
     expect(errorsOf({ type: "other", durationMin: "30", notes: "  " })).toEqual({ notes: ACTIVITY_REQUIRED_MESSAGES.otherNotes });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// HT-ACT-06 · Edit, delete and daily merge
+// ---------------------------------------------------------------------------
+
+describe("planStepMerge (HT-ACT-06)", () => {
+  const options = { today: TODAY, weightKg: 70 };
+
+  it("sums steps, duration and distance into one row", () => {
+    const plan = planStepMerge(
+      [
+        row(TODAY, { steps: 3000, durationMin: 30, distanceKm: 2.4 }),
+        row(TODAY, { steps: 4500 }),
+        row(TODAY, { steps: 1500, durationMin: 15, distanceKm: 1.25, notes: "Evening" }),
+      ],
+      options,
+    );
+    expect(plan).toEqual({
+      ok: true,
+      merged: {
+        logDate: TODAY,
+        type: "walking",
+        steps: 9000,
+        durationMin: 45,
+        distanceKm: 3.65,
+        intensity: "moderate",
+        // Recomputed from the merged 45 minutes of moderate walking.
+        caloriesBurned: 184,
+        caloriesBurnedManual: false,
+        notes: "Evening",
+      },
+    });
+  });
+
+  it("keeps a manual burn only when every merged row shares it", () => {
+    const shared = planStepMerge(
+      [
+        row(TODAY, { steps: 3000, caloriesBurned: 150, caloriesBurnedManual: true }),
+        row(TODAY, { steps: 4000, caloriesBurned: 150, caloriesBurnedManual: true }),
+      ],
+      options,
+    );
+    expect(shared.ok && shared.merged).toMatchObject({ caloriesBurned: 150, caloriesBurnedManual: true });
+
+    const mixed = planStepMerge(
+      [
+        row(TODAY, { steps: 3000, durationMin: 30, caloriesBurned: 150, caloriesBurnedManual: true }),
+        row(TODAY, { steps: 4000, durationMin: 30, caloriesBurned: 999, caloriesBurnedManual: true }),
+      ],
+      options,
+    );
+    expect(mixed.ok && mixed.merged).toMatchObject({ caloriesBurned: 245, caloriesBurnedManual: false });
+  });
+
+  it("keeps an estimate from steps when one of the rows asked for it", () => {
+    const plan = planStepMerge(
+      [row(TODAY, { steps: 3000, caloriesBurned: 123 }), row(TODAY, { steps: 3000 })],
+      options,
+    );
+    // 6,000 steps = 60 minutes of moderate walking.
+    expect(plan.ok && plan.merged.caloriesBurned).toBe(245);
+  });
+
+  it("gives no burn when none was asked for and there's no duration", () => {
+    const plan = planStepMerge([row(TODAY, { steps: 3000 }), row(TODAY, { steps: 3000 })], options);
+    expect(plan.ok && plan.merged).toMatchObject({ caloriesBurned: null, durationMin: null, distanceKm: null });
+  });
+
+  it("refuses workouts, single rows, future dates and mixed days", () => {
+    expect(planStepMerge([row(TODAY, { steps: 3000 })], options).ok).toBe(false);
+    expect(
+      planStepMerge([row(TODAY, { steps: 3000 }), row(TODAY, { type: "gym", durationMin: 30 })], options),
+    ).toMatchObject({ ok: false, message: expect.stringContaining("Workouts can't be merged") });
+    expect(planStepMerge([row(day(1), { steps: 3000 }), row(day(1), { steps: 3000 })], options)).toMatchObject({
+      ok: false,
+      message: "Entries on future dates can't be merged.",
+    });
+    expect(planStepMerge([row(day(0), { steps: 3000 }), row(day(-1), { steps: 3000 })], options).ok).toBe(false);
+  });
+
+  it("refuses a merge whose result breaks a rule", () => {
+    // 10,000 steps in 20 minutes is 500 steps a minute.
+    const plan = planStepMerge(
+      [row(TODAY, { steps: 8000 }), row(TODAY, { steps: 2000, durationMin: 20 })],
+      options,
+    );
+    expect(plan).toMatchObject({
+      ok: false,
+      message:
+        "Only some of these entries have a duration, so the merged entry would count 500 steps a minute. Add a duration to each entry first, or leave them separate.",
+    });
+    expect(planStepMerge([row(TODAY, { steps: 60000 }), row(TODAY, { steps: 50000 })], options).ok).toBe(false);
+  });
+
+  it("merges mixed types as walking and mixed intensities as moderate", () => {
+    const plan = planStepMerge(
+      [
+        row(TODAY, { type: "running", steps: 4000, durationMin: 25, intensity: "high" }),
+        row(TODAY, { type: "walking", steps: 2000, durationMin: 25, intensity: "low" }),
+      ],
+      options,
+    );
+    expect(plan.ok && plan.merged).toMatchObject({ type: "walking", intensity: "moderate" });
+  });
+
+  it("lists a day's step entries oldest first, leaving workouts out", () => {
+    const rows = [
+      row(TODAY, { steps: 1000, createdAt: `${TODAY}T18:00:00.000Z` }),
+      row(TODAY, { type: "gym", durationMin: 30 }),
+      row(TODAY, { steps: 2000, createdAt: `${TODAY}T07:00:00.000Z` }),
+      row(day(-1), { steps: 5000 }),
+    ];
+    expect(mergeableStepEntries(rows, TODAY).map((entry) => entry.steps)).toEqual([2000, 1000]);
   });
 });
