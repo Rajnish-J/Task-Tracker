@@ -1,17 +1,21 @@
 "use client";
 
+import { AccountMenu, type AccountMenuUser } from "@/components/account-menu";
 import { HeaderNotificationBell } from "@/components/header-notification-bell";
 import { useHeaderSlots } from "@/components/header-slots";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 
 // App-wide top bar, sticky above every page's own content. Owns the sidebar
 // toggle and the current page's breadcrumb (published via HeaderBreadcrumb),
-// plus notifications and any page-specific trailing action (HeaderTrailing).
+// plus notifications, any page-specific trailing action (HeaderTrailing) and
+// the account menu.
 export function SiteHeader({
   unreadCount,
+  user,
 }: {
   basePath: string;
   unreadCount: number;
+  user: AccountMenuUser;
 }) {
   const { breadcrumb, trailing } = useHeaderSlots();
 
@@ -28,6 +32,7 @@ export function SiteHeader({
       <div className="flex shrink-0 items-center gap-1">
         <HeaderNotificationBell unreadCount={unreadCount} />
         {trailing}
+        <AccountMenu user={user} unreadCount={unreadCount} />
       </div>
     </header>
   );

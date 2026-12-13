@@ -1,3 +1,4 @@
+import type { AccountMenuUser } from "@/components/account-menu";
 import { AppDock } from "@/components/app-dock";
 import { AppSidebar } from "@/components/app-sidebar";
 import { ChatWidget } from "@/components/chat/chat-widget";
@@ -19,6 +20,7 @@ type AppShellProps = {
   role?: "owner" | "member" | null;
   teams: SwitcherTeam[];
   unreadCount: number;
+  user: AccountMenuUser;
   // Personal space only — the assistant cannot see team boards.
   recentChats?: RecentConversation[];
 };
@@ -32,6 +34,7 @@ export function AppShell({
   role = null,
   teams,
   unreadCount,
+  user,
   recentChats,
 }: AppShellProps) {
   return (
@@ -51,7 +54,6 @@ export function AppShell({
             ungroupedProjects={ungroupedProjects}
             sectionOptions={sectionOptions}
             teams={teams}
-            unreadCount={unreadCount}
             recentChats={recentChats}
           />
           {/* h-svh (not min-h-svh) is load-bearing: every page's own root
@@ -68,7 +70,7 @@ export function AppShell({
               supplies the gap on the left), so the height is clamped to the
               viewport minus 2rem instead of h-svh. */}
           <SidebarInset className="h-svh min-w-0 overflow-hidden bg-transparent md:my-4 md:mr-4 md:h-[calc(100svh-2rem)] md:rounded-2xl md:border md:border-border/70 md:bg-background/80 md:shadow-lg md:shadow-black/5 md:backdrop-blur-xl dark:md:shadow-black/30">
-            <SiteHeader basePath={teamId ? `/teams/${teamId}` : ""} unreadCount={unreadCount} />
+            <SiteHeader basePath={teamId ? `/teams/${teamId}` : ""} unreadCount={unreadCount} user={user} />
             {children}
           </SidebarInset>
           {/* Phones: the floating dock replaces the sidebar's top-level links;

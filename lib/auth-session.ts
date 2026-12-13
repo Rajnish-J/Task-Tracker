@@ -21,6 +21,7 @@ export async function getCurrentUser(): Promise<{
   id: string;
   email: string;
   name: string;
+  image: string | null;
 }> {
   const session = await auth.api.getSession({ headers: await headers() });
   if (!session) {
@@ -30,5 +31,6 @@ export async function getCurrentUser(): Promise<{
     id: session.user.id,
     email: session.user.email,
     name: session.user.name,
+    image: session.user.image ?? null,
   };
 }

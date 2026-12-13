@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { HeartPulse, LayoutDashboard, MoonStar, SunMedium } from "lucide-react";
 
-import { HealthProfileChip } from "@/components/health/health-profile-chip";
 import { useTheme } from "@/components/theme-provider";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -159,7 +158,6 @@ export function HealthRail({ className }: { className?: string }) {
             <LayoutDashboard className="size-5" />
           </Link>
         </RailTooltip>
-        <HealthProfileChip side="right" align="end" />
       </div>
     </nav>
   );

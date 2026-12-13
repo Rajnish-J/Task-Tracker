@@ -18,7 +18,6 @@ import { CreateSectionDialog } from "@/components/create-section-dialog";
 import { NavChats } from "@/components/nav-chats";
 import { NavProjects } from "@/components/nav-projects";
 import { NavSections } from "@/components/nav-sections";
-import { NavUser } from "@/components/nav-user";
 import { useCanManageStructure, useSpace } from "@/components/space-context";
 import { SpaceSwitcher, type SwitcherTeam } from "@/components/space-switcher";
 import { Button } from "@/components/ui/button";
@@ -40,7 +39,6 @@ type AppSidebarProps = React.ComponentProps<typeof Sidebar> & {
   ungroupedProjects: SectionProject[];
   sectionOptions: { id: string; label: string }[];
   teams: SwitcherTeam[];
-  unreadCount: number;
   // Personal space only; undefined inside a team.
   recentChats?: RecentConversation[];
 };
@@ -50,7 +48,6 @@ export function AppSidebar({
   ungroupedProjects,
   sectionOptions,
   teams,
-  unreadCount,
   recentChats,
   ...props
 }: AppSidebarProps) {
@@ -137,7 +134,7 @@ export function AppSidebar({
               </SidebarMenuButton>
             </SidebarMenuItem>
           )}
-          {/* Personal "Account settings" already lives in the profile menu (NavUser);
+          {/* Personal "Account settings" already lives in the account menu (AccountMenu, in the header);
               team settings is distinct (member/invite management), so it keeps its own entry. */}
           {teamId ? (
             <SidebarMenuItem>
@@ -185,9 +182,6 @@ export function AppSidebar({
               </SidebarMenuButton>
             </SidebarMenuItem>
           ) : null}
-          <SidebarMenuItem>
-            <NavUser unreadCount={unreadCount} />
-          </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
       <SidebarRail />
