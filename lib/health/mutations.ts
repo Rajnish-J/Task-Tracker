@@ -474,12 +474,12 @@ export async function updateMealLogCore(userId: string, values: MealLogValues): 
     await tx
       .update(mealLogs)
       .set({ logDate: values.logDate, mealType: values.mealType, notes: values.notes })
-      .where(eq(mealLogs.id, mealLogId));
+      .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)));
     for (const update of updates) {
-      await tx.update(foodEntries).set(update.set).where(eq(foodEntries.id, update.id));
+      await tx.update(foodEntries).set(update.set).where(and(eq(foodEntries.id, update.id), eq(foodEntries.userId, userId)));
     }
     const removed = existing.filter((entry) => !kept.has(entry.id)).map((entry) => entry.id);
-    if (removed.length > 0) await tx.delete(foodEntries).where(inArray(foodEntries.id, removed));
+    if (removed.length > 0) await tx.delete(foodEntries).where(and(inArray(foodEntries.id, removed), eq(foodEntries.userId, userId)));
     if (inserts.length > 0) await tx.insert(foodEntries).values(inserts);
 
     return { mealLogId, entryCount: values.entries.length, duplicate: false };
@@ -546,13 +546,13 @@ async function mealFor(tx: Tx, userId: string, logDate: string, mealType: MealTy
 }
 
 // A meal with no entries left is deleted (it owns nothing else).
-async function deleteMealIfEmpty(tx: Tx, mealLogId: string): Promise<boolean> {
+async function deleteMealIfEmpty(tx: Tx, userId: string, mealLogId: string): Promise<boolean> {
   const [{ remaining }] = await tx
     .select({ remaining: count() })
     .from(foodEntries)
     .where(eq(foodEntries.mealLogId, mealLogId));
   if (remaining > 0) return false;
-  await tx.delete(mealLogs).where(eq(mealLogs.id, mealLogId));
+  await tx.delete(mealLogs).where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)));
   return true;
 }
 
@@ -634,9 +634,9 @@ export async function updateFoodEntryCore(userId: string, values: UpdateFoodEntr
         ...(food ? { foodName: food.name, brand: food.brand } : {}),
         ...snapshot,
       })
-      .where(eq(foodEntries.id, entry.id));
+      .where(and(eq(foodEntries.id, entry.id), eq(foodEntries.userId, userId)));
 
-    const movedFromDeletedMeal = mealLogId !== meal.id ? await deleteMealIfEmpty(tx, meal.id) : false;
+    const movedFromDeletedMeal = mealLogId !== meal.id ? await deleteMealIfEmpty(tx, userId, meal.id) : false;
     return { entryId: entry.id, mealLogId, movedFromDeletedMeal };
   });
 }
@@ -653,8 +653,8 @@ export async function deleteFoodEntryCore(userId: string, entryId: string): Prom
   return db.transaction(async (tx) => {
     await lockUserMeals(tx, userId);
     const { entry, meal } = await loadOwnedEntry(tx, userId, entryId);
-    await tx.delete(foodEntries).where(eq(foodEntries.id, entry.id));
-    const mealDeleted = await deleteMealIfEmpty(tx, meal.id);
+    await tx.delete(foodEntries).where(and(eq(foodEntries.id, entry.id), eq(foodEntries.userId, userId)));
+    const mealDeleted = await deleteMealIfEmpty(tx, userId, meal.id);
     return {
       entry: {
         ...pickNutrients(entry),
@@ -929,7 +929,7 @@ export async function updateWaterCore(userId: string, values: UpdateWaterValues)
     const others = (await waterDayTotal(tx, userId, row.logDate)) - row.amountMl;
     const cap = assertWaterDailyCap(others, amountMl);
 
-    await tx.update(waterLogs).set({ amountMl }).where(eq(waterLogs.id, row.id));
+    await tx.update(waterLogs).set({ amountMl }).where(and(eq(waterLogs.id, row.id), eq(waterLogs.userId, userId)));
     return {
       id: row.id,
       logDate: row.logDate,
@@ -946,7 +946,7 @@ export async function deleteWaterCore(userId: string, id: string): Promise<Water
   return db.transaction(async (tx) => {
     await lockUserWater(tx, userId);
     const row = await loadOwnedWater(tx, userId, id);
-    await tx.delete(waterLogs).where(eq(waterLogs.id, row.id));
+    await tx.delete(waterLogs).where(and(eq(waterLogs.id, row.id), eq(waterLogs.userId, userId)));
     return row;
   });
 }
@@ -1102,7 +1102,7 @@ export async function updateActivityCore(userId: string, values: ActivityLogValu
     const [updated] = await tx
       .update(activityLogs)
       .set(activityColumns(values, weightKg))
-      .where(eq(activityLogs.id, row.id))
+      .where(and(eq(activityLogs.id, row.id), eq(activityLogs.userId, userId)))
       .returning();
     return toSavedActivity(updated);
   });
@@ -1113,7 +1113,7 @@ export async function deleteActivityCore(userId: string, id: string): Promise<Ac
   return db.transaction(async (tx) => {
     await lockUserActivity(tx, userId);
     const row = await loadOwnedActivity(tx, userId, id);
-    await tx.delete(activityLogs).where(eq(activityLogs.id, row.id));
+    await tx.delete(activityLogs).where(and(eq(activityLogs.id, row.id), eq(activityLogs.userId, userId)));
     return row;
   });
 }
