@@ -7,6 +7,7 @@ import { toast } from "sonner";
 
 import { deleteActivity, restoreActivity } from "@/app/health-actions";
 import { ActivityEditDialog } from "@/components/health/activity-log-dialog";
+import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -56,6 +57,11 @@ export function ActivityEntriesTable({
   burnWeight: BurnWeight;
 }) {
   const [editing, setEditing] = React.useState<ActivityEntryRow | null>(null);
+  // `?entry=<id>` opens that entry's editor when it's in this table (spec 9
+  // HT-ADD-06); closing removes the param.
+  const [entryParam, clearEntryParam] = useHealthDeepLink("entry");
+  const linked = entryParam ? (entries.find((entry) => entry.id === entryParam) ?? null) : null;
+  const editorEntry = editing ?? linked;
 
   return (
     <>
@@ -92,11 +98,15 @@ export function ActivityEntriesTable({
         </Table>
       </ScrollArea>
       <ActivityEditDialog
-        entry={editing}
+        entry={editorEntry}
         today={today}
         burnWeight={burnWeight}
-        open={editing !== null}
-        onOpenChange={(open) => !open && setEditing(null)}
+        open={editorEntry !== null}
+        onOpenChange={(open) => {
+          if (open) return;
+          setEditing(null);
+          if (entryParam) clearEntryParam();
+        }}
       />
     </>
   );

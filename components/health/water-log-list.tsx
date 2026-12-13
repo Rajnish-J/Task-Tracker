@@ -7,6 +7,7 @@ import { GlassWater, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { deleteWater, restoreWater } from "@/app/health-actions";
+import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
 import { WaterEditDialog } from "@/components/health/water-log-dialog";
 import { WaterPresetButtons } from "@/components/health/water-quick-add";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,13 @@ export function WaterLogList({
 }) {
   const [editing, setEditing] = React.useState<WaterEntryRow | null>(null);
   const count = groups.reduce((sum, group) => sum + group.entries.length, 0);
+  // `?entry=<id>` opens that drink's editor when it's in the range (spec 9
+  // HT-ADD-06); closing removes the param.
+  const [entryParam, clearEntryParam] = useHealthDeepLink("entry");
+  const linked = entryParam
+    ? (groups.flatMap((group) => group.entries).find((entry) => entry.id === entryParam) ?? null)
+    : null;
+  const editorEntry = editing ?? linked;
 
   return (
     <Card className="bg-card/80 backdrop-blur">
@@ -90,7 +98,15 @@ export function WaterLogList({
           ))
         )}
       </CardContent>
-      <WaterEditDialog entry={editing} open={editing !== null} onOpenChange={(open) => !open && setEditing(null)} />
+      <WaterEditDialog
+        entry={editorEntry}
+        open={editorEntry !== null}
+        onOpenChange={(open) => {
+          if (open) return;
+          setEditing(null);
+          if (entryParam) clearEntryParam();
+        }}
+      />
     </Card>
   );
 }

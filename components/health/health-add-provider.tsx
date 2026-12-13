@@ -1,11 +1,12 @@
 "use client";
 
 import * as React from "react";
+import { usePathname } from "next/navigation";
 
 import { HealthAddChooserDialog } from "@/components/health/health-add-chooser";
 import { ADD_REGISTRY, type HealthAddData } from "@/components/health/health-add-registry";
-import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
-import { parseAddParam, type AddKind, type HealthAddTarget } from "@/lib/health/metrics";
+import { useHealthAddParam } from "@/components/health/use-health-add-param";
+import type { AddKind, HealthAddTarget } from "@/lib/health/metrics";
 
 // Owns the one add dialog of the health module (spec 9 HT-ADD-01). Every
 // "+ Add" calls openAdd(); the provider mounts only the requested dialog, so
@@ -41,25 +42,18 @@ export function HealthAddProvider({ data, children }: { data: HealthAddData; chi
   const returnFocus = React.useRef<HTMLElement | null>(null);
   const lastOpenAt = React.useRef(0);
 
-  // `?add=<kind>` opens its dialog once, after mount (never during the server
-  // render). The consumed value is remembered so a re-render doesn't reopen
-  // it; closing removes the param and keeps the range.
-  const [addParam, clearAddParam] = useHealthDeepLink("add");
-  const consumedParam = React.useRef<string | null>(null);
-  React.useEffect(() => {
-    if (addParam === null) {
-      consumedParam.current = null;
-      return;
-    }
-    if (consumedParam.current === addParam) return;
-    consumedParam.current = addParam;
-    const target = parseAddParam(addParam);
-    if (!target) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- opening from the URL has to wait for mount
+  // `?add=<kind>` (HT-ADD-06). On the dashboard it opens the chooser already
+  // on that form, so Back leads to "What are you adding?"; on a metric page
+  // it opens the form directly, whatever the page (`/health/carbs?add=food`).
+  const pathname = usePathname();
+  const onDashboard = pathname === "/health";
+  const clearAddParam = useHealthAddParam((target) =>
     setState((current) =>
-      current.status === "idle" ? { status: "open", step: "form", target, fromChooser: false, fromLink: true } : current,
-    );
-  }, [addParam]);
+      current.status === "idle"
+        ? { status: "open", step: "form", target, fromChooser: onDashboard, fromLink: true }
+        : current,
+    ),
+  );
 
   const openAdd = React.useCallback((target?: HealthAddTarget) => {
     const now = Date.now();

@@ -5,10 +5,10 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { buildHealthHref } from "@/lib/health/range";
 
-// Reads one query param that opens a dialog (`?add=food`, `?entry=<id>`) and
-// returns a function that removes it again, keeping every other param (the
-// range in particular) and the scroll position. Spec 9's deep-link hook
-// generalises this.
+// Reads one query param that opens a dialog (`?entry=<id>`, `?food=<id>`)
+// and returns a function that removes it again, keeping every other param
+// (the range in particular) and the scroll position. `?add=` goes through
+// useHealthAddParam (spec 9 HT-ADD-06), which builds on this.
 export function useHealthDeepLink(key: string): [value: string | null, clear: () => void] {
   const router = useRouter();
   const pathname = usePathname();
