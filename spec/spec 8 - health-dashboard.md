@@ -412,7 +412,13 @@ Below the charts, a compact three-column panel shows the latest food, water, and
    - `getHealthRecentActivity(today)` makes bounded queries for today's meals (up to 5), the last 5 drinks and the last 3 activity entries. The latest weigh-in reuses `getLatestBodyMetric`.
    - Times are formatted on the server in the user's health timezone.
    - The panel is hidden when nothing has ever been logged.
-10. **Detail-page helpers.** `getDailyNutrition(date)` and `getHealthEntries({ metric, range, limit })` are in `lib/health/data.ts` and reuse the existing loaders. No page uses them yet.
+10. **Dashboard / Cards views** (added in review).
+    - Tabs beside the range summary let the user choose the layout:
+      - **Dashboard:** the goal and insights row, the charts and the recent panel.
+      - **Cards:** the 11 metric cards.
+    - Both views come from the same data. Switching is instant and saves the pick in the `health-dashboard-view` cookie, so the server and `loading.tsx` render the chosen view directly next time. The default is Dashboard.
+    - While a range change is pending, only the active view swaps to its skeleton. The tabs and the summary stay.
+11. **Detail-page helpers.** `getDailyNutrition(date)` and `getHealthEntries({ metric, range, limit })` are in `lib/health/data.ts` and reuse the existing loaders. No page uses them yet.
 
 ### Verified
 

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { Plus } from "lucide-react";
 
 import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
@@ -8,16 +9,16 @@ import { GoalProgressCard } from "@/components/health/goal-progress-card";
 import { HealthDashboardCharts } from "@/components/health/health-charts";
 import { HealthDashboardCards } from "@/components/health/health-dashboard-cards";
 import { HealthDashboardEmpty } from "@/components/health/health-dashboard-empty";
-import { HealthDashboardSkeleton } from "@/components/health/health-dashboard-skeleton";
+import { HealthDashboardViews } from "@/components/health/health-dashboard-views";
 import { HealthHeader } from "@/components/health/health-header";
 import { HealthInsights } from "@/components/health/health-insights";
 import { HealthRecentActivity } from "@/components/health/health-recent-activity";
 import { HealthRangeSummary } from "@/components/health/health-range-summary";
-import { HealthRangePending } from "@/components/health/health-range-transition";
 import { WaterQuickAddPopover } from "@/components/health/water-quick-add";
 import { Button } from "@/components/ui/button";
 import { HEALTH_PROFILE_DEFAULTS, type HealthGoal } from "@/lib/health/constants";
 import { dashboardCards } from "@/lib/health/dashboard-cards";
+import { HEALTH_DASHBOARD_VIEW_COOKIE, parseHealthDashboardView } from "@/lib/health/dashboard-view";
 import {
   getBurnWeight,
   getDailyInsightTotals,
@@ -45,6 +46,7 @@ export default async function HealthDashboardPage({
 }) {
   const { range } = parseHealthRange((await searchParams).range);
   const today = await getHealthToday();
+  const view = parseHealthDashboardView((await cookies()).get(HEALTH_DASHBOARD_VIEW_COOKIE)?.value);
   const insightFrom = addDaysIso(today, -(INSIGHT_WINDOW_DAYS - 1));
   const [data, profile, history, latest, daily, burnWeight, recentFoods, recent, timeZone] = await Promise.all([
     getHealthDashboardData(range),
@@ -78,6 +80,8 @@ export default async function HealthDashboardPage({
     </Button>
   );
 
+  const empty = <HealthDashboardEmpty rangeLabel={data.range.label} />;
+
   return (
     <>
       <HealthHeader
@@ -85,45 +89,54 @@ export default async function HealthDashboardPage({
         description="Your nutrition, hydration, activity and weight at a glance."
         actions={<HealthAddChooser />}
       />
-      <HealthRangePending fallback={<HealthDashboardSkeleton />}>
-        <HealthRangeSummary range={data.range} className="mb-4" />
-        {data.hasLogs ? (
-          <HealthDashboardCards
-            cards={dashboardCards(data)}
-            range={range}
-            actions={{
-              water: <WaterQuickAddPopover />,
-              steps: <ActivityLogDialog today={today} burnWeight={burnWeight} mode="steps" trigger={addButton("Add steps")} />,
-              activity: (
-                <ActivityLogDialog today={today} burnWeight={burnWeight} mode="workout" trigger={addButton("Add workout")} />
-              ),
-            }}
-          />
-        ) : (
-          <HealthDashboardEmpty rangeLabel={data.range.label} />
-        )}
-        <div className="mt-4 grid gap-4 lg:grid-cols-5">
-          <div className="lg:col-span-3">
-            <GoalProgressCard progress={progress} today={today} latest={toPrefill(latest)} />
-          </div>
-          <div className="lg:col-span-2">
-            <HealthInsights insights={insights} windowDays={INSIGHT_WINDOW_DAYS} />
-          </div>
-        </div>
-        {data.hasLogs ? (
-          <div className="mt-4">
-            <HealthDashboardCharts
-              days={data.days}
-              calorieTarget={data.targets.calories?.value ?? null}
-              waterTargetMl={data.targets.water.value}
-              stepTarget={data.targets.steps.value}
+      <HealthDashboardViews
+        initialView={view}
+        summary={<HealthRangeSummary range={data.range} />}
+        dashboard={
+          <>
+            <div className="grid gap-4 lg:grid-cols-5">
+              <div className="lg:col-span-3">
+                <GoalProgressCard progress={progress} today={today} latest={toPrefill(latest)} />
+              </div>
+              <div className="lg:col-span-2">
+                <HealthInsights insights={insights} windowDays={INSIGHT_WINDOW_DAYS} />
+              </div>
+            </div>
+            <div className="mt-4">
+              {data.hasLogs ? (
+                <HealthDashboardCharts
+                  days={data.days}
+                  calorieTarget={data.targets.calories?.value ?? null}
+                  waterTargetMl={data.targets.water.value}
+                  stepTarget={data.targets.steps.value}
+                />
+              ) : (
+                empty
+              )}
+            </div>
+            <div className="mt-6">
+              <HealthRecentActivity recent={recent} range={range} today={today} timeZone={timeZone} />
+            </div>
+          </>
+        }
+        cards={
+          data.hasLogs ? (
+            <HealthDashboardCards
+              cards={dashboardCards(data)}
+              range={range}
+              actions={{
+                water: <WaterQuickAddPopover />,
+                steps: <ActivityLogDialog today={today} burnWeight={burnWeight} mode="steps" trigger={addButton("Add steps")} />,
+                activity: (
+                  <ActivityLogDialog today={today} burnWeight={burnWeight} mode="workout" trigger={addButton("Add workout")} />
+                ),
+              }}
             />
-          </div>
-        ) : null}
-        <div className="mt-6">
-          <HealthRecentActivity recent={recent} range={range} today={today} timeZone={timeZone} />
-        </div>
-      </HealthRangePending>
+          ) : (
+            empty
+          )
+        }
+      />
       <HealthAddDialogs today={today} burnWeight={burnWeight} recentFoods={recentFoods} latestWeighIn={toPrefill(latest)} />
     </>
   );
