@@ -32,7 +32,9 @@ export function BoardHeaderControls({
         >
           {secondary}
         </div>
-        {primary}
+        {/* `primary` usually arrives from a server component; keying it here
+            keeps React's list-key check quiet without asking callers to. */}
+        <React.Fragment key="primary">{primary}</React.Fragment>
         <Button
           type="button"
           variant="outline"
