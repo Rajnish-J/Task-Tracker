@@ -223,6 +223,24 @@ describe("parseFoodImport: JSON", () => {
     expect(result.errors).toEqual([expect.objectContaining({ row: 2 })]);
   });
 
+  it("accepts different synonyms in different objects, with their own units", () => {
+    const input = JSON.stringify([
+      { food: "Idli", kcal: 132, "Vitamin C (mg)": 1 },
+      { name: "Lemon water", energy_kcal: 20, vitamin_c_mcg: 500, unit: "ml" },
+    ]);
+    const result = parseFoodImport(input, "json");
+    expect(result.errors).toEqual([]);
+    expect(result.rows.map((row) => [row.name, row.calories, row.vitaminCMg])).toEqual([
+      ["Idli", 132, 1],
+      ["Lemon water", 20, 0.5],
+    ]);
+  });
+
+  it("rejects one object giving the same field twice", () => {
+    const result = parseFoodImport(JSON.stringify([{ name: "A", kcal: 1, calories: 2 }]), "json");
+    expect(result.errors).toEqual([expect.objectContaining({ row: 1, field: "calories" })]);
+  });
+
   it("rejects other shapes and invalid JSON", () => {
     expect(parseFoodImport('{"items": []}', "json").errors[0].message).toMatch(/array/);
     expect(parseFoodImport("[{", "json").errors[0].message).toMatch(/valid JSON/);

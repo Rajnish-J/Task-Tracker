@@ -730,9 +730,10 @@ export function parseFoodImport(
 
   // Map every column once.
   const fileErrors: ImportIssue[] = [];
-  const columnField = new Map<number, FieldKey>();
+  // Column index → field and the unit its header names.
+  const columns = new Map<number, { field: FieldKey; unit: HeaderUnit | null; raw: string }>();
   const fieldColumn = new Map<FieldKey, string>();
-  const plan: ColumnPlan = { units: {} };
+  const unitless = new Set<NutrientKey>();
   const unknownColumns: string[] = [];
   table.headers.forEach((raw, index) => {
     if (raw.trim() === "") return;
@@ -750,7 +751,10 @@ export function parseFoodImport(
       return;
     }
     const previous = fieldColumn.get(header.field);
-    if (previous !== undefined) {
+    // JSON objects may name a field differently from one another ("kcal" in
+    // one, "energy_kcal" in the next), so there a clash only matters when
+    // one object has both; CSV columns apply to every row.
+    if (previous !== undefined && format === "csv") {
       fileErrors.push({
         row: 0,
         field: raw,
@@ -758,11 +762,9 @@ export function parseFoodImport(
       });
       return;
     }
-    fieldColumn.set(header.field, raw);
-    columnField.set(index, header.field);
-    if ((NUTRIENT_KEYS as readonly string[]).includes(header.field)) {
-      plan.units[header.field as NutrientKey] = header.unit;
-    }
+    if (previous === undefined) fieldColumn.set(header.field, raw);
+    columns.set(index, { field: header.field, unit: header.unit, raw });
+    if (NUTRIENTS[header.field as NutrientKey]?.micro && !header.unit) unitless.add(header.field as NutrientKey);
   });
   if (!fieldColumn.has("name")) {
     fileErrors.push({ row: 0, field: "name", message: 'No name column found (expected "name", "food", "item" or "dish").' });
@@ -772,9 +774,7 @@ export function parseFoodImport(
   }
   if (fileErrors.length > 0) return emptyResult(fileErrors, table.rows.length);
 
-  const unitlessColumns = NUTRIENT_KEYS.filter(
-    (key) => NUTRIENTS[key].micro && fieldColumn.has(key) && !plan.units[key],
-  );
+  const unitlessColumns = NUTRIENT_KEYS.filter((key) => unitless.has(key));
 
   // Rows.
   const errors: ImportIssue[] = [];
@@ -798,7 +798,26 @@ export function parseFoodImport(
       continue;
     }
     const values: Partial<Record<FieldKey, unknown>> = {};
-    for (const [index, field] of columnField) values[field] = cells[`${index}`];
+    const plan: ColumnPlan = { units: {} };
+    const source = new Map<FieldKey, string>();
+    let clash: ImportIssue | null = null;
+    for (const [index, column] of columns) {
+      const cell = cells[`${index}`];
+      if (cell === undefined) continue;
+      const earlier = source.get(column.field);
+      if (earlier !== undefined) {
+        clash ??= { row, field: column.raw, message: `"${earlier}" and "${column.raw}" both give ${FIELD_IMPORT_KEYS[column.field]}. Keep one.` };
+        continue;
+      }
+      source.set(column.field, column.raw);
+      values[column.field] = cell;
+      if (column.field in NUTRIENTS) plan.units[column.field as NutrientKey] = column.unit;
+    }
+    if (clash) {
+      errors.push(clash);
+      errorRowSet.add(row);
+      continue;
+    }
 
     const result = validateFoodRow({ row, values }, plan, options);
     warnings.push(...result.warnings);
