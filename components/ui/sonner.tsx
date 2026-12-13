@@ -11,6 +11,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={resolvedTheme}
       className="toaster group"
+      // On phones, toasts sit above the floating dock (see FloatingDock).
+      mobileOffset={{ bottom: "var(--dock-clearance)" }}
       style={
         {
           "--normal-bg": "var(--popover)",

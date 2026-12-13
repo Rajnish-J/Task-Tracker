@@ -87,7 +87,7 @@ export function TeamsView({
         ) : null}
       </header>
 
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="max-md:pb-(--dock-clearance)">
       <div className="flex min-h-full flex-col p-4 md:p-6">
         {teams.length === 0 ? (
           <div className="flex flex-1 items-center justify-center">

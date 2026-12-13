@@ -241,7 +241,7 @@ export function SettingsView({
         </div>
       </header>
 
-      <ScrollArea className="min-h-0 flex-1">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="max-md:pb-(--dock-clearance)">
       <Tabs defaultValue="general" className="w-full p-4 md:p-6">
         <TabsList>
           <TabsTrigger value="general">General</TabsTrigger>
