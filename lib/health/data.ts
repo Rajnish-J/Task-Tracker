@@ -13,12 +13,16 @@ import {
   mealLogs,
   waterLogs,
   type BodyMetric,
+  type FoodEntry,
   type FoodImportBatch,
   type HealthProfile,
+  type MealLog,
 } from "@/lib/db/schema";
-import type { FoodBaseUnit, FoodCategory } from "@/lib/health/constants";
-import type { FoodSearchResult } from "@/lib/health/food-ranking";
+import type { FoodBaseUnit, FoodCategory, FoodEntryUnit, MealType } from "@/lib/health/constants";
+import { escapeLike, normalizeSearchQuery, type FoodSearchResult } from "@/lib/health/food-ranking";
 import { eachDayIso } from "@/lib/health/dates";
+import { pickNutrients, type Nutrients } from "@/lib/health/nutrients";
+import type { MealForEdit, NutritionEntryRow } from "@/lib/health/nutrition";
 import type { DailyTotals, WeightPoint } from "@/lib/health/progress";
 
 // Read helpers for the health module. Every function derives the user from the
@@ -184,4 +188,256 @@ export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[
     baseUnit: row.baseUnit as FoodBaseUnit,
     isCustom: ownerUserId !== null,
   }));
+});
+
+// One page of the foods the user can see, for the "All foods" browser:
+// filtered by a search term (substring of searchText, so names, brands and
+// aliases all match), a category and an owner scope, and ordered by name.
+export type FoodCatalogScope = "all" | "catalog" | "custom";
+
+export type FoodCatalogPage = {
+  rows: FoodSearchResult[];
+  total: number;
+  page: number;
+  pageCount: number;
+  pageSize: number;
+};
+
+export const getFoodCatalogPage = cache(
+  async (filters: {
+    query: string | null;
+    category: FoodCategory | null;
+    scope: FoodCatalogScope;
+    page: number;
+    pageSize: number;
+  }): Promise<FoodCatalogPage> => {
+    const userId = await getCurrentUserId();
+    const visible =
+      filters.scope === "catalog"
+        ? isNull(foodItems.ownerUserId)
+        : filters.scope === "custom"
+          ? eq(foodItems.ownerUserId, userId)
+          : or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId));
+    const query = normalizeSearchQuery(filters.query);
+    const where = and(
+      visible,
+      filters.category ? eq(foodItems.category, filters.category) : undefined,
+      query ? sql`${foodItems.searchText} ilike ${`%${escapeLike(query)}%`} escape '\\'` : undefined,
+    );
+
+    const total = await db.$count(foodItems, where);
+    const pageCount = Math.max(1, Math.ceil(total / filters.pageSize));
+    const page = Math.min(Math.max(1, filters.page), pageCount);
+
+    const rows = await db
+      .select({
+        id: foodItems.id,
+        name: foodItems.name,
+        brand: foodItems.brand,
+        category: foodItems.category,
+        baseUnit: foodItems.baseUnit,
+        servingLabel: foodItems.servingLabel,
+        servingSizeG: foodItems.servingSizeG,
+        calories: foodItems.calories,
+        proteinG: foodItems.proteinG,
+        carbsG: foodItems.carbsG,
+        sugarG: foodItems.sugarG,
+        fatG: foodItems.fatG,
+        fiberG: foodItems.fiberG,
+        ownerUserId: foodItems.ownerUserId,
+      })
+      .from(foodItems)
+      .where(where)
+      .orderBy(asc(foodItems.nameNormalized), asc(foodItems.brand), asc(foodItems.id))
+      .limit(filters.pageSize)
+      .offset((page - 1) * filters.pageSize);
+
+    return {
+      rows: rows.map(({ ownerUserId, ...row }) => ({
+        ...row,
+        category: row.category as FoodCategory,
+        baseUnit: row.baseUnit as FoodBaseUnit,
+        isCustom: ownerUserId !== null,
+      })),
+      total,
+      page,
+      pageCount,
+      pageSize: filters.pageSize,
+    };
+  },
+);
+
+// Everything the food detail dialog shows: every nutrient per 100 g/ml plus
+// where the values came from. Null when the id is unknown or belongs to
+// another user's custom food.
+export type FoodDetail = {
+  id: string;
+  name: string;
+  brand: string | null;
+  category: FoodCategory;
+  cuisine: string;
+  baseUnit: FoodBaseUnit;
+  servingLabel: string | null;
+  servingSizeG: number | null;
+  source: string | null;
+  sourceRef: string | null;
+  isVerified: boolean;
+  isCustom: boolean;
+  nutrients: Nutrients;
+};
+
+export const getFoodDetail = cache(async (foodItemId: string): Promise<FoodDetail | null> => {
+  if (!foodItemId || foodItemId.length > 64) return null;
+  const userId = await getCurrentUserId();
+  const [food] = await db
+    .select()
+    .from(foodItems)
+    .where(
+      and(eq(foodItems.id, foodItemId), or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId))),
+    )
+    .limit(1);
+  if (!food) return null;
+  return {
+    id: food.id,
+    name: food.name,
+    brand: food.brand,
+    category: food.category as FoodCategory,
+    cuisine: food.cuisine,
+    baseUnit: food.baseUnit as FoodBaseUnit,
+    servingLabel: food.servingLabel,
+    servingSizeG: food.servingSizeG,
+    source: food.source,
+    sourceRef: food.sourceRef,
+    isVerified: food.isVerified,
+    isCustom: food.ownerUserId !== null,
+    nutrients: pickNutrients(food),
+  };
+});
+
+// ---------------------------------------------------------------------------
+// Nutrition (spec 5)
+// ---------------------------------------------------------------------------
+
+// The catalog food behind an entry, in the search-result shape the quantity
+// input needs; null once the food has left the catalog (or is no longer
+// visible to this user).
+export type EntryFood = FoodSearchResult | null;
+
+export type NutritionEntryWithFood = NutritionEntryRow & { food: EntryFood };
+
+const entryFoodColumns = {
+  foodId: foodItems.id,
+  foodOwner: foodItems.ownerUserId,
+  foodCategory: foodItems.category,
+  foodBaseUnit: foodItems.baseUnit,
+  foodServingLabel: foodItems.servingLabel,
+  foodServingSizeG: foodItems.servingSizeG,
+  foodCalories: foodItems.calories,
+  foodProteinG: foodItems.proteinG,
+  foodCarbsG: foodItems.carbsG,
+  foodSugarG: foodItems.sugarG,
+  foodFatG: foodItems.fatG,
+  foodFiberG: foodItems.fiberG,
+  foodName: foodItems.name,
+  foodBrand: foodItems.brand,
+};
+
+type EntryFoodColumns = { [K in keyof typeof entryFoodColumns]: unknown };
+
+function toEntryFood(row: EntryFoodColumns, userId: string): EntryFood {
+  if (typeof row.foodId !== "string") return null;
+  if (row.foodOwner !== null && row.foodOwner !== userId) return null;
+  return {
+    id: row.foodId,
+    name: row.foodName as string,
+    brand: row.foodBrand as string | null,
+    category: row.foodCategory as FoodCategory,
+    baseUnit: row.foodBaseUnit as FoodBaseUnit,
+    servingLabel: row.foodServingLabel as string | null,
+    servingSizeG: row.foodServingSizeG as number | null,
+    calories: row.foodCalories as number,
+    proteinG: row.foodProteinG as number,
+    carbsG: row.foodCarbsG as number,
+    sugarG: row.foodSugarG as number,
+    fatG: row.foodFatG as number,
+    fiberG: row.foodFiberG as number,
+    isCustom: row.foodOwner !== null,
+  };
+}
+
+function toEntryRow(entry: FoodEntry, meal: MealLog): NutritionEntryRow {
+  return {
+    ...pickNutrients(entry),
+    id: entry.id,
+    mealLogId: meal.id,
+    logDate: meal.logDate,
+    mealType: meal.mealType as MealType,
+    mealNotes: meal.notes,
+    mealCreatedAt: meal.createdAt.toISOString(),
+    foodItemId: entry.foodItemId,
+    foodName: entry.foodName,
+    brand: entry.brand,
+    quantity: entry.quantity,
+    unit: entry.unit as FoodEntryUnit,
+    quantityInBase: entry.quantityInBase,
+    createdAt: entry.createdAt.toISOString(),
+  };
+}
+
+// Every entry logged from–to (inclusive) with its meal and catalog food. One
+// query; the detail pages derive totals, series, per-meal splits and the
+// table from these rows, so they always agree. Snapshots are complete, so the
+// food join is only for the row editor.
+export const getNutritionEntries = cache(async (from: string, to: string): Promise<NutritionEntryWithFood[]> => {
+  const userId = await getCurrentUserId();
+  const rows = await db
+    .select({ entry: foodEntries, meal: mealLogs, ...entryFoodColumns })
+    .from(foodEntries)
+    .innerJoin(mealLogs, eq(foodEntries.mealLogId, mealLogs.id))
+    .leftJoin(foodItems, eq(foodEntries.foodItemId, foodItems.id))
+    .where(
+      and(
+        eq(mealLogs.userId, userId),
+        eq(foodEntries.userId, userId),
+        gte(mealLogs.logDate, from),
+        lte(mealLogs.logDate, to),
+      ),
+    )
+    .orderBy(desc(mealLogs.logDate), asc(foodEntries.createdAt));
+
+  return rows.map((row) => ({ ...toEntryRow(row.entry, row.meal), food: toEntryFood(row, userId) }));
+});
+
+
+// One meal with its entries, for the composer's edit mode. Null when it
+// doesn't exist or isn't the user's.
+export const getMealForEdit = cache(async (mealLogId: string): Promise<MealForEdit | null> => {
+  const userId = await getCurrentUserId();
+  const [meal] = await db
+    .select()
+    .from(mealLogs)
+    .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)))
+    .limit(1);
+  if (!meal) return null;
+  const rows = await db
+    .select({ entry: foodEntries, ...entryFoodColumns })
+    .from(foodEntries)
+    .leftJoin(foodItems, eq(foodEntries.foodItemId, foodItems.id))
+    .where(and(eq(foodEntries.mealLogId, meal.id), eq(foodEntries.userId, userId)))
+    .orderBy(asc(foodEntries.createdAt));
+  return {
+    id: meal.id,
+    logDate: meal.logDate,
+    mealType: meal.mealType as MealType,
+    notes: meal.notes,
+    entries: rows.map((row) => ({
+      entryId: row.entry.id,
+      quantity: row.entry.quantity,
+      unit: row.entry.unit as FoodEntryUnit,
+      foodName: row.entry.foodName,
+      brand: row.entry.brand,
+      food: toEntryFood(row, userId),
+      snapshot: { ...pickNutrients(row.entry), quantityInBase: row.entry.quantityInBase },
+    })),
+  };
 });

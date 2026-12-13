@@ -47,10 +47,16 @@ function Button({
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
   return (
+    // data-slot comes after the spread on purpose. A Base UI trigger rendered
+    // through a Button (`render={<Button />}`) passes its own data-slot
+    // ("dialog-trigger", …). When a server component created that Button, the
+    // trigger's slot reached it during SSR but not on the client, so hydration
+    // failed with a data-slot mismatch. Fixing the slot keeps both sides equal;
+    // nothing styles by the trigger slots.
     <ButtonPrimitive
-      data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
+      data-slot="button"
     />
   )
 }

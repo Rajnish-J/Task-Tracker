@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type TagOption = { id: string; name: string; color: string };
@@ -105,9 +106,9 @@ export function DashboardShell({
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto">
+      <ScrollArea className="min-h-0 flex-1">
         {isPending ? <DashboardSkeleton /> : children}
-      </div>
+      </ScrollArea>
     </div>
   );
 }

@@ -1,9 +1,12 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { ChevronRight } from "lucide-react";
 
 import { FoodImportHistory } from "@/components/health/food-import-history";
 import { FoodImportPanel } from "@/components/health/food-import-panel";
 import { FoodLookupPanel } from "@/components/health/food-lookup-panel";
 import { HealthHeader } from "@/components/health/health-header";
+import { Button } from "@/components/ui/button";
 import { getFoodCatalogSummary, getRecentFoodImportBatches, getRecentFoods } from "@/lib/health/data";
 import { getHealthTimeZone } from "@/lib/health/today";
 
@@ -34,10 +37,16 @@ export default async function HealthFoodCatalogPage() {
         showRange={false}
       />
       <div className="space-y-6">
-        <dl className="flex flex-wrap gap-3">
-          <Stat label="Catalog foods" value={summary.globalFoods} />
-          <Stat label="Your custom foods" value={summary.customFoods} />
-        </dl>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <dl className="flex flex-wrap gap-3">
+            <Stat label="Catalog foods" value={summary.globalFoods} />
+            <Stat label="Your custom foods" value={summary.customFoods} />
+          </dl>
+          <Button variant="outline" nativeButton={false} render={<Link href="/health/settings/foods/all" />}>
+            Browse all foods
+            <ChevronRight />
+          </Button>
+        </div>
         <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
           <FoodImportPanel />
           <FoodLookupPanel recentFoods={recentFoods} />

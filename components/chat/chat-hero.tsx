@@ -9,6 +9,7 @@ import {
 } from "@/components/chat/chat-composer";
 import { TEMPLATES } from "@/components/chat/templates";
 import { Card } from "@/components/ui/card";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 type ChatHeroProps = ComposerSettings & {
   onSubmit: (text: string) => void;
@@ -20,11 +21,12 @@ export function ChatHero({ onSubmit, ...settings }: ChatHeroProps) {
   const composerRef = React.useRef<ChatComposerHandle>(null);
 
   return (
-    // min-h-0 + overflow-y-auto for the same reason as chat-page.tsx's root:
+    // A ScrollArea with min-h-0 for the same reason as chat-page.tsx's root:
     // on a short viewport the title + composer + template cards can exceed the
-    // space SidebarInset actually has, and without these this div would just
-    // get silently clipped rather than scroll into view.
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-8 overflow-y-auto px-4 py-10">
+    // space SidebarInset actually has, and without it they would just get
+    // silently clipped rather than scroll into view.
+    <ScrollArea className="min-h-0 flex-1">
+    <div className="flex min-h-full flex-col items-center justify-center gap-8 px-4 py-10">
       <div className="text-center">
         <h1 className="text-4xl font-bold tracking-tight">Ask anything</h1>
         <p className="mt-2 text-muted-foreground">
@@ -65,5 +67,6 @@ export function ChatHero({ onSubmit, ...settings }: ChatHeroProps) {
         </div>
       </div>
     </div>
+    </ScrollArea>
   );
 }

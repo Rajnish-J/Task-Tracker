@@ -1,12 +1,14 @@
 import { DashboardSkeleton } from "@/components/dashboard-skeleton";
 import { HeaderBreadcrumb } from "@/components/header-slots";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Skeleton } from "@/components/ui/skeleton";
 
 // Shown while the dashboard loads — and, because the page is force-dynamic,
 // during the brief re-render when the tag filter changes the `?tag=` param.
 export default function DashboardLoading() {
   return (
-    <div className="flex h-full flex-1 flex-col overflow-y-auto">
+    <ScrollArea className="h-full min-h-0 flex-1">
+    <div className="flex flex-col">
       <HeaderBreadcrumb>
         <Skeleton className="h-4 w-32" />
       </HeaderBreadcrumb>
@@ -26,5 +28,6 @@ export default function DashboardLoading() {
 
       <DashboardSkeleton />
     </div>
+    </ScrollArea>
   );
 }

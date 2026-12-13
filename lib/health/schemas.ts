@@ -12,8 +12,10 @@ import {
   ACTIVITY_LEVEL_VALUES,
   FOOD_BASE_UNIT_VALUES,
   FOOD_CATEGORY_VALUES,
+  FOOD_ENTRY_UNIT_VALUES,
   HEALTH_GOAL_VALUES,
   HEALTH_LIMITS,
+  MEAL_TYPE_VALUES,
   SEX_VALUES,
   UNIT_SYSTEM_VALUES,
   WEEKLY_RATE_VALUES,
@@ -399,6 +401,115 @@ export type FoodItemValues = z.output<typeof foodItemSchema>;
 export function hasAllZeroNutrients(values: Partial<Record<NutrientKey, unknown>>): boolean {
   return NUTRIENT_KEYS.every((key) => !values[key]);
 }
+
+// ---------------------------------------------------------------------------
+// Meal logs and food entries (spec 5 HT-NUTRI-07)
+// ---------------------------------------------------------------------------
+//
+// The composer posts one meal: date, meal type, notes, and its rows as JSON in
+// a single `entries` field. A row carries only a food id, a quantity and a
+// unit (plus ids for edit mode); nutrients are never read from the request.
+// Whether the unit suits the food (ml vs g, piece needs a serving size) needs
+// the catalog row, so the server checks it in computeEntrySnapshot and the
+// client in FoodQuantityInput.
+
+const NUTRITION = HEALTH_LIMITS.nutrition;
+const QUANTITY = HEALTH_LIMITS.food.quantity;
+
+const idField = (message: string) => z.string({ error: message }).trim().min(1, message).max(64, message);
+
+const quantityField = z.preprocess(
+  toNumber,
+  z
+    .number({ error: "Enter a quantity." })
+    .refine(Number.isFinite, "Enter a quantity.")
+    .min(QUANTITY.min, "Enter a quantity above 0.")
+    .max(QUANTITY.max, "That quantity is too large."),
+);
+
+const entryUnitField = enumField(FOOD_ENTRY_UNIT_VALUES, "Choose g, ml or piece.");
+const mealTypeField = enumField(MEAL_TYPE_VALUES, "Choose a meal.");
+
+export const foodEntrySchema = z
+  .object({
+    // The composer's temporary row key (crypto.randomUUID()).
+    rowId: z.string().trim().max(64).optional(),
+    // Set in edit mode for rows that already exist.
+    entryId: idField("That entry no longer exists.").optional(),
+    // Required for a new row. An existing row whose food has left the catalog
+    // has none; only its quantity can change.
+    foodItemId: idField("Pick a food.").optional(),
+    quantity: quantityField,
+    unit: entryUnitField,
+  })
+  .refine((row) => row.entryId !== undefined || row.foodItemId !== undefined, {
+    path: ["foodItemId"],
+    message: "Pick a food.",
+  });
+
+export type FoodEntryValues = z.output<typeof foodEntrySchema>;
+
+const mealNotes = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? null : value ?? null),
+  z
+    .string()
+    .trim()
+    .max(NUTRITION.notesMaxLength, `Keep notes under ${NUTRITION.notesMaxLength} characters.`)
+    .nullable(),
+);
+
+function parseJsonField(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return undefined;
+  }
+}
+
+const entriesField = z.preprocess(
+  parseJsonField,
+  z
+    .array(foodEntrySchema, { error: "Pick at least one food." })
+    .min(1, "Pick at least one food.")
+    .max(NUTRITION.maxEntriesPerMeal, `A meal can have at most ${NUTRITION.maxEntriesPerMeal} foods.`)
+    .superRefine((rows, ctx) => {
+      const seen = new Set<string>();
+      for (const row of rows) {
+        const key = row.entryId ? `entry:${row.entryId}` : row.rowId ? `row:${row.rowId}` : null;
+        if (!key) continue;
+        if (seen.has(key)) {
+          ctx.addIssue({ code: "custom", message: "The same row was sent twice. Reload and try again." });
+          return;
+        }
+        seen.add(key);
+      }
+    }),
+);
+
+// `latestLogDate` is today in the user's timezone: dates compare as strings.
+export function mealLogSchema(latestLogDate: string) {
+  return z.object({
+    // Present when editing an existing meal.
+    mealLogId: idField("That meal no longer exists.").optional(),
+    logDate: logDateField(latestLogDate),
+    mealType: mealTypeField,
+    notes: mealNotes,
+    entries: entriesField,
+  });
+}
+
+export type MealLogValues = z.output<ReturnType<typeof mealLogSchema>>;
+
+// The compact row editor: quantity, unit and (to move it) the meal type.
+export const foodEntryUpdateSchema = z.object({
+  entryId: idField("That entry no longer exists."),
+  quantity: quantityField,
+  unit: entryUnitField,
+  mealType: mealTypeField,
+});
+
+export type FoodEntryUpdateValues = z.output<typeof foodEntryUpdateSchema>;
 
 // ---------------------------------------------------------------------------
 // Errors

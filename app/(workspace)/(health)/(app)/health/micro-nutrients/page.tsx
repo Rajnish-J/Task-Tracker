@@ -1,12 +1,17 @@
 import type { Metadata } from "next";
 
-import { HealthMetricPage } from "@/components/health/health-metric-page";
+import { MicroNutrientsPage } from "@/components/health/micro-nutrients-view";
 import { HEALTH_METRICS } from "@/lib/health/metrics";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: HEALTH_METRICS.micros.label };
 
-export default function HealthMicroNutrientsPage() {
-  return <HealthMetricPage metric="micros" comingIn="spec 5" />;
+// Spec 5 HT-NUTRI-05: accepts ?range= and ?add=food.
+export default function HealthMicroNutrientsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  return <MicroNutrientsPage searchParams={searchParams} />;
 }

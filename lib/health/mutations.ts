@@ -1,7 +1,17 @@
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { bodyMetrics, foodItems, healthProfiles, type BodyMetric, type HealthProfile } from "@/lib/db/schema";
+import {
+  bodyMetrics,
+  foodEntries,
+  foodItems,
+  healthProfiles,
+  mealLogs,
+  type BodyMetric,
+  type FoodEntry,
+  type FoodItem,
+  type HealthProfile,
+} from "@/lib/db/schema";
 import {
   calculateHealthTargets,
   HealthCalculationError,
@@ -10,18 +20,39 @@ import {
   type HealthTargets,
   type TargetCalculation,
 } from "@/lib/health/calculations";
-import type { ActivityLevel, HealthGoal, Sex, UnitSystem } from "@/lib/health/constants";
+import {
+  HEALTH_LIMITS,
+  type ActivityLevel,
+  type FoodBaseUnit,
+  type FoodEntryUnit,
+  type HealthGoal,
+  type MealType,
+  type Sex,
+  type UnitSystem,
+} from "@/lib/health/constants";
 import { toNormalizedFoodRow } from "@/lib/health/food-import";
 import { CUSTOM_FOOD_SOURCE, toFoodItemRow } from "@/lib/health/food-import-service";
 import { toSearchResult, type FoodSearchResult } from "@/lib/health/food-ranking";
+import { pickNutrients } from "@/lib/health/nutrients";
+import {
+  computeEntrySnapshot,
+  isDuplicateSubmission,
+  rescaleSnapshot,
+  type CatalogFood,
+  type EntrySnapshot,
+} from "@/lib/health/nutrition";
 import {
   calorieFloorIssue,
   goalWeightIssue,
   type BodyMetricValues,
   type FieldErrors,
+  type FoodEntryUpdateValues,
+  type FoodEntryValues,
   type FoodItemValues,
+  type MealLogValues,
   type OnboardingValues,
 } from "@/lib/health/schemas";
+import type { DeletedEntryMeal, DeletedEntrySnapshot, UndoPayload } from "@/lib/health/undo-token";
 
 // Write core for health profiles and body metrics. Every function takes the
 // userId from the caller (server actions read it from the session) and scopes
@@ -240,3 +271,431 @@ export async function createCustomFoodCore(userId: string, values: FoodItemValue
     isCustom: true,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Meal logs and food entries (spec 5)
+// ---------------------------------------------------------------------------
+//
+// Every nutrient stored on a FoodEntry is computed here, from the catalog row,
+// by computeEntrySnapshot. The request carries food ids, quantities and units
+// only. Each write is one transaction: a failed entry rolls back its meal.
+// Meal writes for one user also take a transaction-scoped advisory lock, so a
+// double-clicked Save can't race past the duplicate check.
+
+const entryError = (message: string) => new HealthMutationError("invalid", message, { entries: message });
+const REMOVED_FOOD_MESSAGE = "One of these foods was removed from the catalog. Remove it and pick another.";
+
+async function lockUserMeals(tx: Tx, userId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`health-meal:${userId}`}))`);
+}
+
+function toCatalogFood(food: FoodItem): CatalogFood {
+  return { ...pickNutrients(food), baseUnit: food.baseUnit as FoodBaseUnit, servingSizeG: food.servingSizeG };
+}
+
+// The foods behind `ids` that this user may log: the global catalog and their
+// own custom foods. Another user's custom food is treated as missing.
+async function loadVisibleFoods(executor: Executor, userId: string, ids: string[]): Promise<Map<string, FoodItem>> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return new Map();
+  const rows = await executor
+    .select()
+    .from(foodItems)
+    .where(and(inArray(foodItems.id, unique), or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId))));
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+function snapshotFor(food: FoodItem, quantity: number, unit: FoodEntryUnit): EntrySnapshot {
+  const result = computeEntrySnapshot(toCatalogFood(food), quantity, unit);
+  if (!result.ok) throw entryError(`${food.name}: ${result.message}`);
+  if (result.warnings.length > 0) {
+    console.warn(`[health] clamped nutrients for food ${food.id}: ${result.warnings.join("; ")}`);
+  }
+  return result.snapshot;
+}
+
+function snapshotOf(entry: FoodEntry): EntrySnapshot {
+  return { ...pickNutrients(entry), quantityInBase: entry.quantityInBase };
+}
+
+function newEntryRow(userId: string, mealLogId: string, food: FoodItem, quantity: number, unit: FoodEntryUnit) {
+  return {
+    userId,
+    mealLogId,
+    foodItemId: food.id,
+    foodName: food.name,
+    brand: food.brand,
+    quantity,
+    unit,
+    ...snapshotFor(food, quantity, unit),
+  };
+}
+
+export type SavedMeal = { mealLogId: string; entryCount: number; duplicate: boolean };
+
+// A meal of the same date and type with the same rows, created within the
+// duplicate window, if one exists.
+async function findDuplicateMeal(tx: Tx, userId: string, values: MealLogValues): Promise<string | null> {
+  const recent = await tx
+    .select({ id: mealLogs.id, createdAt: mealLogs.createdAt, now: sql<Date>`now()`.mapWith((value) => new Date(value)) })
+    .from(mealLogs)
+    .where(
+      and(
+        eq(mealLogs.userId, userId),
+        eq(mealLogs.logDate, values.logDate),
+        eq(mealLogs.mealType, values.mealType),
+        sql`${mealLogs.createdAt} > now() - make_interval(secs => ${HEALTH_LIMITS.nutrition.duplicateWindowMs / 1000})`,
+      ),
+    );
+  if (recent.length === 0) return null;
+
+  const entries = await tx
+    .select({
+      mealLogId: foodEntries.mealLogId,
+      foodItemId: foodEntries.foodItemId,
+      quantity: foodEntries.quantity,
+      unit: foodEntries.unit,
+    })
+    .from(foodEntries)
+    .where(inArray(foodEntries.mealLogId, recent.map((meal) => meal.id)));
+
+  const incoming = values.entries.map((row) => ({
+    foodItemId: row.foodItemId ?? "",
+    quantity: row.quantity as number,
+    unit: row.unit,
+  }));
+  for (const meal of recent) {
+    const existing = entries
+      .filter((entry) => entry.mealLogId === meal.id)
+      .map((entry) => ({ foodItemId: entry.foodItemId ?? "", quantity: entry.quantity, unit: entry.unit as FoodEntryUnit }));
+    if (isDuplicateSubmission({ createdAt: meal.createdAt, entries: existing }, incoming, meal.now)) return meal.id;
+  }
+  return null;
+}
+
+// Logs one meal and its entries atomically. Submitting the identical meal
+// again within 10 seconds returns the first one instead of a copy.
+export async function createMealLogCore(userId: string, values: MealLogValues): Promise<SavedMeal> {
+  const foodIds = values.entries.map((row) => row.foodItemId).filter((id): id is string => Boolean(id));
+  if (foodIds.length !== values.entries.length) throw entryError("Pick a food for every row.");
+
+  return db.transaction(async (tx) => {
+    await lockUserMeals(tx, userId);
+    const duplicate = await findDuplicateMeal(tx, userId, values);
+    if (duplicate) return { mealLogId: duplicate, entryCount: values.entries.length, duplicate: true };
+
+    const foods = await loadVisibleFoods(tx, userId, foodIds);
+    // Compute every snapshot before writing anything.
+    const rows = values.entries.map((row) => {
+      const food = foods.get(row.foodItemId as string);
+      if (!food) throw entryError(REMOVED_FOOD_MESSAGE);
+      return { food, quantity: row.quantity as number, unit: row.unit };
+    });
+
+    const [meal] = await tx
+      .insert(mealLogs)
+      .values({ userId, logDate: values.logDate, mealType: values.mealType, notes: values.notes })
+      .returning({ id: mealLogs.id });
+    await tx.insert(foodEntries).values(rows.map((row) => newEntryRow(userId, meal.id, row.food, row.quantity, row.unit)));
+    return { mealLogId: meal.id, entryCount: rows.length, duplicate: false };
+  });
+}
+
+// Edits a meal: date, type, notes and its rows. Rows are matched by entry id.
+// Changed rows are recomputed, new rows inserted, missing rows deleted, and
+// untouched rows keep their snapshot exactly.
+export async function updateMealLogCore(userId: string, values: MealLogValues): Promise<SavedMeal> {
+  const mealLogId = values.mealLogId;
+  if (!mealLogId) throw new HealthMutationError("not_found", "That meal no longer exists.");
+
+  return db.transaction(async (tx) => {
+    await lockUserMeals(tx, userId);
+    const [meal] = await tx
+      .select({ id: mealLogs.id })
+      .from(mealLogs)
+      .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)))
+      .limit(1);
+    if (!meal) throw new HealthMutationError("not_found", "That meal no longer exists.");
+
+    const existing = await tx
+      .select()
+      .from(foodEntries)
+      .where(and(eq(foodEntries.mealLogId, mealLogId), eq(foodEntries.userId, userId)));
+    const byId = new Map(existing.map((entry) => [entry.id, entry]));
+
+    const foods = await loadVisibleFoods(
+      tx,
+      userId,
+      values.entries.map((row) => row.foodItemId).filter((id): id is string => Boolean(id)),
+    );
+
+    const updates: { id: string; set: Record<string, unknown> }[] = [];
+    const inserts: ReturnType<typeof newEntryRow>[] = [];
+    const kept = new Set<string>();
+
+    for (const row of values.entries) {
+      const quantity = row.quantity as number;
+      if (row.entryId) {
+        const current = byId.get(row.entryId);
+        if (!current) throw entryError("One of these entries was deleted elsewhere. Reload and try again.");
+        kept.add(current.id);
+        const set = changedEntry(current, row, quantity, foods);
+        if (set) updates.push({ id: current.id, set });
+      } else {
+        const food = row.foodItemId ? foods.get(row.foodItemId) : undefined;
+        if (!food) throw entryError(REMOVED_FOOD_MESSAGE);
+        inserts.push(newEntryRow(userId, mealLogId, food, quantity, row.unit));
+      }
+    }
+
+    await tx
+      .update(mealLogs)
+      .set({ logDate: values.logDate, mealType: values.mealType, notes: values.notes })
+      .where(eq(mealLogs.id, mealLogId));
+    for (const update of updates) {
+      await tx.update(foodEntries).set(update.set).where(eq(foodEntries.id, update.id));
+    }
+    const removed = existing.filter((entry) => !kept.has(entry.id)).map((entry) => entry.id);
+    if (removed.length > 0) await tx.delete(foodEntries).where(inArray(foodEntries.id, removed));
+    if (inserts.length > 0) await tx.insert(foodEntries).values(inserts);
+
+    return { mealLogId, entryCount: values.entries.length, duplicate: false };
+  });
+}
+
+// The new columns for an existing entry, or null when nothing changed.
+function changedEntry(
+  current: FoodEntry,
+  row: FoodEntryValues,
+  quantity: number,
+  foods: Map<string, FoodItem>,
+): Record<string, unknown> | null {
+  const foodItemId = row.foodItemId ?? current.foodItemId;
+  const sameFood = foodItemId === current.foodItemId;
+  if (sameFood && quantity === current.quantity && row.unit === current.unit) return null;
+
+  const food = foodItemId ? foods.get(foodItemId) : undefined;
+  if (food) {
+    return {
+      foodItemId: food.id,
+      foodName: food.name,
+      brand: food.brand,
+      quantity,
+      unit: row.unit,
+      ...snapshotFor(food, quantity, row.unit),
+    };
+  }
+  if (!sameFood) throw entryError(REMOVED_FOOD_MESSAGE);
+  return { quantity, unit: row.unit, ...rescaleRemoved(current, quantity, row.unit) };
+}
+
+// An entry whose food left the catalog can't be recomputed: scale its stored
+// snapshot by the quantity ratio. The unit can't change (no serving size).
+function rescaleRemoved(current: FoodEntry, quantity: number, unit: FoodEntryUnit): EntrySnapshot {
+  if (unit !== current.unit) {
+    throw entryError(`${current.foodName} was removed from the catalog; only its quantity can change.`);
+  }
+  const result = rescaleSnapshot(snapshotOf(current), (current.quantityInBase * quantity) / current.quantity);
+  if ("ok" in result) throw entryError(`${current.foodName}: ${result.message}`);
+  return result;
+}
+
+export async function deleteMealLogCore(userId: string, mealLogId: string): Promise<void> {
+  const deleted = await db
+    .delete(mealLogs)
+    .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)))
+    .returning({ id: mealLogs.id });
+  if (deleted.length === 0) throw new HealthMutationError("not_found", "That meal no longer exists.");
+}
+
+// The meal of `mealType` on `logDate` to move or restore an entry into: the
+// earliest one, or a new one.
+async function mealFor(tx: Tx, userId: string, logDate: string, mealType: MealType, notes: string | null = null) {
+  const [found] = await tx
+    .select({ id: mealLogs.id })
+    .from(mealLogs)
+    .where(and(eq(mealLogs.userId, userId), eq(mealLogs.logDate, logDate), eq(mealLogs.mealType, mealType)))
+    .orderBy(asc(mealLogs.createdAt))
+    .limit(1);
+  if (found) return found.id;
+  const [created] = await tx.insert(mealLogs).values({ userId, logDate, mealType, notes }).returning({ id: mealLogs.id });
+  return created.id;
+}
+
+// A meal with no entries left is deleted (it owns nothing else).
+async function deleteMealIfEmpty(tx: Tx, mealLogId: string): Promise<boolean> {
+  const [{ remaining }] = await tx
+    .select({ remaining: count() })
+    .from(foodEntries)
+    .where(eq(foodEntries.mealLogId, mealLogId));
+  if (remaining > 0) return false;
+  await tx.delete(mealLogs).where(eq(mealLogs.id, mealLogId));
+  return true;
+}
+
+async function loadOwnedEntry(tx: Tx, userId: string, entryId: string) {
+  const [row] = await tx
+    .select({ entry: foodEntries, meal: mealLogs })
+    .from(foodEntries)
+    .innerJoin(mealLogs, eq(foodEntries.mealLogId, mealLogs.id))
+    .where(and(eq(foodEntries.id, entryId), eq(foodEntries.userId, userId), eq(mealLogs.userId, userId)))
+    .limit(1);
+  if (!row) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  return row;
+}
+
+// Adds one food to an existing meal. The same food, quantity and unit added
+// to the same meal again within 10 seconds is ignored.
+export async function createFoodEntryCore(
+  userId: string,
+  mealLogId: string,
+  values: { foodItemId: string; quantity: number; unit: FoodEntryUnit },
+): Promise<{ entryId: string; duplicate: boolean }> {
+  return db.transaction(async (tx) => {
+    await lockUserMeals(tx, userId);
+    const [meal] = await tx
+      .select({ id: mealLogs.id })
+      .from(mealLogs)
+      .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)))
+      .limit(1);
+    if (!meal) throw new HealthMutationError("not_found", "That meal no longer exists.");
+
+    const [same] = await tx
+      .select({ id: foodEntries.id })
+      .from(foodEntries)
+      .where(
+        and(
+          eq(foodEntries.mealLogId, mealLogId),
+          eq(foodEntries.foodItemId, values.foodItemId),
+          eq(foodEntries.quantity, values.quantity),
+          eq(foodEntries.unit, values.unit),
+          sql`${foodEntries.createdAt} > now() - make_interval(secs => ${HEALTH_LIMITS.nutrition.duplicateWindowMs / 1000})`,
+        ),
+      )
+      .limit(1);
+    if (same) return { entryId: same.id, duplicate: true };
+
+    const food = (await loadVisibleFoods(tx, userId, [values.foodItemId])).get(values.foodItemId);
+    if (!food) throw entryError(REMOVED_FOOD_MESSAGE);
+    const [created] = await tx
+      .insert(foodEntries)
+      .values(newEntryRow(userId, mealLogId, food, values.quantity, values.unit))
+      .returning({ id: foodEntries.id });
+    return { entryId: created.id, duplicate: false };
+  });
+}
+
+export type UpdatedEntry = { entryId: string; mealLogId: string; movedFromDeletedMeal: boolean };
+
+// The row editor: new quantity/unit (snapshot recomputed from the catalog, or
+// rescaled when the food is gone) and, when the meal type changes, a move to
+// that day's meal of that type. A meal left empty by the move is deleted.
+export async function updateFoodEntryCore(userId: string, values: FoodEntryUpdateValues): Promise<UpdatedEntry> {
+  const quantity = values.quantity as number;
+  return db.transaction(async (tx) => {
+    await lockUserMeals(tx, userId);
+    const { entry, meal } = await loadOwnedEntry(tx, userId, values.entryId);
+
+    const food = entry.foodItemId ? (await loadVisibleFoods(tx, userId, [entry.foodItemId])).get(entry.foodItemId) : undefined;
+    const snapshot = food ? snapshotFor(food, quantity, values.unit) : rescaleRemoved(entry, quantity, values.unit);
+
+    let mealLogId = meal.id;
+    if (values.mealType !== meal.mealType) mealLogId = await mealFor(tx, userId, meal.logDate, values.mealType);
+
+    await tx
+      .update(foodEntries)
+      .set({
+        quantity,
+        unit: values.unit,
+        mealLogId,
+        ...(food ? { foodName: food.name, brand: food.brand } : {}),
+        ...snapshot,
+      })
+      .where(eq(foodEntries.id, entry.id));
+
+    const movedFromDeletedMeal = mealLogId !== meal.id ? await deleteMealIfEmpty(tx, meal.id) : false;
+    return { entryId: entry.id, mealLogId, movedFromDeletedMeal };
+  });
+}
+
+export type DeletedEntry = {
+  entry: DeletedEntrySnapshot;
+  meal: DeletedEntryMeal;
+  mealDeleted: boolean;
+};
+
+// Deletes one entry and, if it was the last, its meal. Returns the exact
+// snapshot so the caller can offer an undo.
+export async function deleteFoodEntryCore(userId: string, entryId: string): Promise<DeletedEntry> {
+  return db.transaction(async (tx) => {
+    await lockUserMeals(tx, userId);
+    const { entry, meal } = await loadOwnedEntry(tx, userId, entryId);
+    await tx.delete(foodEntries).where(eq(foodEntries.id, entry.id));
+    const mealDeleted = await deleteMealIfEmpty(tx, meal.id);
+    return {
+      entry: {
+        ...pickNutrients(entry),
+        id: entry.id,
+        foodItemId: entry.foodItemId,
+        foodName: entry.foodName,
+        brand: entry.brand,
+        quantity: entry.quantity,
+        unit: entry.unit as FoodEntryUnit,
+        quantityInBase: entry.quantityInBase,
+        createdAt: entry.createdAt.toISOString(),
+      },
+      meal: { id: meal.id, logDate: meal.logDate, mealType: meal.mealType as MealType, notes: meal.notes },
+      mealDeleted,
+    };
+  });
+}
+
+// Re-inserts a deleted entry from a verified undo payload, with its original
+// id and timestamp (so a second undo does nothing). Its meal is re-created if
+// the delete removed it.
+export async function restoreFoodEntryCore(userId: string, payload: UndoPayload): Promise<{ mealLogId: string }> {
+  const { entry, meal } = payload;
+  return db.transaction(async (tx) => {
+    await lockUserMeals(tx, userId);
+    const [original] = await tx
+      .select({ id: mealLogs.id })
+      .from(mealLogs)
+      .where(and(eq(mealLogs.id, meal.id), eq(mealLogs.userId, userId)))
+      .limit(1);
+    let mealLogId = original?.id;
+    if (!mealLogId) {
+      const [recreated] = await tx
+        .insert(mealLogs)
+        .values({ id: meal.id, userId, logDate: meal.logDate, mealType: meal.mealType, notes: meal.notes })
+        .onConflictDoNothing()
+        .returning({ id: mealLogs.id });
+      mealLogId = recreated?.id ?? (await mealFor(tx, userId, meal.logDate, meal.mealType, meal.notes));
+    }
+
+    // The food may have left the catalog since; keep the snapshot either way.
+    const foodItemId =
+      entry.foodItemId && (await loadVisibleFoods(tx, userId, [entry.foodItemId])).has(entry.foodItemId)
+        ? entry.foodItemId
+        : null;
+    const nutrients = pickNutrients(entry);
+
+    await tx
+      .insert(foodEntries)
+      .values({
+        id: entry.id,
+        userId,
+        mealLogId,
+        foodItemId,
+        foodName: entry.foodName,
+        brand: entry.brand,
+        quantity: entry.quantity,
+        unit: entry.unit,
+        quantityInBase: entry.quantityInBase,
+        ...nutrients,
+        createdAt: new Date(entry.createdAt),
+      })
+      .onConflictDoNothing();
+    return { mealLogId };
+  });
+}
+

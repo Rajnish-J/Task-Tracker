@@ -7,6 +7,7 @@ import { ListFilter, MessageSquare, Plus, Search } from "lucide-react";
 
 import { ConversationRowMenu } from "@/components/conversation-row-menu";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -116,7 +117,7 @@ export function ChatsView({ chats }: { chats: RecentConversation[] }) {
         </div>
       </header>
 
-      <div className="thin-scrollbar flex-1 overflow-y-auto">
+      <ScrollArea className="min-h-0 flex-1">
         <div className="mx-auto w-full max-w-5xl space-y-5 px-4 py-6 sm:px-6">
           {chats.length === 0 ? (
             <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-16 text-center">
@@ -179,7 +180,7 @@ export function ChatsView({ chats }: { chats: RecentConversation[] }) {
             </p>
           ) : null}
         </div>
-      </div>
+      </ScrollArea>
     </div>
   );
 }

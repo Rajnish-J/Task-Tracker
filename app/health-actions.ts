@@ -23,20 +23,29 @@ import { MASS_UNIT_VALUES, NUTRIENT_KEYS, NUTRIENTS, type MassUnit } from "@/lib
 import {
   applyRecalculatedTargetsCore,
   createCustomFoodCore,
+  createMealLogCore,
   deleteBodyMetricCore,
+  deleteFoodEntryCore,
+  deleteMealLogCore,
   HealthMutationError,
+  restoreFoodEntryCore,
   saveBodyMetricCore,
   saveOnboardingCore,
+  updateFoodEntryCore,
   updateHealthSettingsCore,
+  updateMealLogCore,
   type HealthSettingsUpdate,
+  type UpdatedEntry,
 } from "@/lib/health/mutations";
 import {
   activitySettingsSchema,
   bodyMetricSchema,
+  foodEntryUpdateSchema,
   foodItemSchema,
   formDataToObject,
   goalSettingsSchema,
   HEALTH_SETTINGS_SECTIONS,
+  mealLogSchema,
   onboardingSchema,
   profileSettingsSchema,
   targetsSchemaFor,
@@ -45,9 +54,10 @@ import {
   type FieldErrors,
 } from "@/lib/health/schemas";
 import { getHealthToday, getLatestAllowedLogDate } from "@/lib/health/today";
+import { createUndoToken, undoSecret, verifyUndoToken } from "@/lib/health/undo-token";
 
-// Server actions for the health profile, targets and body metrics (spec 3)
-// and the food catalog (spec 4).
+// Server actions for the health profile, targets and body metrics (spec 3),
+// the food catalog (spec 4) and meal logging (spec 5).
 // Thin wrappers over lib/health/mutations.ts: parse FormData with the shared
 // Zod schemas, take the user from the session (never from the form), run the
 // core, revalidate every health page.
@@ -375,4 +385,104 @@ export async function commitFoodImport(formData: FormData): Promise<HealthAction
   revalidatePath("/health/settings/foods");
   if (report.status === "failed") return invalid({}, "The import failed and nothing was saved. Try again.");
   return { ok: true, data: report };
+}
+
+// ---------------------------------------------------------------------------
+// Meals and food entries (spec 5)
+// ---------------------------------------------------------------------------
+//
+// The composer posts food ids, quantities and units; every nutrient is
+// recomputed on the server from the catalog (lib/health/mutations.ts).
+// revalidateHealth() refreshes the whole /health layout, which covers the
+// dashboard, every nutrition page and the food catalog's recent foods.
+
+export type SaveMealData = { mealLogId: string; entryCount: number; duplicate: boolean };
+
+async function saveMeal(formData: FormData, mode: "create" | "update"): Promise<HealthActionResult<SaveMealData>> {
+  const userId = await getCurrentUserId();
+  const parsed = mealLogSchema(await getLatestAllowedLogDate()).safeParse(formDataToObject(formData));
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  if (mode === "update" && !parsed.data.mealLogId) return invalid({}, "That meal no longer exists.");
+
+  try {
+    const saved =
+      mode === "create" ? await createMealLogCore(userId, parsed.data) : await updateMealLogCore(userId, parsed.data);
+    revalidateHealth();
+    return { ok: true, data: saved };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function createMeal(formData: FormData): Promise<HealthActionResult<SaveMealData>> {
+  return saveMeal(formData, "create");
+}
+
+export async function updateMeal(formData: FormData): Promise<HealthActionResult<SaveMealData>> {
+  return saveMeal(formData, "update");
+}
+
+const recordId = z.string().trim().min(1).max(64);
+
+export async function deleteMeal(mealLogId: string): Promise<HealthActionResult> {
+  const userId = await getCurrentUserId();
+  const parsedId = recordId.safeParse(mealLogId);
+  if (!parsedId.success) return invalid({}, "That meal no longer exists.");
+  try {
+    await deleteMealLogCore(userId, parsedId.data);
+  } catch (error) {
+    return fromMutationError(error);
+  }
+  revalidateHealth();
+  return { ok: true, data: undefined };
+}
+
+export async function updateFoodEntry(formData: FormData): Promise<HealthActionResult<UpdatedEntry>> {
+  const userId = await getCurrentUserId();
+  const parsed = foodEntryUpdateSchema.safeParse(formDataToObject(formData));
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  try {
+    const updated = await updateFoodEntryCore(userId, parsed.data);
+    revalidateHealth();
+    return { ok: true, data: updated };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export type DeleteFoodEntryData = { foodName: string; mealDeleted: boolean; undoToken: string };
+
+// Deletes one entry (and its meal, if it was the last). The returned token
+// lets restoreFoodEntry put back the exact snapshot for a short while.
+export async function deleteFoodEntry(entryId: string): Promise<HealthActionResult<DeleteFoodEntryData>> {
+  const userId = await getCurrentUserId();
+  const parsedId = recordId.safeParse(entryId);
+  if (!parsedId.success) return invalid({}, "That entry no longer exists.");
+  try {
+    const deleted = await deleteFoodEntryCore(userId, parsedId.data);
+    revalidateHealth();
+    return {
+      ok: true,
+      data: {
+        foodName: deleted.entry.foodName,
+        mealDeleted: deleted.mealDeleted,
+        undoToken: createUndoToken({ userId, entry: deleted.entry, meal: deleted.meal }, undoSecret()),
+      },
+    };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function restoreFoodEntry(undoToken: string): Promise<HealthActionResult> {
+  const userId = await getCurrentUserId();
+  const payload = verifyUndoToken(undoToken, userId, undoSecret());
+  if (!payload) return invalid({}, "That entry can no longer be restored.");
+  try {
+    await restoreFoodEntryCore(userId, payload);
+  } catch (error) {
+    return fromMutationError(error);
+  }
+  revalidateHealth();
+  return { ok: true, data: undefined };
 }

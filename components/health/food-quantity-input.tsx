@@ -33,7 +33,11 @@ const PREVIEW: { key: NutrientKey; label: string; unit: string }[] = [
   { key: "fiberG", label: "Fiber", unit: "g" },
 ];
 
-function defaultsFor(food: FoodSearchResult): { quantity: string; unit: FoodEntryUnit } {
+function defaultsFor(
+  food: FoodSearchResult,
+  initial?: { quantity: number; unit: FoodEntryUnit },
+): { quantity: string; unit: FoodEntryUnit } {
+  if (initial) return { quantity: String(initial.quantity), unit: initial.unit };
   return food.servingSizeG ? { quantity: "1", unit: "piece" } : { quantity: "100", unit: food.baseUnit };
 }
 
@@ -44,15 +48,25 @@ function parseQuantity(text: string): number {
 export function FoodQuantityInput({
   food,
   onChange,
+  initial,
+  units,
+  compact = false,
   idPrefix = "food-quantity",
   className,
 }: {
   food: FoodSearchResult;
   onChange?: (value: FoodQuantityValue) => void;
+  // Starting amount (edit mode); otherwise 1 piece or 100 g/ml. Used for the
+  // first food only: picking another food resets to its defaults.
+  initial?: { quantity: number; unit: FoodEntryUnit };
+  // Restrict the unit choice (e.g. an entry whose food left the catalog).
+  units?: readonly FoodEntryUnit[];
+  // Hide the quick chips and shrink the preview (meal composer rows).
+  compact?: boolean;
   idPrefix?: string;
   className?: string;
 }) {
-  const [state, setState] = React.useState(() => ({ foodId: food.id, ...defaultsFor(food) }));
+  const [state, setState] = React.useState(() => ({ foodId: food.id, ...defaultsFor(food, initial) }));
   // A different food resets to its defaults (render-time state adjustment).
   if (state.foodId !== food.id) setState({ foodId: food.id, ...defaultsFor(food) });
 
@@ -73,14 +87,16 @@ export function FoodQuantityInput({
     ...(food.servingSizeG
       ? [{ value: "piece", label: `${food.servingLabel?.replace(/^1\s+/, "") || "piece"} (${food.servingSizeG} ${food.baseUnit})` }]
       : []),
-  ];
+  ].filter((item) => !units || units.includes(item.value as FoodEntryUnit));
 
-  const chips: { label: string; quantity: string; unit: FoodEntryUnit }[] = [
-    { label: `50 ${food.baseUnit}`, quantity: "50", unit: food.baseUnit },
-    { label: `100 ${food.baseUnit}`, quantity: "100", unit: food.baseUnit },
-    ...(food.servingSizeG ? [{ label: food.servingLabel || "1 piece", quantity: "1", unit: "piece" as const }] : []),
-    ...(food.servingSizeG ? [{ label: "2 pieces", quantity: "2", unit: "piece" as const }] : []),
-  ];
+  const chips: { label: string; quantity: string; unit: FoodEntryUnit }[] = compact
+    ? []
+    : [
+        { label: `50 ${food.baseUnit}`, quantity: "50", unit: food.baseUnit },
+        { label: `100 ${food.baseUnit}`, quantity: "100", unit: food.baseUnit },
+        ...(food.servingSizeG ? [{ label: food.servingLabel || "1 piece", quantity: "1", unit: "piece" as const }] : []),
+        ...(food.servingSizeG ? [{ label: "2 pieces", quantity: "2", unit: "piece" as const }] : []),
+      ].filter((chip) => !units || units.includes(chip.unit));
 
   const set = (patch: Partial<{ quantity: string; unit: FoodEntryUnit }>) => setState((prev) => ({ ...prev, ...patch }));
   const quantityId = `${idPrefix}-quantity`;
@@ -145,7 +161,14 @@ export function FoodQuantityInput({
         </div>
       </div>
 
-      {scaled.ok ? (
+      {scaled.ok && compact ? (
+        <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+          {formatNutrientValue("proteinG", scaled.quantityInBase)} {food.baseUnit} ·{" "}
+          <span className="font-medium text-foreground">{formatNutrientValue("calories", scaled.calories ?? 0)} kcal</span> · P{" "}
+          {formatNutrientValue("proteinG", scaled.proteinG ?? 0)} · C {formatNutrientValue("carbsG", scaled.carbsG ?? 0)} · F{" "}
+          {formatNutrientValue("fatG", scaled.fatG ?? 0)} g
+        </p>
+      ) : scaled.ok ? (
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
             {formatNutrientValue("proteinG", scaled.quantityInBase)} {food.baseUnit}
