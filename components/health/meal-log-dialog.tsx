@@ -12,6 +12,7 @@ import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { FoodQuantityInput, type FoodQuantityValue } from "@/components/health/food-quantity-input";
 import { FoodSearchCombobox } from "@/components/health/food-search-combobox";
 import { FieldMessage } from "@/components/health/health-form";
+import { focusFirstInvalid, HealthFormErrors } from "@/components/health/health-form-errors";
 import { RepeatMealsButton } from "@/components/health/repeat-meals-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -183,6 +184,11 @@ export function MealLogDialog({
   const [notes, setNotes] = React.useState(meal?.notes ?? "");
   const [dirty, setDirty] = React.useState(false);
   const [errors, setErrors] = React.useState<FieldErrors>({});
+  const formRef = React.useRef<HTMLFormElement>(null);
+  // After a failed save, move focus to the first field that needs fixing.
+  React.useEffect(() => {
+    if (Object.keys(errors).length > 0) focusFirstInvalid(formRef.current);
+  }, [errors]);
   // What "Discard" does once confirmed: close, or go back to the chooser.
   const [confirmDiscard, setConfirmDiscard] = React.useState<"close" | "back" | null>(null);
   const [pending, startTransition] = React.useTransition();
@@ -324,8 +330,13 @@ export function MealLogDialog({
       try {
         const result = meal ? await updateMeal(formData) : await createMeal(formData);
         if (!result.ok) {
+          if (result.code === "unknown") {
+            toast.error(result.message, { action: { label: "Retry", onClick: () => submit({ another }) } });
+            return;
+          }
           setErrors(result.fieldErrors);
-          toast.error(result.message);
+          // A message under a field is enough; toast only form-level problems.
+          if (Object.keys(result.fieldErrors).length === 0) toast.error(result.message);
           return;
         }
         const description = `${countLabel(result.data.entryCount, "food")} · ${MEAL_TYPE_LABELS[mealType]}`;
@@ -391,6 +402,7 @@ export function MealLogDialog({
           </DialogHeader>
 
           <form
+            ref={formRef}
             id="meal-log-form"
             className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4"
             onSubmit={(event) => {
@@ -398,6 +410,7 @@ export function MealLogDialog({
               submit();
             }}
           >
+            <HealthFormErrors errors={errors} />
             <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_1fr]">
               <div className="space-y-1.5">
                 <label htmlFor="meal-log-date" className="text-sm font-medium">

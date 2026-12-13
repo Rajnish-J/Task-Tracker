@@ -29,6 +29,33 @@ export class HealthValidationError extends Error {
   }
 }
 
+// What a server action returns on failure. "unknown" is anything that isn't a
+// HealthValidationError (a dropped database connection, a bug): logged on the
+// server, shown as HEALTH_UNKNOWN_ERROR, and safe to retry with the same
+// values. The other codes are about the input, so retrying won't help.
+export type HealthActionErrorCode = HealthErrorCode | "unknown";
+
+export type HealthActionFailure = {
+  ok: false;
+  code: HealthActionErrorCode;
+  fieldErrors: FieldErrors;
+  message: string;
+};
+
+export const HEALTH_UNKNOWN_ERROR = "Something went wrong. Please try again.";
+
+// The serializable failure for a thrown error, or null when it isn't one of
+// ours. Only the message we wrote reaches the browser: never a stack trace or
+// a database error's text.
+export function toActionFailure(error: unknown): HealthActionFailure | null {
+  if (!(error instanceof HealthValidationError)) return null;
+  return { ok: false, code: error.code, fieldErrors: { ...error.fieldErrors }, message: error.message };
+}
+
+export function unknownActionFailure(): HealthActionFailure {
+  return { ok: false, code: "unknown", fieldErrors: {}, message: HEALTH_UNKNOWN_ERROR };
+}
+
 // An error about one field: the same text is the summary and the inline message.
 export function fieldError(code: HealthErrorCode, field: string, message: string): HealthValidationError {
   return new HealthValidationError(code, message, { [field]: message });

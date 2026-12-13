@@ -3,14 +3,19 @@
 import { createHash } from "node:crypto";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
+import { redirect, unstable_rethrow } from "next/navigation";
 
 import { getHealthUserId } from "@/lib/health/session";
 import { checkActivityConsistency, describeActivity } from "@/lib/health/activity";
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
 import { HEALTH_LIMITS, type FoodImportFormat, type Sex } from "@/lib/health/constants";
 import { getHealthProfile, getLastMealOfType } from "@/lib/health/data";
-import { HealthValidationError } from "@/lib/health/errors";
+import {
+  toActionFailure,
+  unknownActionFailure,
+  type HealthActionErrorCode,
+  type HealthActionFailure,
+} from "@/lib/health/errors";
 import {
   detectFoodImportFormat,
   parseFoodImport,
@@ -92,18 +97,29 @@ import {
 //
 // Validation failures are returned, not thrown, so forms keep what the user
 // typed and show inline messages. Personal-only: no teamId is read.
+//
+// Errors (spec 10 HT-VALID-04): a HealthValidationError becomes
+// { ok: false, code, fieldErrors, message } with our own message. Anything
+// else is logged here and returned as code "unknown" with a generic message,
+// so no stack trace or database error text reaches the browser. Next's own
+// control-flow errors (redirect, notFound) are rethrown untouched.
 
-export type HealthActionResult<T = undefined> =
-  | { ok: true; data: T }
-  | { ok: false; fieldErrors: FieldErrors; message: string };
+export type HealthActionResult<T = undefined> = { ok: true; data: T } | HealthActionFailure;
 
-function invalid(fieldErrors: FieldErrors, message = "Check the highlighted fields."): HealthActionResult<never> {
-  return { ok: false, fieldErrors, message };
+function invalid(
+  fieldErrors: FieldErrors,
+  message = "Check the highlighted fields.",
+  code: HealthActionErrorCode = "invalid",
+): HealthActionFailure {
+  return { ok: false, code, fieldErrors, message };
 }
 
-function fromMutationError(error: unknown): HealthActionResult<never> {
-  if (error instanceof HealthValidationError) return invalid(error.fieldErrors, error.message);
-  throw error;
+function fromMutationError(error: unknown): HealthActionFailure {
+  unstable_rethrow(error);
+  const failure = toActionFailure(error);
+  if (failure) return failure;
+  console.error("[health] server action failed", error);
+  return unknownActionFailure();
 }
 
 function revalidateHealth() {
@@ -160,7 +176,7 @@ export async function saveBodyMetric(formData: FormData): Promise<HealthActionRe
 export async function deleteBodyMetric(id: string): Promise<HealthActionResult> {
   const userId = await getHealthUserId();
   const parsedId = cuidSchema().safeParse(id);
-  if (!parsedId.success) return invalid({}, "That weigh-in no longer exists.");
+  if (!parsedId.success) return invalid({}, "That weigh-in no longer exists.", "not_found");
   try {
     await deleteBodyMetricCore(userId, parsedId.data);
   } catch (error) {
@@ -417,7 +433,7 @@ async function saveMeal(formData: FormData, mode: "create" | "update"): Promise<
   const userId = await getHealthUserId();
   const parsed = mealLogSchema(await getLatestAllowedLogDate()).safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
-  if (mode === "update" && !parsed.data.mealLogId) return invalid({}, "That meal no longer exists.");
+  if (mode === "update" && !parsed.data.mealLogId) return invalid({}, "That meal no longer exists.", "not_found");
 
   try {
     const saved =
@@ -469,7 +485,7 @@ export async function getLastMeal(mealType: string): Promise<HealthActionResult<
 export async function deleteMeal(mealLogId: string): Promise<HealthActionResult> {
   const userId = await getHealthUserId();
   const parsedId = cuidSchema().safeParse(mealLogId);
-  if (!parsedId.success) return invalid({}, "That meal no longer exists.");
+  if (!parsedId.success) return invalid({}, "That meal no longer exists.", "not_found");
   try {
     await deleteMealLogCore(userId, parsedId.data);
   } catch (error) {
@@ -499,7 +515,7 @@ export type DeleteFoodEntryData = { foodName: string; mealDeleted: boolean; undo
 export async function deleteFoodEntry(entryId: string): Promise<HealthActionResult<DeleteFoodEntryData>> {
   const userId = await getHealthUserId();
   const parsedId = cuidSchema().safeParse(entryId);
-  if (!parsedId.success) return invalid({}, "That entry no longer exists.");
+  if (!parsedId.success) return invalid({}, "That entry no longer exists.", "not_found");
   try {
     const deleted = await deleteFoodEntryCore(userId, parsedId.data);
     revalidateHealth();
@@ -572,7 +588,7 @@ export type DeleteWaterData = { amountMl: number; logDate: string; undoToken: st
 export async function deleteWater(id: string): Promise<HealthActionResult<DeleteWaterData>> {
   const userId = await getHealthUserId();
   const parsedId = cuidSchema().safeParse(id);
-  if (!parsedId.success) return invalid({}, "That entry no longer exists.");
+  if (!parsedId.success) return invalid({}, "That entry no longer exists.", "not_found");
   try {
     const deleted = await deleteWaterCore(userId, parsedId.data);
     revalidateHealth();
@@ -652,7 +668,7 @@ export async function updateActivity(formData: FormData): Promise<HealthActionRe
   const userId = await getHealthUserId();
   const parsed = await parseActivity(formData);
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
-  if (!parsed.data.id) return invalid({}, "That entry no longer exists.");
+  if (!parsed.data.id) return invalid({}, "That entry no longer exists.", "not_found");
   try {
     const saved = await updateActivityCore(userId, parsed.data);
     revalidateHealth();
@@ -669,7 +685,7 @@ export type DeleteActivityData = { label: string; logDate: string; undoToken: st
 export async function deleteActivity(id: string): Promise<HealthActionResult<DeleteActivityData>> {
   const userId = await getHealthUserId();
   const parsedId = cuidSchema().safeParse(id);
-  if (!parsedId.success) return invalid({}, "That entry no longer exists.");
+  if (!parsedId.success) return invalid({}, "That entry no longer exists.", "not_found");
   try {
     const deleted = await deleteActivityCore(userId, parsedId.data);
     revalidateHealth();

@@ -4,6 +4,7 @@ import * as React from "react";
 import { toast } from "sonner";
 
 import type { HealthActionResult } from "@/app/health-actions";
+import { focusFirstInvalid, HealthFormErrors } from "@/components/health/health-form-errors";
 import { Button } from "@/components/ui/button";
 import { networkFailure } from "@/lib/health/feedback";
 import type { FieldErrors } from "@/lib/health/validation";
@@ -19,7 +20,12 @@ import { cn } from "@/lib/utils";
 // browser first, so a bad field is flagged inline without a round trip (the
 // server still validates). Field errors are shown inline only, never also as
 // a toast. A request that fails to reach the server offers Retry.
-
+//
+// Spec 10 HT-VALID-04: after a failed submit, focus moves to the first
+// invalid field and an aria-live summary announces the messages. A server
+// error that isn't about the input (code "unknown") toasts with Retry, like a
+// network failure; a validation failure never offers Retry, since resending
+// the same values would fail the same way.
 export type HealthSuccessMessage = string | { title: string; description?: string };
 
 type HealthFormContextValue = {
@@ -48,6 +54,11 @@ type HealthFormProps<T> = Omit<React.ComponentProps<"form">, "action" | "onSubmi
   actionLabel?: string;
   // Namespaces field ids when several forms share a page.
   idPrefix?: string;
+  // Show the error summary as a visible list (long forms); it is always
+  // announced to screen readers either way.
+  errorSummary?: boolean;
+  // Labels for the visible summary, keyed by field name.
+  errorLabels?: Partial<Record<string, string>>;
 };
 
 export function HealthForm<T>({
@@ -57,12 +68,26 @@ export function HealthForm<T>({
   validate,
   actionLabel = "save this",
   idPrefix = "health",
+  errorSummary = false,
+  errorLabels,
   className,
   children,
   ...props
 }: HealthFormProps<T>) {
   const [pending, startTransition] = React.useTransition();
   const [errors, setErrors] = React.useState<FieldErrors>({});
+  const formRef = React.useRef<HTMLFormElement | null>(null);
+  // Bumped on every failed submit; focusing waits for the errors to render.
+  const [focusRequest, setFocusRequest] = React.useState(0);
+
+  React.useEffect(() => {
+    if (focusRequest > 0) focusFirstInvalid(formRef.current);
+  }, [focusRequest]);
+
+  const showErrors = React.useCallback((next: FieldErrors) => {
+    setErrors(next);
+    if (Object.keys(next).length > 0) setFocusRequest((count) => count + 1);
+  }, []);
 
   const value = React.useMemo(() => ({ pending, errors, idPrefix }), [pending, errors, idPrefix]);
 
@@ -75,10 +100,11 @@ export function HealthForm<T>({
         onSubmit={(event) => {
           event.preventDefault();
           if (pending) return;
+          formRef.current = event.currentTarget;
           const formData = new FormData(event.currentTarget);
           const clientErrors = validate?.(formData);
           if (clientErrors && Object.keys(clientErrors).length > 0) {
-            setErrors(clientErrors);
+            showErrors(clientErrors);
             return;
           }
           const run = () =>
@@ -91,8 +117,11 @@ export function HealthForm<T>({
                   if (typeof message === "string") toast.success(message);
                   else if (message) toast.success(message.title, { description: message.description });
                   onSuccess?.(result.data);
+                } else if (result.code === "unknown") {
+                  // Not about the input: the same values may well work again.
+                  toast.error(result.message, { action: { label: "Retry", onClick: run } });
                 } else {
-                  setErrors(result.fieldErrors);
+                  showErrors(result.fieldErrors);
                   // Field errors are shown inline; only a form-level problem toasts.
                   if (Object.keys(result.fieldErrors).length === 0) toast.error(result.message);
                 }
@@ -104,6 +133,7 @@ export function HealthForm<T>({
           run();
         }}
       >
+        <HealthFormErrors errors={errors} idPrefix={idPrefix} labels={errorLabels} visible={errorSummary} />
         {children}
       </form>
     </HealthFormContext.Provider>
