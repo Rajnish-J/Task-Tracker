@@ -2,7 +2,7 @@
 spec: "Health Body Metrics & Goals"
 slug: health-body-metrics-and-goals
 module: health
-status: draft
+status: in-progress
 branch: feat/health-tracker
 order: 3
 depends_on: ["health-database-and-data-model"]
@@ -85,32 +85,32 @@ A four-step wizard that creates the profile and the first body metric.
 
 **Tasks**
 
-- [ ] `app/(workspace)/(health)/(setup)/health/onboarding/page.tsx` (the `(setup)` group, outside the `(app)` layout's onboarding redirect; see spec 2 notes) (server) loads any partial profile and renders the client wizard.
-- [ ] `components/health/onboarding-wizard.tsx`:
+- [x] `app/(workspace)/(health)/(setup)/health/onboarding/page.tsx` (the `(setup)` group, outside the `(app)` layout's onboarding redirect; see spec 2 notes) (server) loads any partial profile and renders the client wizard.
+- [x] `components/health/onboarding-wizard.tsx`:
   - stepper with back/next, progress indicator, keyboard support
   - Step 1: DOB (date picker, must imply age 13–120), sex, height cm, current weight kg
   - Step 2: goal, target weight, weekly rate (0.25 / 0.5 / 0.75 / 1.0 kg)
   - Step 3: activity level cards with descriptions
   - Step 4: calculated targets with editable fields and a "Recalculate" reset
-  - Finish button with `SubmitButton`
-- [ ] Client-side validation per step; cannot advance with invalid input.
-- [ ] Server action `saveOnboarding(formData)`:
+  - Finish button with `SubmitButton` _(a plain submit button with transition pending state: the wizard submits through a transition so React doesn't reset its fields)_
+- [x] Client-side validation per step; cannot advance with invalid input.
+- [x] Server action `saveOnboarding(formData)`:
   - Zod parse everything
   - upsert `HealthProfile` (idempotent)
   - insert/upsert today's `BodyMetric`
   - set `onboardingCompletedAt`
   - redirect `/health`
-- [ ] Preserve entered values on a server validation error (return field errors or use a client-side store).
-- [ ] Redirect to `/health` if onboarding is already complete.
-- [ ] Set `HEALTH_ONBOARDING_REQUIRED = true` in `app/(workspace)/(health)/(app)/layout.tsx` so incomplete profiles are sent to the wizard (spec 2 left it off).
+- [x] Preserve entered values on a server validation error (return field errors or use a client-side store).
+- [x] Redirect to `/health` if onboarding is already complete.
+- [x] Set `HEALTH_ONBOARDING_REQUIRED = true` in `app/(workspace)/(health)/(app)/layout.tsx` so incomplete profiles are sent to the wizard (spec 2 left it off).
 
 **Acceptance criteria**
 
-- [ ] Completing the wizard creates exactly one profile and one body metric.
-- [ ] Refreshing mid-wizard does not lose the saved profile (but wizard progress may restart).
-- [ ] Invalid age/height/weight blocks progression with inline messages.
-- [ ] Finish lands on a dashboard with targets populated.
-- [ ] Completing twice does not duplicate rows.
+- [x] Completing the wizard creates exactly one profile and one body metric.
+- [x] Refreshing mid-wizard does not lose the saved profile (but wizard progress may restart).
+- [x] Invalid age/height/weight blocks progression with inline messages.
+- [x] Finish lands on a dashboard with targets populated.
+- [x] Completing twice does not duplicate rows.
 
 **Validation / edge cases**
 
@@ -135,25 +135,25 @@ A pure, tested calculation module used by onboarding, settings, and the weight p
 
 **Tasks**
 
-- [ ] Implement `calculateAge(dateOfBirth, today)` — calendar-accurate.
-- [ ] Implement `calculateBmr`, `calculateTdee`, `calculateCalorieTarget`, `calculateMacroTargets`, `calculateWaterTarget`, `calculateStepTarget`.
-- [ ] `calculateHealthTargets(profile)` returns the full target object.
-- [ ] Persist targets in `HealthProfile` when the user saves or explicitly recalculates.
-- [ ] Recalculate hints: when weight changes by ≥ 2 kg, show "Recalculate targets?" on settings/weight pages. Do not auto-overwrite manual overrides.
-- [ ] Store the source of each target? Keep it simple in v1: targets are always numbers; overrides win until "Recalculate" is pressed.
-- [ ] Unit tests with known cases:
-  - 28-year-old male, 175 cm, 78 kg, moderate → BMR 1,734, TDEE 2,688
-  - same, lose 0.5 kg/week → target ~2,138
+- [x] Implement `calculateAge(dateOfBirth, today)` — calendar-accurate.
+- [x] Implement `calculateBmr`, `calculateTdee`, `calculateCalorieTarget`, `calculateMacroTargets`, `calculateWaterTarget`, `calculateStepTarget`.
+- [x] `calculateHealthTargets(profile)` returns the full target object.
+- [x] Persist targets in `HealthProfile` when the user saves or explicitly recalculates.
+- [x] Recalculate hints _(basis stored in `HealthProfile.targetsWeightKg` / `targetsCalculatedAt`, migration 0006)_: when weight changes by ≥ 2 kg, show "Recalculate targets?" on settings/weight pages. Do not auto-overwrite manual overrides.
+- [x] Store the source of each target? Keep it simple in v1: targets are always numbers; overrides win until "Recalculate" is pressed.
+- [x] Unit tests with known cases:
+  - 28-year-old male, 175 cm, 78 kg, moderate → BMR 1,739, TDEE 2,695 _(corrected: the draft's 1,734 / 2,688 dropped the +5 in the male formula)_
+  - same, lose 0.5 kg/week → target 2,150 (2,695 − 550, nearest 10)
   - female equivalent
   - floor clamping
 
 **Acceptance criteria**
 
-- [ ] Formulas match the documented constants within rounding.
-- [ ] Targets are positive integers.
-- [ ] Clamping prevents unsafe deficits.
-- [ ] Recalculation is explicit, not silent.
-- [ ] Tests cover age boundaries and missing weight.
+- [x] Formulas match the documented constants within rounding.
+- [x] Targets are positive integers.
+- [x] Clamping prevents unsafe deficits.
+- [x] Recalculation is explicit, not silent.
+- [x] Tests cover age boundaries and missing weight.
 
 **Validation / edge cases**
 
@@ -178,25 +178,25 @@ Weight is the primary progress signal. Optional measurements add context without
 
 **Tasks**
 
-- [ ] `components/health/body-metric-dialog.tsx`:
+- [x] `components/health/body-metric-dialog.tsx`:
   - date (default today, max today)
   - weight kg (required, step 0.1)
   - optional body fat %, waist, chest, hip cm
   - notes
   - prefill from the latest metric when adding today
-- [ ] Server actions: `saveBodyMetric(formData)` (upsert by userId+logDate) and `deleteBodyMetric(id)`.
-- [ ] Update `HealthProfile.currentWeightKg` when the new metric is the latest by date.
-- [ ] Show a "weight change" toast: `−0.4 kg since last entry`.
-- [ ] Validation: weight 20–400 kg, body fat 1–70%, waist/chest/hip 30–250 cm, date not future.
-- [ ] Add the dialog to the dashboard Weight card, weight page, and settings.
+- [x] Server actions: `saveBodyMetric(formData)` (upsert by userId+logDate) and `deleteBodyMetric(id)`.
+- [x] Update `HealthProfile.currentWeightKg` when the new metric is the latest by date.
+- [x] Show a "weight change" toast: `−0.4 kg since last entry`.
+- [x] Validation: weight 20–400 kg, body fat 1–70%, waist/chest/hip 30–250 cm, date not future.
+- [x] Add the dialog to the dashboard Weight card, weight page, and settings.
 
 **Acceptance criteria**
 
-- [ ] Saving today's weight twice updates the same row.
-- [ ] Saving a past date does not change `currentWeightKg` if a newer metric exists.
-- [ ] Optional fields can be blank and display as "—".
-- [ ] Deleting a metric falls back to the next latest for `currentWeightKg`.
-- [ ] History is ordered by date.
+- [x] Saving today's weight twice updates the same row.
+- [x] Saving a past date does not change `currentWeightKg` if a newer metric exists.
+- [x] Optional fields can be blank and display as "—".
+- [x] Deleting a metric falls back to the next latest for `currentWeightKg`.
+- [x] History is ordered by date.
 
 **Validation / edge cases**
 
@@ -221,27 +221,27 @@ Weight is the primary progress signal. Optional measurements add context without
 
 **Tasks**
 
-- [ ] Server page loads:
+- [x] Server page loads:
   - metrics in range (plus the last metric before the range for a starting point)
   - latest weight, start weight, change
   - target weight and goal
   - BMI (optional secondary)
-- [ ] `components/health/weight-detail-view.tsx`:
+- [x] `components/health/weight-detail-view.tsx`:
   - hero: latest weight, change since start, remaining to goal
   - line chart with weight line, target reference line, optional 7-day moving average
   - "Add weigh-in" button
   - history table: date, weight, body fat, waist, change, delete
-- [ ] Empty state: "Log your first weigh-in".
-- [ ] Range filter applies; target line always shows even if the range is short.
-- [ ] Insight: weekly rate based on first vs last metric in the range, and whether it matches `weeklyRateKg`.
+- [x] Empty state: "Log your first weigh-in".
+- [x] Range filter applies; target line always shows even if the range is short.
+- [x] Insight: weekly rate based on first vs last metric in the range, and whether it matches `weeklyRateKg`.
 
 **Acceptance criteria**
 
-- [ ] Latest weight matches the dashboard card.
-- [ ] Target line and remaining-to-goal are correct.
-- [ ] Change is signed (−/+).
-- [ ] Adding a weigh-in updates the chart without reload.
-- [ ] 1-day range shows a single point (dot, not a broken line).
+- [x] Latest weight matches the dashboard card.
+- [x] Target line and remaining-to-goal are correct.
+- [x] Change is signed (−/+).
+- [x] Adding a weigh-in updates the chart without reload.
+- [x] 1-day range shows a single point (dot, not a broken line).
 
 **Validation / edge cases**
 
@@ -266,26 +266,26 @@ Weight is the primary progress signal. Optional measurements add context without
 
 **Tasks**
 
-- [ ] Sections:
+- [x] Sections:
   - **Profile**: DOB, sex, height, current weight (link to add weigh-in)
   - **Goal**: lose/maintain/gain, target weight, weekly rate
   - **Activity level**
   - **Targets**: calorie, protein, carbs, fat, fiber, sugar limit, water, steps — each editable with a "Recalculate" button
   - **Units**: metric (imperial reserved)
   - **Data**: link to `/health/settings/foods`, export all health data (CSV/JSON) if feasible
-- [ ] Use `ActionForm` + server action `updateHealthSettings(formData)`; one section per form or one combined form with clear save buttons.
-- [ ] Show recalculated values after saving (revalidate).
-- [ ] Confirm before replacing manual targets with recalculated ones.
-- [ ] Warn when the calorie target is below the safe floor.
-- [ ] Provide "Delete all health data" with a typed confirmation? Mark as optional/danger-zone, or out of scope for v1.
+- [x] Use `ActionForm` + server action `updateHealthSettings(formData)`; one section per form or one combined form with clear save buttons.
+- [x] Show recalculated values after saving (revalidate).
+- [x] Confirm before replacing manual targets with recalculated ones.
+- [x] Warn when the calorie target is below the safe floor.
+- [ ] Provide "Delete all health data" with a typed confirmation? _(out of scope for v1; deleting the account still cascades every health row)_
 
 **Acceptance criteria**
 
-- [ ] Editing a target persists and changes the dashboard.
-- [ ] "Recalculate" shows a preview before applying.
-- [ ] Changing goal/weight/activity recalculates only after confirmation.
-- [ ] Import link navigates to the food import page.
-- [ ] Validation errors are inline and readable.
+- [x] Editing a target persists and changes the dashboard.
+- [x] "Recalculate" shows a preview before applying.
+- [x] Changing goal/weight/activity recalculates only after confirmation.
+- [x] Import link navigates to the food import page.
+- [x] Validation errors are inline and readable.
 
 **Validation / edge cases**
 
@@ -310,26 +310,26 @@ Turn raw metrics into a clear "am I on track?" summary.
 
 **Tasks**
 
-- [ ] Add a `GoalProgress` card/panel above the chart grid:
+- [x] Add a `GoalProgress` card/panel above the chart grid _(above the spec 8 placeholder until the grid exists)_:
   - current weight → target weight progress bar
   - current pace vs planned `weeklyRateKg`
   - days remaining estimate at the current pace
   - a neutral status chip: On track / Ahead / Behind
-- [ ] Add 2–3 insight lines:
+- [x] Add 2–3 insight lines:
   - average daily calories vs target
   - average steps vs target
   - hydration consistency
-- [ ] Never shame the user; copy is neutral and non-medical.
-- [ ] If there is insufficient data (< 2 weigh-ins or < 3 days), show "Not enough data yet".
-- [ ] Link to `/health/weight` and `/health/settings`.
+- [x] Never shame the user; copy is neutral and non-medical.
+- [x] If there is insufficient data (< 2 weigh-ins or < 3 days), show "Not enough data yet".
+- [x] Link to `/health/weight` and `/health/settings`.
 
 **Acceptance criteria**
 
-- [ ] Pace calculation uses actual weight change over elapsed days.
-- [ ] Days remaining is not shown when pace is 0 or moving away from the goal.
-- [ ] Status chip is not driven by a single day.
-- [ ] Works with maintain goal (shows range instead of target).
-- [ ] No division by zero.
+- [x] Pace calculation uses actual weight change over elapsed days.
+- [x] Days remaining is not shown when pace is 0 or moving away from the goal.
+- [x] Status chip is not driven by a single day.
+- [x] Works with maintain goal (shows range instead of target).
+- [x] No division by zero.
 
 **Validation / edge cases**
 
@@ -346,9 +346,52 @@ Turn raw metrics into a clear "am I on track?" summary.
 
 ## 6. Definition of done
 
-- [ ] Onboarding creates a valid profile and targets.
-- [ ] Calculation engine is unit-tested against known values.
-- [ ] Weight logging upserts per day and updates `currentWeightKg` correctly.
-- [ ] Weight page and settings page are complete.
-- [ ] Dashboard goal panel reflects real pace.
-- [ ] Every target used by specs 4-8 comes from this spec.
+- [x] Onboarding creates a valid profile and targets.
+- [x] Calculation engine is unit-tested against known values.
+- [x] Weight logging upserts per day and updates `currentWeightKg` correctly.
+- [x] Weight page and settings page are complete.
+- [x] Dashboard goal panel reflects real pace.
+- [x] Every target used by specs 4-8 comes from this spec.
+
+## 7. Implementation notes
+
+1. **Migration 0006** adds nullable `HealthProfile.targetsWeightKg` and `targetsCalculatedAt`: the weight the targets were last calculated from, and when. `needsRecalculation()` compares `currentWeightKg` against it (≥ 2 kg). It is set by onboarding and by "Recalculate"; manual target edits leave it alone.
+2. **"Today" uses the browser's timezone.** `HealthTzSync` (inside `HealthShellProvider`) writes the `health-tz` cookie. `lib/health/today.ts` reads it for defaults, ranges and "not in the future" checks. Before the cookie exists, writes may use up to UTC today + 1 day.
+3. **Forms keep values on errors.** Health actions return `{ ok: false, fieldErrors }` instead of throwing. `HealthForm` submits through a transition, so React 19 doesn't reset the fields.
+4. **Vitest** was pulled forward from HT-VALID-05 (setup only): `npm test` runs `lib/**/__tests__/*.test.ts` with no database.
+5. **Pace and status** (`lib/health/progress.ts`) use the trailing 28 days. With ≥ 14 days they compare 7-day means, so a single spike can't flip the chip. Maintain uses a ±1 kg band around the target weight, or around the first weigh-in when there is no target.
+6. **Insights** cover the last 7 days and need ≥ 3 logged days per metric. They will mostly show "Not enough data yet" until specs 5–7 add logging.
+7. **Dashboard weight card.** The goal panel carries the latest weight and the "Add weigh-in" dialog for now. Spec 8 adds the dedicated Weight summary card.
+8. **Export**: `GET /health/settings/export?format=json` returns every health table for the user (custom foods only, no global catalog). `?format=csv` returns weigh-ins, with formula characters neutralised.
+
+### Commands & rollback
+
+| Command | What it does |
+|---|---|
+| `npm test` | Unit tests for calculations, progress, schemas and dates |
+| `npm run db:health` | Applies 0005 then 0006 statement by statement; idempotent (42701 duplicate column = SKIP) |
+
+Rollback 0006:
+
+```sql
+ALTER TABLE "HealthProfile" DROP COLUMN IF EXISTS "targetsWeightKg",
+  DROP COLUMN IF EXISTS "targetsCalculatedAt";
+```
+
+### Verified
+
+- `npm test` (67 tests), `npx tsc --noEmit` and `eslint` pass.
+- `db:health` run twice (second run all SKIP), `db:health:verify` passes, `drizzle-kit generate` reports no changes.
+- Against the dev database with a temporary user:
+  - onboarding twice gives one profile and one weigh-in
+  - same-day saves upsert
+  - a past date leaves `currentWeightKg`, and deleting the latest falls back
+  - a foreign delete is rejected
+  - below-floor targets and a lose goal with a higher target are rejected
+  - an activity change leaves targets alone
+  - Recalculate applies and records the basis
+- With a signed-in temporary account against the dev server:
+  - the gate redirects to onboarding, and onboarding redirects to `/health` once complete
+  - dashboard, weight (1d/7d/30d), settings and both exports render with the expected values, including the maintain band
+  - the unauthenticated export redirects to login
+- Not yet clicked through in a browser: the wizard's step-by-step validation and the dialogs' client interactions.
