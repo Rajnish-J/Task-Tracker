@@ -31,6 +31,7 @@ import {
   type Sex,
 } from "@/lib/health/constants";
 import { addDaysIso } from "@/lib/health/dates";
+import { cn } from "@/lib/utils";
 
 export type HealthSettingsData = {
   today: string;
@@ -60,8 +61,12 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
   const outOfDate = preview ? HEALTH_TARGET_KEYS.some((key) => targets[key] !== preview[key]) : false;
 
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
-      {data.recalc ? <RecalculateHint {...data.recalc} /> : null}
+    <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+      {data.recalc ? (
+        <div className="xl:col-span-2">
+          <RecalculateHint {...data.recalc} />
+        </div>
+      ) : null}
 
       <Section icon={UserRound} title="Profile" description="Used to calculate your energy needs.">
         <HealthForm key={`profile-${version}`} action={updateHealthSettings} idPrefix="settings-profile" successMessage="Profile saved" className="space-y-5">
@@ -104,26 +109,9 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
         </HealthForm>
       </Section>
 
-      <Section icon={Activity} title="Activity level" description="How active a typical week is.">
-        <HealthForm key={`activity-${version}`} action={updateHealthSettings} idPrefix="settings-activity" successMessage="Activity level saved" className="space-y-5">
-          <input type="hidden" name="section" value="activity" />
-          <ErrorAwareChoice
-            name="activityLevel"
-            legend="Activity level"
-            columns={1}
-            defaultValue={profile.activityLevel}
-            options={ACTIVITY_LEVEL_VALUES.map((value) => ({
-              value,
-              label: ACTIVITY_LEVEL_LABELS[value],
-              description: ACTIVITY_LEVEL_DESCRIPTIONS[value],
-            }))}
-          />
-          <SectionFooter />
-        </HealthForm>
-      </Section>
-
       <Section
         id="targets"
+        className="xl:col-span-2"
         icon={Target}
         title="Daily targets"
         description="Every dashboard and metric page compares against these."
@@ -148,43 +136,64 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
         </HealthForm>
       </Section>
 
-      <Section icon={Ruler} title="Units" description="Imperial units are planned for a later release.">
-        {/* Metric is the only unit system today, so there is nothing to save. */}
-        <fieldset className="space-y-2">
-            <legend className="sr-only">Unit system</legend>
-            <label className="flex items-center gap-3 rounded-xl border border-emerald-500/60 bg-emerald-500/10 p-3 text-sm">
-              <input type="radio" name="unitSystem" value="metric" checked readOnly className="accent-emerald-600" />
-              {UNIT_SYSTEM_LABELS.metric}
-            </label>
-            <label className="flex cursor-not-allowed items-center gap-3 rounded-xl border p-3 text-sm text-muted-foreground opacity-60">
-              <input type="radio" name="unitSystem" value="imperial" disabled />
-              Imperial (lb, in, fl oz) · coming later
-            </label>
-          </fieldset>
+      <Section icon={Activity} title="Activity level" description="How active a typical week is.">
+        <HealthForm key={`activity-${version}`} action={updateHealthSettings} idPrefix="settings-activity" successMessage="Activity level saved" className="space-y-5">
+          <input type="hidden" name="section" value="activity" />
+          <ErrorAwareChoice
+            name="activityLevel"
+            legend="Activity level"
+            columns={1}
+            defaultValue={profile.activityLevel}
+            options={ACTIVITY_LEVEL_VALUES.map((value) => ({
+              value,
+              label: ACTIVITY_LEVEL_LABELS[value],
+              description: ACTIVITY_LEVEL_DESCRIPTIONS[value],
+            }))}
+          />
+          <SectionFooter />
+        </HealthForm>
       </Section>
 
-      <Section icon={Database} title="Data" description="Your health data stays personal to your account.">
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
-            <Upload />
-            Import foods
-          </Button>
-          <Button variant="outline" size="sm" nativeButton={false} render={<a href="/health/settings/export?format=json" download />}>
-            <Download />
-            Export all (JSON)
-          </Button>
-          <Button variant="outline" size="sm" nativeButton={false} render={<a href="/health/settings/export?format=csv" download />}>
-            <Download />
-            Weigh-ins (CSV)
-          </Button>
-        </div>
-      </Section>
+      <div className="space-y-6">
+        <Section icon={Ruler} title="Units" description="Imperial units are planned for a later release.">
+          {/* Metric is the only unit system today, so there is nothing to save. */}
+          <fieldset className="space-y-2">
+              <legend className="sr-only">Unit system</legend>
+              <label className="flex items-center gap-3 rounded-xl border border-emerald-500/60 bg-emerald-500/10 p-3 text-sm">
+                <input type="radio" name="unitSystem" value="metric" checked readOnly className="accent-emerald-600" />
+                {UNIT_SYSTEM_LABELS.metric}
+              </label>
+              <label className="flex cursor-not-allowed items-center gap-3 rounded-xl border p-3 text-sm text-muted-foreground opacity-60">
+                <input type="radio" name="unitSystem" value="imperial" disabled />
+                Imperial (lb, in, fl oz) · coming later
+              </label>
+            </fieldset>
+        </Section>
+
+        <Section icon={Database} title="Data" description="Your health data stays personal to your account.">
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
+              <Upload />
+              Import foods
+            </Button>
+            <Button variant="outline" size="sm" nativeButton={false} render={<a href="/health/settings/export?format=json" download />}>
+              <Download />
+              Export all (JSON)
+            </Button>
+            <Button variant="outline" size="sm" nativeButton={false} render={<a href="/health/settings/export?format=csv" download />}>
+              <Download />
+              Weigh-ins (CSV)
+            </Button>
+          </div>
+        </Section>
+      </div>
     </div>
   );
 }
 
 function Section({
   id,
+  className,
   icon: Icon,
   title,
   description,
@@ -192,6 +201,7 @@ function Section({
   children,
 }: {
   id?: string;
+  className?: string;
   icon: React.ComponentType<{ className?: string }>;
   title: string;
   description: string;
@@ -199,7 +209,7 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <Card id={id} className="scroll-mt-6 bg-card/80 backdrop-blur">
+    <Card id={id} className={cn("scroll-mt-6 bg-card/80 backdrop-blur", className)}>
       <CardHeader className="flex flex-row items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-lg bg-slate-500/15 text-slate-600 dark:bg-slate-400/15 dark:text-slate-300">

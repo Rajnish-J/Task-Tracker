@@ -34,26 +34,32 @@ export default async function HealthSetupLayout({
     >
       <div className="relative isolate flex min-h-svh flex-1 flex-col bg-background">
         <GlowBackdrop tone="health" />
-        <header className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-4 md:px-6">
-          <div className="flex items-center gap-2.5">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/25">
-              <HeartPulse className="size-5" />
-            </span>
-            <span className="font-semibold tracking-tight">Health Tracker</span>
-          </div>
-          <div className="flex items-center gap-1">
-            <Link
-              href="/"
-              className="flex h-9 items-center gap-2 rounded-full px-3 text-sm text-muted-foreground outline-none transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <LayoutDashboard className="size-4" />
-              <span className="hidden sm:inline">Back to Task Tracker</span>
-              <span className="sr-only sm:hidden">Back to Task Tracker</span>
-            </Link>
-            <HealthProfileChip side="bottom" align="end" />
-          </div>
-        </header>
-        <main className="mx-auto w-full max-w-3xl flex-1 px-4 pb-10 pt-4 md:px-6">{children}</main>
+        {/* Same full-screen floating card as the (app) shell, without the rail. */}
+        <div className="flex flex-1 flex-col md:fixed md:inset-4 md:overflow-hidden md:rounded-2xl md:border md:border-border/70 md:bg-background/80 md:shadow-lg md:shadow-black/5 md:backdrop-blur-xl dark:md:shadow-black/30">
+          <header className="flex w-full shrink-0 items-center justify-between gap-3 border-b border-border/60 px-4 py-3 md:px-8">
+            <div className="flex items-center gap-2.5">
+              <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/25">
+                <HeartPulse className="size-5" />
+              </span>
+              <span className="font-semibold tracking-tight">Health Tracker</span>
+            </div>
+            <div className="flex items-center gap-1">
+              <Link
+                href="/"
+                className="flex h-9 items-center gap-2 rounded-full px-3 text-sm text-muted-foreground outline-none transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <LayoutDashboard className="size-4" />
+                <span className="hidden sm:inline">Back to Task Tracker</span>
+                <span className="sr-only sm:hidden">Back to Task Tracker</span>
+              </Link>
+              <HealthProfileChip side="bottom" align="end" />
+            </div>
+          </header>
+          {/* The wizard keeps a readable form width, centred in the card. */}
+          <main className="w-full flex-1 px-4 pb-10 pt-6 md:overflow-y-auto md:px-8 md:pt-10">
+            <div className="mx-auto w-full max-w-4xl">{children}</div>
+          </main>
+        </div>
       </div>
     </HealthShellProvider>
   );

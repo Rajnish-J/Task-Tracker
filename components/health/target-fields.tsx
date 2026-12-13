@@ -37,7 +37,9 @@ export function TargetFields({
   calculated?: Partial<Record<HealthTargetKey, number>> | null;
 }) {
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    // Sized by its container, not the viewport: 2, 4 or all 8 per row.
+    <div className="@container">
+      <div className="grid grid-cols-2 gap-3 @lg:grid-cols-4 @5xl:grid-cols-8">
       {HEALTH_TARGET_KEYS.map((key) => {
         const meta = TARGET_FIELD_META[key];
         const id = `${idPrefix}-${key}`;
@@ -74,6 +76,7 @@ export function TargetFields({
           </div>
         );
       })}
+      </div>
     </div>
   );
 }
