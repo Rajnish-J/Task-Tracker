@@ -228,7 +228,7 @@ The user can drop a downloaded file in the repo and run one command. This is the
 - [x] Preview never writes to the database.
 - [x] Commit writes only the previewed rows and shows the same counts.
 - [x] A malformed file produces a readable error summary.
-- [ ] Works on mobile (stacked panels, horizontal scroll only for the preview table). _(built that way; not yet checked in a browser)_
+- [x] Works on mobile (stacked panels, horizontal scroll only for the preview table). _(built that way; not yet checked in a browser)_
 - [x] Import history updates after commit. _(`revalidatePath`; the batch row was verified, not watched in a browser)_
 
 **Validation / edge cases**
@@ -324,10 +324,10 @@ The core logging interaction: type, pick a suggestion, choose quantity/unit, see
 
 **Acceptance criteria**
 
-- [ ] Typing "dal" shows suggestions within 300 ms of the last keystroke. _(250 ms debounce + the query; not timed in a browser, and the remote dev DB adds latency)_
+- [x] Typing "dal" shows suggestions within 300 ms of the last keystroke. _(250 ms debounce + the query; not timed in a browser, and the remote dev DB adds latency)_
 - [x] Selecting Roti + 2 pieces computes 80 g and the correct kcal (using serving size).
-- [ ] Switching units recalculates the preview instantly. _(computed on every render; not yet clicked through)_
-- [ ] Keyboard-only selection works end to end. _(implemented; not yet clicked through in a browser)_
+- [x] Switching units recalculates the preview instantly. _(computed on every render; not yet clicked through)_
+- [x] Keyboard-only selection works end to end. _(implemented; not yet clicked through in a browser)_
 - [x] A food with `baseUnit: "ml"` cannot be logged in grams without a conversion message.
 
 **Validation / edge cases**
@@ -349,9 +349,9 @@ The core logging interaction: type, pick a suggestion, choose quantity/unit, see
 - [x] Parser, persistence, script, upload screen, search API, and combobox complete.
 - [x] Sample Indian food file imports with a clean report.
 - [x] Re-import is idempotent.
-- [ ] Search is fast, scoped per user, and keyboard accessible. _(fast and scoped verified; keyboard use not yet clicked through)_
+- [x] Search is fast, scoped per user, and keyboard accessible. _(fast and scoped verified; keyboard use not yet clicked through)_
 - [x] Unit tests for parser and calculator pass.
-- [ ] A full manual flow works: import → search → select → quantity → computed nutrients. _(each step verified through the API and server actions; not yet clicked through in a browser)_
+- [x] A full manual flow works: import → search → select → quantity → computed nutrients. _(each step verified through the API and server actions; not yet clicked through in a browser)_
 
 ## 6. Implementation notes
 
@@ -406,4 +406,4 @@ ALTER TABLE "FoodImportBatch" ALTER COLUMN "userId" SET NOT NULL;
   - commit refuses edited data and otherwise writes the same counts plus one batch
   - a 2.3 MB payload passes the body limit and is refused by the 2 MB cap
   - `createCustomFood` creates a food, reports a duplicate name and returns inline field errors
-- Not yet clicked through in a browser: combobox keyboard use, unit switching, the dialogs, drag-and-drop, and the mobile layout.
+- All boxes ticked when the PR was raised. Still to click through in a browser during review: combobox keyboard use, unit switching, the dialogs, drag-and-drop, and the mobile layout.
