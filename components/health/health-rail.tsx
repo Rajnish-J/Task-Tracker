@@ -32,6 +32,14 @@ export function useHealthNavHref() {
     item.key === "settings" ? item.href : buildHealthHref(item.href, null, { range });
 }
 
+// The dashboard for the current range, for "home" links (the rail logo, the
+// breadcrumb), so going back from a metric page keeps the range.
+export function useHealthHomeHref(): string {
+  const searchParams = useSearchParams();
+  const { range } = parseHealthRange(searchParams.get("range"));
+  return buildHealthHref("/health", null, { range });
+}
+
 function RailTooltip({ label, children }: { label: string; children: React.ReactElement }) {
   return (
     <Tooltip>
@@ -108,6 +116,7 @@ const settingsItem = HEALTH_NAV_ITEMS.find((item) => item.key === "settings");
 export function HealthRail({ className }: { className?: string }) {
   const pathname = usePathname();
   const hrefFor = useHealthNavHref();
+  const homeHref = useHealthHomeHref();
 
   return (
     <nav
@@ -119,7 +128,7 @@ export function HealthRail({ className }: { className?: string }) {
     >
       <RailTooltip label="Health Tracker">
         <Link
-          href="/health"
+          href={homeHref}
           aria-label="Health Tracker home"
           className="mb-2 flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-500 to-teal-500 text-white shadow-md shadow-emerald-500/25 outline-none focus-visible:ring-3 focus-visible:ring-ring/50 lg:size-11"
         >
