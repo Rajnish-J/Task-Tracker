@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import { Plus } from "lucide-react";
 
 import { ActivityLogDialog } from "@/components/health/activity-log-dialog";
+import { HealthAddDialogs } from "@/components/health/health-add-dialogs";
 import { GoalProgressCard } from "@/components/health/goal-progress-card";
 import { HealthDashboardCharts } from "@/components/health/health-charts";
 import { HealthDashboardCards } from "@/components/health/health-dashboard-cards";
+import { HealthDashboardEmpty } from "@/components/health/health-dashboard-empty";
 import { HealthDashboardSkeleton } from "@/components/health/health-dashboard-skeleton";
 import { HealthHeader } from "@/components/health/health-header";
 import { HealthInsights } from "@/components/health/health-insights";
@@ -20,6 +22,7 @@ import {
   getHealthDashboardData,
   getHealthProfile,
   getLatestBodyMetric,
+  getRecentFoods,
   getWeightHistory,
 } from "@/lib/health/data";
 import { addDaysIso } from "@/lib/health/dates";
@@ -40,13 +43,14 @@ export default async function HealthDashboardPage({
   const { range } = parseHealthRange((await searchParams).range);
   const today = await getHealthToday();
   const insightFrom = addDaysIso(today, -(INSIGHT_WINDOW_DAYS - 1));
-  const [data, profile, history, latest, daily, burnWeight] = await Promise.all([
+  const [data, profile, history, latest, daily, burnWeight, recentFoods] = await Promise.all([
     getHealthDashboardData(range),
     getHealthProfile(),
     getWeightHistory(),
     getLatestBodyMetric(),
     getDailyInsightTotals(insightFrom, today),
     getBurnWeight(),
+    getRecentFoods(),
   ]);
 
   const progress = goalProgress(
@@ -74,17 +78,21 @@ export default async function HealthDashboardPage({
       <HealthHeader title="Dashboard" description="Your nutrition, hydration, activity and weight at a glance." />
       <HealthRangePending fallback={<HealthDashboardSkeleton />}>
         <HealthRangeSummary range={data.range} className="mb-4" />
-        <HealthDashboardCards
-          cards={dashboardCards(data)}
-          range={range}
-          actions={{
-            water: <WaterQuickAddPopover />,
-            steps: <ActivityLogDialog today={today} burnWeight={burnWeight} mode="steps" trigger={addButton("Add steps")} />,
-            activity: (
-              <ActivityLogDialog today={today} burnWeight={burnWeight} mode="workout" trigger={addButton("Add workout")} />
-            ),
-          }}
-        />
+        {data.hasLogs ? (
+          <HealthDashboardCards
+            cards={dashboardCards(data)}
+            range={range}
+            actions={{
+              water: <WaterQuickAddPopover />,
+              steps: <ActivityLogDialog today={today} burnWeight={burnWeight} mode="steps" trigger={addButton("Add steps")} />,
+              activity: (
+                <ActivityLogDialog today={today} burnWeight={burnWeight} mode="workout" trigger={addButton("Add workout")} />
+              ),
+            }}
+          />
+        ) : (
+          <HealthDashboardEmpty rangeLabel={data.range.label} />
+        )}
         <div className="mt-4 grid gap-4 lg:grid-cols-5">
           <div className="lg:col-span-3">
             <GoalProgressCard progress={progress} today={today} latest={toPrefill(latest)} />
@@ -93,15 +101,18 @@ export default async function HealthDashboardPage({
             <HealthInsights insights={insights} windowDays={INSIGHT_WINDOW_DAYS} />
           </div>
         </div>
-        <div className="mt-4">
-          <HealthDashboardCharts
-            days={data.days}
-            calorieTarget={data.targets.calories?.value ?? null}
-            waterTargetMl={data.targets.water.value}
-            stepTarget={data.targets.steps.value}
-          />
-        </div>
+        {data.hasLogs ? (
+          <div className="mt-4">
+            <HealthDashboardCharts
+              days={data.days}
+              calorieTarget={data.targets.calories?.value ?? null}
+              waterTargetMl={data.targets.water.value}
+              stepTarget={data.targets.steps.value}
+            />
+          </div>
+        ) : null}
       </HealthRangePending>
+      <HealthAddDialogs today={today} burnWeight={burnWeight} recentFoods={recentFoods} latestWeighIn={toPrefill(latest)} />
     </>
   );
 }

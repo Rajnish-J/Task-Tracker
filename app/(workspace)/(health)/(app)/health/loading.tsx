@@ -1,6 +1,6 @@
 import { Skeleton } from "@/components/ui/skeleton";
 
-// Shown while any health page renders on the server: header, range filter and
+// Shown while a metric page renders on the server: header, range filter and
 // a card grid in the dashboard's 3 / 2 / 1 column layout.
 export default function HealthLoading() {
   return (

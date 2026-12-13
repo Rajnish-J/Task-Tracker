@@ -77,7 +77,16 @@ function AmountField({
   );
 }
 
-export function WaterLogDialog({ today, deepLink = false }: { today: string; deepLink?: boolean }) {
+export function WaterLogDialog({
+  today,
+  deepLink = false,
+  trigger,
+}: {
+  today: string;
+  deepLink?: boolean;
+  // null renders no trigger (the dialog is opened through its deep link).
+  trigger?: null;
+}) {
   const [addParam, clearAddParam] = useHealthDeepLink("add");
   const [innerOpen, setInnerOpen] = React.useState(false);
   const deepLinked = deepLink && addParam === "water";
@@ -127,14 +136,16 @@ export function WaterLogDialog({ today, deepLink = false }: { today: string; dee
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        render={
-          <Button size="sm">
-            <Plus />
-            Add water
-          </Button>
-        }
-      />
+      {trigger === null ? null : (
+        <DialogTrigger
+          render={
+            <Button size="sm">
+              <Plus />
+              Add water
+            </Button>
+          }
+        />
+      )}
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">

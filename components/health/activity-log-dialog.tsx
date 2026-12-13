@@ -703,8 +703,9 @@ export function ActivityLogDialog({
   burnWeight: BurnWeight;
   mode: ActivityDialogMode;
   deepLink?: boolean;
-  // Replaces the default "Add steps" / "Add workout" button.
-  trigger?: React.ReactElement;
+  // Replaces the default "Add steps" / "Add workout" button; null renders no
+  // trigger (the dialog is opened through its deep link).
+  trigger?: React.ReactElement | null;
 }) {
   const [addParam, clearAddParam] = useHealthDeepLink("add");
   const [innerOpen, setInnerOpen] = React.useState(false);
@@ -739,16 +740,18 @@ export function ActivityLogDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger
-        render={
-          trigger ?? (
-            <Button size="sm">
-              <Plus />
-              {mode === "steps" ? "Add steps" : "Add workout"}
-            </Button>
-          )
-        }
-      />
+      {trigger === null ? null : (
+        <DialogTrigger
+          render={
+            trigger ?? (
+              <Button size="sm">
+                <Plus />
+                {mode === "steps" ? "Add steps" : "Add workout"}
+              </Button>
+            )
+          }
+        />
+      )}
       <DialogBody
         formId={formId}
         title={mode === "steps" ? "Add steps" : "Add workout"}
