@@ -98,6 +98,11 @@ function RailThemeButton() {
   );
 }
 
+// Settings sits at the bottom of the rail with the theme toggle, apart from
+// the tracking sections. The phone bottom bar keeps HEALTH_NAV_ITEMS' order.
+const sectionItems = HEALTH_NAV_ITEMS.filter((item) => item.key !== "settings");
+const settingsItem = HEALTH_NAV_ITEMS.find((item) => item.key === "settings");
+
 // Floating icon rail for tablet and desktop (hidden below md; the bottom bar
 // takes over there). Labels live in tooltips only.
 export function HealthRail({ className }: { className?: string }) {
@@ -123,7 +128,7 @@ export function HealthRail({ className }: { className?: string }) {
       </RailTooltip>
 
       <ul className="flex flex-col items-center gap-1.5 lg:gap-2">
-        {HEALTH_NAV_ITEMS.map((item) => (
+        {sectionItems.map((item) => (
           <li key={item.key}>
             <RailNavItem item={item} active={isHealthNavItemActive(item, pathname)} href={hrefFor(item)} />
           </li>
@@ -131,6 +136,13 @@ export function HealthRail({ className }: { className?: string }) {
       </ul>
 
       <div className="mt-auto flex flex-col items-center gap-1.5 lg:gap-2">
+        {settingsItem ? (
+          <RailNavItem
+            item={settingsItem}
+            active={isHealthNavItemActive(settingsItem, pathname)}
+            href={hrefFor(settingsItem)}
+          />
+        ) : null}
         <RailThemeButton />
         <div aria-hidden className="my-1 h-px w-8 bg-border" />
         <RailTooltip label="Back to Task Tracker">
