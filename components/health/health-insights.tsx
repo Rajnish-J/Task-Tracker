@@ -1,4 +1,4 @@
-import { Flame, Footprints, GlassWater, Lightbulb } from "lucide-react";
+import { Flame, Footprints, GlassWater, Lightbulb, Scale } from "lucide-react";
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { HEALTH_ACCENT_CLASSES, type HealthAccent } from "@/lib/health/metrics";
@@ -9,6 +9,7 @@ const META: Record<Insight["key"], { icon: React.ComponentType<{ className?: str
   calories: { icon: Flame, accent: "amber" },
   steps: { icon: Footprints, accent: "violet" },
   water: { icon: GlassWater, accent: "sky" },
+  net: { icon: Scale, accent: "indigo" },
 };
 
 // Two-to-three neutral insight lines for the dashboard (spec 3 HT-METRIC-06).

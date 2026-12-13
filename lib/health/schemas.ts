@@ -10,11 +10,14 @@ import {
 } from "./calculations";
 import {
   ACTIVITY_LEVEL_VALUES,
+  ACTIVITY_TYPE_VALUES,
   FOOD_BASE_UNIT_VALUES,
   FOOD_CATEGORY_VALUES,
   FOOD_ENTRY_UNIT_VALUES,
   HEALTH_GOAL_VALUES,
   HEALTH_LIMITS,
+  INTENSITY_VALUES,
+  isStepActivityType,
   MEAL_TYPE_VALUES,
   SEX_VALUES,
   UNIT_SYSTEM_VALUES,
@@ -22,6 +25,7 @@ import {
   type HealthGoal,
   type Sex,
 } from "./constants";
+import { checkActivityConsistency } from "./activity";
 import { isIsoDate } from "./dates";
 import { normalizeFoodName } from "./food-text";
 import { NUTRIENT_KEYS, NUTRIENTS, type NutrientKey, type Nutrients } from "./nutrients";
@@ -560,6 +564,118 @@ export const customWaterAmountSchema = waterAmountField.refine(
   (value) => typeof value === "number" && value % WATER.customStepMl === 0,
   `Use steps of ${WATER.customStepMl} ml.`,
 );
+
+// ---------------------------------------------------------------------------
+// Activity (spec 7)
+// ---------------------------------------------------------------------------
+
+const ACTIVITY = HEALTH_LIMITS.activity;
+
+function formatBound(value: number): string {
+  return value.toLocaleString("en-US");
+}
+
+// A whole number in range, or null when blank. Decimals are rounded, never
+// stored ("1,000.4 steps" is 1,000 steps).
+function optionalWholeField(label: string, unit: string, { min, max }: { min: number; max: number }) {
+  const message = `${capitalize(label)} must be between ${formatBound(min)} and ${formatBound(max)}${unit ? ` ${unit}` : ""}.`;
+  return z.preprocess(
+    toNullableNumber,
+    z
+      .number({ error: `Enter ${label} as a number.` })
+      .refine(Number.isFinite, `Enter ${label} as a number.`)
+      .transform((value) => Math.round(value))
+      .pipe(z.number().min(min, message).max(max, message))
+      .nullable(),
+  );
+}
+
+const activityDistanceField = z.preprocess(
+  toNullableNumber,
+  z
+    .number({ error: "Enter the distance as a number." })
+    .refine(Number.isFinite, "Enter the distance as a number.")
+    .min(ACTIVITY.distanceKm.min, `Distance must be between 0 and ${ACTIVITY.distanceKm.max} km.`)
+    .max(ACTIVITY.distanceKm.max, `Distance must be between 0 and ${ACTIVITY.distanceKm.max} km.`)
+    .transform((value) => Math.round(value * 100) / 100)
+    .nullable(),
+);
+
+const activityNotesField = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? null : value ?? null),
+  z
+    .string()
+    .trim()
+    .max(ACTIVITY.notesMaxLength, `Keep notes under ${ACTIVITY.notesMaxLength} characters.`)
+    .nullable(),
+);
+
+// FormData checkboxes post "on"; the client also sends "true"/"false".
+const flagField = z.preprocess(
+  (value) => value === true || value === "true" || value === "on" || value === "1",
+  z.boolean(),
+);
+
+export const ACTIVITY_REQUIRED_MESSAGES = {
+  stepsOrDuration: "Enter steps or a duration.",
+  duration: "Enter how long the workout lasted.",
+  otherNotes: "Add a note so you know what this was.",
+} as const;
+
+// One activity entry: steps-only walks and timed workouts alike. The fields a
+// type uses (spec 7 HT-ACT-01):
+//   walking / jogging / running  steps and/or a duration (at least one)
+//   cycling, gym, yoga, swimming a duration (steps are allowed but optional)
+//   other                        a duration and a note saying what it was
+// `caloriesBurned` is a manual override; leave it blank for the estimate.
+// `estimateFromSteps` asks for a burn estimate on a steps-only entry.
+export function activityLogSchema(latestLogDate: string, today: string = latestLogDate) {
+  return z
+    .object({
+      id: idField("That entry no longer exists.").optional(),
+      logDate: z.preprocess(
+        (value) => (value === undefined || value === null || (typeof value === "string" && value.trim() === "") ? today : value),
+        logDateField(latestLogDate),
+      ),
+      type: enumField(ACTIVITY_TYPE_VALUES, "Choose an activity type."),
+      steps: optionalWholeField("steps", "", ACTIVITY.steps),
+      durationMin: optionalWholeField("duration", "minutes", ACTIVITY.durationMin),
+      distanceKm: activityDistanceField,
+      // Not asked for on steps-only entries, so it defaults to moderate.
+      intensity: z.preprocess(
+        (value) => (value === undefined || value === null || value === "" ? "moderate" : value),
+        enumField(INTENSITY_VALUES, "Choose an intensity."),
+      ),
+      caloriesBurned: optionalWholeField("calories burned", "kcal", ACTIVITY.caloriesBurned),
+      estimateFromSteps: flagField,
+      notes: activityNotesField,
+    })
+    .superRefine((values, ctx) => {
+      const steps = values.steps ?? null;
+      const duration = values.durationMin ?? null;
+      if (isStepActivityType(values.type)) {
+        if (steps === null && duration === null) {
+          ctx.addIssue({ code: "custom", path: ["steps"], message: ACTIVITY_REQUIRED_MESSAGES.stepsOrDuration });
+        }
+      } else if (duration === null) {
+        ctx.addIssue({ code: "custom", path: ["durationMin"], message: ACTIVITY_REQUIRED_MESSAGES.duration });
+      }
+      if (values.type === "other" && !values.notes) {
+        ctx.addIssue({ code: "custom", path: ["notes"], message: ACTIVITY_REQUIRED_MESSAGES.otherNotes });
+      }
+      // Speed and cadence (HT-ACT-05). Warnings don't block; the action
+      // returns them with the saved entry.
+      const { errors } = checkActivityConsistency({
+        type: values.type,
+        steps,
+        durationMin: duration,
+        distanceKm: values.distanceKm ?? null,
+      });
+      for (const issue of errors) ctx.addIssue({ code: "custom", path: [issue.field], message: issue.message });
+    });
+}
+
+export type ActivityLogValues = z.output<ReturnType<typeof activityLogSchema>>;
 
 // ---------------------------------------------------------------------------
 // Errors

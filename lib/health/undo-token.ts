@@ -1,10 +1,20 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
-import { FOOD_ENTRY_UNIT_VALUES, MEAL_TYPE_VALUES, type FoodEntryUnit, type MealType } from "./constants";
+import {
+  ACTIVITY_TYPE_VALUES,
+  FOOD_ENTRY_UNIT_VALUES,
+  INTENSITY_VALUES,
+  MEAL_TYPE_VALUES,
+  type ActivityType,
+  type FoodEntryUnit,
+  type Intensity,
+  type MealType,
+} from "./constants";
 import { NUTRIENT_KEYS, type Nutrients } from "./nutrients";
 
-// Signed "undo" tokens for a deleted food entry (spec 5 HT-NUTRI-06) and a
-// deleted drink (spec 6 HT-WATER-04).
+// Signed "undo" tokens for a deleted food entry (spec 5 HT-NUTRI-06), a
+// deleted drink (spec 6 HT-WATER-04) and a deleted or merged activity entry
+// (spec 7 HT-ACT-06).
 //
 // Deleting a row returns its exact contents sealed with an HMAC. Undo sends
 // the token back and the server re-inserts that row, with its original id, so
@@ -184,4 +194,83 @@ export function verifyWaterUndoToken(
   const candidate = open(token, userId, secret, now);
   if (!candidate || candidate.kind !== "water" || !isDeletedWater(candidate.water)) return null;
   return candidate as unknown as WaterUndoPayload;
+}
+
+// ---------------------------------------------------------------------------
+// Activity (spec 7 HT-ACT-06)
+// ---------------------------------------------------------------------------
+//
+// One token undoes a delete (put the row back) or a merge (remove the merged
+// row and put the originals back).
+
+export type DeletedActivity = {
+  id: string;
+  logDate: string;
+  type: ActivityType;
+  steps: number | null;
+  durationMin: number | null;
+  distanceKm: number | null;
+  intensity: Intensity;
+  caloriesBurned: number | null;
+  caloriesBurnedManual: boolean;
+  notes: string | null;
+  // ISO timestamps.
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ActivityUndoPayload = {
+  v: 1;
+  kind: "activity";
+  userId: string;
+  expiresAt: number;
+  // Rows to put back, with their original ids.
+  restore: DeletedActivity[];
+  // A merge's new row, removed on undo; null for a plain delete.
+  remove: string | null;
+};
+
+const nullableNumber = (value: unknown) => value === null || (typeof value === "number" && Number.isFinite(value));
+const nullableInteger = (value: unknown) => value === null || (typeof value === "number" && Number.isInteger(value));
+
+function isDeletedActivity(value: unknown): value is DeletedActivity {
+  if (typeof value !== "object" || value === null) return false;
+  const row = value as Record<string, unknown>;
+  return (
+    typeof row.id === "string" &&
+    typeof row.logDate === "string" &&
+    (ACTIVITY_TYPE_VALUES as readonly unknown[]).includes(row.type) &&
+    nullableInteger(row.steps) &&
+    nullableInteger(row.durationMin) &&
+    nullableNumber(row.distanceKm) &&
+    (INTENSITY_VALUES as readonly unknown[]).includes(row.intensity) &&
+    nullableInteger(row.caloriesBurned) &&
+    typeof row.caloriesBurnedManual === "boolean" &&
+    (row.notes === null || typeof row.notes === "string") &&
+    typeof row.createdAt === "string" &&
+    typeof row.updatedAt === "string"
+  );
+}
+
+export function createActivityUndoToken(
+  input: { userId: string; restore: DeletedActivity[]; remove: string | null },
+  secret: string,
+  now: number = Date.now(),
+): string {
+  const payload: ActivityUndoPayload = { v: 1, kind: "activity", expiresAt: now + UNDO_TOKEN_TTL_MS, ...input };
+  return seal(payload, secret);
+}
+
+export function verifyActivityUndoToken(
+  token: unknown,
+  userId: string,
+  secret: string,
+  now: number = Date.now(),
+): ActivityUndoPayload | null {
+  const candidate = open(token, userId, secret, now);
+  if (!candidate || candidate.kind !== "activity") return null;
+  const { restore, remove } = candidate;
+  if (!Array.isArray(restore) || restore.length === 0 || !restore.every(isDeletedActivity)) return null;
+  if (remove !== null && typeof remove !== "string") return null;
+  return candidate as unknown as ActivityUndoPayload;
 }

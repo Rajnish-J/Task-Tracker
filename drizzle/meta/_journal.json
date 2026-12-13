@@ -57,6 +57,13 @@
       "when": 1797145772584,
       "tag": "0007_health_food_import",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797163619667,
+      "tag": "0008_health_activity",
+      "breakpoints": true
     }
   ]
 }

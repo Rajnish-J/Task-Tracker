@@ -5,10 +5,10 @@ import { Bar, CartesianGrid, Cell, ComposedChart, Line, ReferenceArea, Reference
 
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { formatIsoDate } from "@/lib/health/dates";
-import type { HealthAccent } from "@/lib/health/metrics";
+import { isWholeUnit, type HealthAccent } from "@/lib/health/metrics";
 import type { DailyValue } from "@/lib/health/nutrition";
 
-// Daily bars for one nutrient (or water, in ml) with the target (or limit) as a dashed line and,
+// Daily bars for one nutrient (or water in ml, or steps) with the target (or limit) as a dashed line and,
 // for ranges of 14 days or more, a 7-day moving average (spec 5 HT-NUTRI-03).
 // Days past a target that shouldn't be exceeded are drawn in rose; a limit
 // also shades everything above it.
@@ -23,6 +23,8 @@ const ACCENT_COLORS: Partial<Record<HealthAccent, { light: string; dark: string 
   lime: { light: "oklch(0.648 0.2 131.684)", dark: "oklch(0.841 0.238 128.85)" },
   teal: { light: "oklch(0.704 0.14 182.503)", dark: "oklch(0.777 0.152 181.912)" },
   sky: { light: "oklch(0.685 0.169 237.323)", dark: "oklch(0.746 0.16 232.661)" },
+  violet: { light: "oklch(0.606 0.25 292.717)", dark: "oklch(0.702 0.183 293.541)" },
+  indigo: { light: "oklch(0.585 0.233 277.117)", dark: "oklch(0.673 0.182 276.935)" },
 };
 const ROSE = { light: "oklch(0.645 0.246 16.439)", dark: "oklch(0.712 0.194 13.428)" };
 const AVERAGE = { light: "oklch(0.551 0.027 264.364)", dark: "oklch(0.707 0.022 261.325)" };
@@ -36,6 +38,7 @@ export function NutritionTrendChart({
   unit,
   label,
   accent,
+  highlightDate = null,
 }: {
   series: DailyValue[];
   // 7-day moving average aligned with `series`, or null to hide it.
@@ -46,6 +49,9 @@ export function NutritionTrendChart({
   unit: string;
   label: string;
   accent: HealthAccent;
+  // A day drawn at full strength while the rest are dimmed (the steps page's
+  // best day).
+  highlightDate?: string | null;
 }) {
   const config = React.useMemo(
     () =>
@@ -69,7 +75,7 @@ export function NutritionTrendChart({
 
   const max = Math.max(target ?? 0, ...series.map((point) => point.value));
   const yMax = max > 0 ? Math.ceil(max * 1.15) : unit === "kcal" ? 500 : 10;
-  const decimals = unit === "kcal" || unit === "ml" ? 0 : 1;
+  const decimals = isWholeUnit(unit) ? 0 : 1;
   const format = (value: number) =>
     new Intl.NumberFormat("en-US", { maximumFractionDigits: decimals }).format(value);
 
@@ -117,7 +123,11 @@ export function NutritionTrendChart({
         ) : null}
         <Bar dataKey="value" radius={[4, 4, 0, 0]} maxBarSize={40} isAnimationActive={false}>
           {data.map((point) => (
-            <Cell key={point.date} fill={point.over ? "var(--color-over)" : "var(--color-value)"} />
+            <Cell
+              key={point.date}
+              fill={point.over ? "var(--color-over)" : "var(--color-value)"}
+              fillOpacity={highlightDate && point.date !== highlightDate ? 0.55 : 1}
+            />
           ))}
         </Bar>
         {average ? (

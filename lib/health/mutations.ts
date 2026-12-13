@@ -2,12 +2,14 @@ import { and, asc, count, desc, eq, inArray, isNull, lt, or, sql } from "drizzle
 
 import { db } from "@/lib/db";
 import {
+  activityLogs,
   bodyMetrics,
   foodEntries,
   foodItems,
   healthProfiles,
   mealLogs,
   waterLogs,
+  type ActivityLog,
   type BodyMetric,
   type FoodEntry,
   type FoodItem,
@@ -15,23 +17,29 @@ import {
   type WaterLog,
 } from "@/lib/db/schema";
 import {
+  autoCaloriesBurned,
   calculateHealthTargets,
   HealthCalculationError,
   pickTargets,
   profileTargetInput,
+  resolveBurnWeight,
+  type BurnWeight,
   type HealthTargets,
   type TargetCalculation,
 } from "@/lib/health/calculations";
 import {
   HEALTH_LIMITS,
   type ActivityLevel,
+  type ActivityType,
   type FoodBaseUnit,
+  type Intensity,
   type FoodEntryUnit,
   type HealthGoal,
   type MealType,
   type Sex,
   type UnitSystem,
 } from "@/lib/health/constants";
+import { planStepMerge, toActivityEntryRow } from "@/lib/health/activity";
 import { toNormalizedFoodRow } from "@/lib/health/food-import";
 import { CUSTOM_FOOD_SOURCE, toFoodItemRow } from "@/lib/health/food-import-service";
 import { toSearchResult, type FoodSearchResult } from "@/lib/health/food-ranking";
@@ -46,6 +54,7 @@ import {
 import {
   calorieFloorIssue,
   goalWeightIssue,
+  type ActivityLogValues,
   type AddWaterValues,
   type BodyMetricValues,
   type FieldErrors,
@@ -56,7 +65,13 @@ import {
   type OnboardingValues,
   type UpdateWaterValues,
 } from "@/lib/health/schemas";
-import type { DeletedEntryMeal, DeletedEntrySnapshot, DeletedWater, UndoPayload } from "@/lib/health/undo-token";
+import type {
+  DeletedActivity,
+  DeletedEntryMeal,
+  DeletedEntrySnapshot,
+  DeletedWater,
+  UndoPayload,
+} from "@/lib/health/undo-token";
 import { dailyCapCheck, isDuplicateWaterAdd } from "@/lib/health/water";
 
 // Write core for health profiles and body metrics. Every function takes the
@@ -883,5 +898,211 @@ export async function restoreWaterCore(userId: string, water: DeletedWater): Pro
       .onConflictDoNothing()
       .returning({ id: waterLogs.id });
     return { restored: inserted.length > 0 };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Activity (spec 7)
+// ---------------------------------------------------------------------------
+//
+// One ActivityLog row per walk or workout; nothing is aggregated on write, so
+// day totals are sums over rows. Writes for one user take a transaction-scoped
+// advisory lock, so a merge never races an edit of the rows it merges.
+
+async function lockUserActivity(tx: Tx, userId: string): Promise<void> {
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`health-activity:${userId}`}))`);
+}
+
+export type SavedActivity = {
+  id: string;
+  logDate: string;
+  type: ActivityType;
+  caloriesBurned: number | null;
+  caloriesBurnedManual: boolean;
+};
+
+// The weight burn estimates use: the latest weigh-in, then the profile's
+// current weight, then 70 kg.
+async function loadBurnWeight(executor: Executor, userId: string): Promise<BurnWeight> {
+  const [[latest], [profile]] = await Promise.all([
+    executor
+      .select({ weightKg: bodyMetrics.weightKg })
+      .from(bodyMetrics)
+      .where(eq(bodyMetrics.userId, userId))
+      .orderBy(desc(bodyMetrics.logDate))
+      .limit(1),
+    executor
+      .select({ weightKg: healthProfiles.currentWeightKg })
+      .from(healthProfiles)
+      .where(eq(healthProfiles.userId, userId))
+      .limit(1),
+  ]);
+  return resolveBurnWeight(latest?.weightKg, profile?.weightKg);
+}
+
+// The columns an entry's form values set. Steps and minutes are already whole
+// numbers (the schema rounds them). A typed calorie value is kept exactly as
+// a manual override; otherwise the server estimates it (HT-ACT-02).
+function activityColumns(values: ActivityLogValues, weightKg: number) {
+  const manual = values.caloriesBurned ?? null;
+  const steps = values.steps ?? null;
+  const durationMin = values.durationMin ?? null;
+  return {
+    logDate: values.logDate,
+    type: values.type,
+    steps,
+    durationMin,
+    distanceKm: values.distanceKm ?? null,
+    intensity: values.intensity,
+    caloriesBurned:
+      manual ??
+      autoCaloriesBurned(
+        { type: values.type, intensity: values.intensity, steps, durationMin, estimateFromSteps: values.estimateFromSteps },
+        weightKg,
+      ),
+    caloriesBurnedManual: manual !== null,
+    notes: values.notes ?? null,
+  };
+}
+
+function toSavedActivity(row: Pick<ActivityLog, "id" | "logDate" | "type" | "caloriesBurned" | "caloriesBurnedManual">): SavedActivity {
+  return {
+    id: row.id,
+    logDate: row.logDate,
+    type: row.type as ActivityType,
+    caloriesBurned: row.caloriesBurned,
+    caloriesBurnedManual: row.caloriesBurnedManual,
+  };
+}
+
+export async function addActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
+  return db.transaction(async (tx) => {
+    await lockUserActivity(tx, userId);
+    const { weightKg } = await loadBurnWeight(tx, userId);
+    const [created] = await tx
+      .insert(activityLogs)
+      .values({ userId, ...activityColumns(values, weightKg) })
+      .returning();
+    return toSavedActivity(created);
+  });
+}
+
+async function loadOwnedActivity(tx: Tx, userId: string, id: string): Promise<ActivityLog> {
+  const [row] = await tx
+    .select()
+    .from(activityLogs)
+    .where(and(eq(activityLogs.id, id), eq(activityLogs.userId, userId)))
+    .limit(1);
+  if (!row) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  return row;
+}
+
+// Replaces every field of one of the user's entries. An auto burn is
+// recalculated from the new values and the current weight; a manual one is
+// kept as typed.
+export async function updateActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
+  if (!values.id) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  const id = values.id;
+  return db.transaction(async (tx) => {
+    await lockUserActivity(tx, userId);
+    const row = await loadOwnedActivity(tx, userId, id);
+    const { weightKg } = await loadBurnWeight(tx, userId);
+    const [updated] = await tx
+      .update(activityLogs)
+      .set(activityColumns(values, weightKg))
+      .where(eq(activityLogs.id, row.id))
+      .returning();
+    return toSavedActivity(updated);
+  });
+}
+
+// Deletes one of the user's entries and returns it as it was, for undo.
+export async function deleteActivityCore(userId: string, id: string): Promise<ActivityLog> {
+  return db.transaction(async (tx) => {
+    await lockUserActivity(tx, userId);
+    const row = await loadOwnedActivity(tx, userId, id);
+    await tx.delete(activityLogs).where(eq(activityLogs.id, row.id));
+    return row;
+  });
+}
+
+export function toDeletedActivity(row: ActivityLog): DeletedActivity {
+  return {
+    id: row.id,
+    logDate: row.logDate,
+    type: row.type as ActivityType,
+    steps: row.steps,
+    durationMin: row.durationMin,
+    distanceKm: row.distanceKm,
+    intensity: row.intensity as Intensity,
+    caloriesBurned: row.caloriesBurned,
+    caloriesBurnedManual: row.caloriesBurnedManual,
+    notes: row.notes,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export type MergedActivity = { id: string; logDate: string; steps: number; merged: ActivityLog[] };
+
+// Combines a day's steps-only entries into one (HT-ACT-06), in one
+// transaction: the merged row is inserted and the originals deleted together,
+// so no orphan rows are left either way. `ids` are the rows the user saw; if
+// any has changed or gone, nothing is merged.
+export async function mergeStepEntriesCore(
+  userId: string,
+  { logDate, ids }: { logDate: string; ids: string[] },
+  today: string,
+): Promise<MergedActivity> {
+  const unique = [...new Set(ids)];
+  return db.transaction(async (tx) => {
+    await lockUserActivity(tx, userId);
+    const rows = await tx
+      .select()
+      .from(activityLogs)
+      .where(and(eq(activityLogs.userId, userId), inArray(activityLogs.id, unique)))
+      .orderBy(asc(activityLogs.createdAt), asc(activityLogs.id));
+    if (rows.length !== unique.length || rows.some((row) => row.logDate !== logDate)) {
+      throw new HealthMutationError("not_found", "Some of these entries changed. Refresh and try again.");
+    }
+
+    const { weightKg } = await loadBurnWeight(tx, userId);
+    const plan = planStepMerge(rows.map(toActivityEntryRow), { today, weightKg });
+    if (!plan.ok) throw new HealthMutationError("invalid", plan.message);
+
+    const [created] = await tx
+      .insert(activityLogs)
+      .values({ userId, ...plan.merged })
+      .returning({ id: activityLogs.id });
+    await tx.delete(activityLogs).where(and(eq(activityLogs.userId, userId), inArray(activityLogs.id, unique)));
+    return { id: created.id, logDate, steps: plan.merged.steps, merged: rows };
+  });
+}
+
+// Undoes a delete or a merge from a verified token: removes the merged row
+// (if any) and re-inserts the originals with their ids and times, so a second
+// undo does nothing.
+export async function restoreActivityCore(
+  userId: string,
+  { restore, remove }: { restore: DeletedActivity[]; remove: string | null },
+): Promise<{ restored: number }> {
+  return db.transaction(async (tx) => {
+    await lockUserActivity(tx, userId);
+    if (remove) {
+      await tx.delete(activityLogs).where(and(eq(activityLogs.id, remove), eq(activityLogs.userId, userId)));
+    }
+    const inserted = await tx
+      .insert(activityLogs)
+      .values(
+        restore.map((row) => ({
+          ...row,
+          userId,
+          createdAt: new Date(row.createdAt),
+          updatedAt: new Date(row.updatedAt),
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ id: activityLogs.id });
+    return { restored: inserted.length };
   });
 }

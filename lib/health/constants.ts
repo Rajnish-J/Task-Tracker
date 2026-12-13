@@ -115,6 +115,31 @@ export const HEALTH_LIMITS = {
     undoSeconds: 5,
   },
   steps: { default: 8000, lose: 10000 },
+  // Activity logging (spec 7). The entry bounds match the ActivityLog CHECK
+  // constraints (migration 0008).
+  activity: {
+    steps: { min: 0, max: 100_000 },
+    durationMin: { min: 1, max: 1440 },
+    distanceKm: { min: 0, max: 500 },
+    caloriesBurned: { min: 0, max: 10_000 },
+    notesMaxLength: 300,
+    // Distance suggested from steps (about 80 cm a step).
+    kmPerStep: 0.0008,
+    // Walking pace used to turn steps into minutes for an opt-in burn estimate.
+    stepsPerMin: 100,
+    // Burn estimates use this weight when there is no weigh-in and no profile.
+    fallbackWeightKg: 70,
+    // Implied speed above these is rejected (km/h).
+    maxSpeedKmh: { foot: 40, cycling: 80 },
+    // Steps per minute: above `warn` is saved with a warning, above `max` rejected.
+    cadence: { warn: 220, max: 300 },
+    // A day above this many steps is flagged as suspicious in the UI.
+    suspiciousDailySteps: 100_000,
+    // Weekly active-minute goal on the workouts page.
+    weeklyActiveMinGoal: 150,
+    // Seconds the "Undo" action stays on a delete/merge toast.
+    undoSeconds: 5,
+  },
   // Weight change since the targets were calculated that prompts "Recalculate targets?".
   recalcThresholdKg: 2,
   // kcal per kg of body weight change.
@@ -460,6 +485,19 @@ export const ACTIVITY_TYPE_LABELS: Record<ActivityType, string> = {
   swimming: "Swimming",
   other: "Other",
 };
+
+// Types that count steps. Every type can carry a duration; these can also be
+// logged as steps alone.
+export const STEP_ACTIVITY_TYPES = ["walking", "jogging", "running"] as const satisfies readonly ActivityType[];
+export type StepActivityType = (typeof STEP_ACTIVITY_TYPES)[number];
+
+export function isStepActivityType(type: string): type is StepActivityType {
+  return (STEP_ACTIVITY_TYPES as readonly string[]).includes(type);
+}
+
+export function isActivityType(value: unknown): value is ActivityType {
+  return typeof value === "string" && (ACTIVITY_TYPE_VALUES as readonly string[]).includes(value);
+}
 
 export const INTENSITY_VALUES = ["low", "moderate", "high"] as const;
 export type Intensity = (typeof INTENSITY_VALUES)[number];

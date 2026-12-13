@@ -169,10 +169,11 @@ describe("rangePaceSummary", () => {
 
 describe("buildInsights", () => {
   const targets = { calorieTarget: 2150, stepTarget: 10000, waterTargetMl: 2500 };
-  const day = (i: number, calories: number, steps: number, waterMl: number) => ({
+  const day = (i: number, calories: number, steps: number, waterMl: number, burned = 0) => ({
     date: addDaysIso(START, i),
     calories,
     steps,
+    burned,
     waterMl,
   });
 
@@ -190,5 +191,22 @@ describe("buildInsights", () => {
     expect(calories.text).toBe("Averaging 2,133 kcal a day over 3 logged days, close to your 2,150 kcal target.");
     expect(steps.text).toBe("Averaging 9,000 steps a day, 90% of your 10,000 target.");
     expect(water.text).toBe("Reached your 2,500 ml water target on 2 of 3 logged days.");
+  });
+
+  it("shows net calories as a secondary line, never as the target", () => {
+    const withBurn = buildInsights(
+      [day(0, 2000, 0, 0, 300), day(1, 2100, 0, 0, 0), day(2, 2300, 0, 0, 450)],
+      targets,
+    );
+    const net = withBurn.find((insight) => insight.key === "net");
+    expect(net?.label).toBe("Net calories");
+    expect(net?.text).toBe("About 1,883 kcal a day after an estimated 250 kcal burned. Your target still counts what you eat.");
+    // The calorie line still compares intake with the target.
+    expect(withBurn[0].text).toBe("Averaging 2,133 kcal a day over 3 logged days, close to your 2,150 kcal target.");
+
+    const noBurn = buildInsights([day(0, 2000, 0, 0), day(1, 2100, 0, 0), day(2, 2300, 0, 0)], targets);
+    expect(noBurn.find((insight) => insight.key === "net")?.text).toBe(
+      "No burn logged on days with meals, so net matches what you ate.",
+    );
   });
 });

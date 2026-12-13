@@ -174,9 +174,18 @@ async function run(userId: string) {
 
   await db.insert(activityLogs).values({ userId, logDate: today, type: "walking", steps: 9000 });
   const steps = await db.query.activityLogs.findFirst({ where: eq(activityLogs.userId, userId) });
-  report(steps?.steps === 9000 && steps.durationMin === null, "steps-only activity row");
+  report(
+    steps?.steps === 9000 && steps.durationMin === null && steps.caloriesBurnedManual === false,
+    "steps-only activity row",
+  );
   await expectReject("negative steps rejected", "23514", () =>
     db.insert(activityLogs).values({ userId, logDate: today, type: "walking", steps: -5 }),
+  );
+  await expectReject("0-minute workout rejected", "23514", () =>
+    db.insert(activityLogs).values({ userId, logDate: today, type: "gym", durationMin: 0 }),
+  );
+  await expectReject("activity with neither steps nor duration rejected", "23514", () =>
+    db.insert(activityLogs).values({ userId, logDate: today, type: "walking", distanceKm: 2 }),
   );
 
   for (const weightKg of [70.4, 70.1]) {
