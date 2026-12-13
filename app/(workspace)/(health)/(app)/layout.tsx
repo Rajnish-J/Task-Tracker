@@ -16,10 +16,10 @@ export const metadata: Metadata = {
 // (env(safe-area-inset-bottom) is 0 without it).
 export const viewport: Viewport = { viewportFit: "cover" };
 
-// Off until spec 3 ships the onboarding wizard (HT-METRIC-01): /health/onboarding
-// is only a placeholder, so redirecting there would lock every user out of the
-// module. Spec 3 sets this to true.
-const HEALTH_ONBOARDING_REQUIRED = false;
+// Users without a completed profile are sent to the onboarding wizard
+// (spec 3 HT-METRIC-01). Spec 2 shipped this off while onboarding was a
+// placeholder.
+const HEALTH_ONBOARDING_REQUIRED = true;
 
 // Every health page except onboarding. Onboarding lives in the sibling (setup)
 // group: a layout can't see the pathname, so a single layout couldn't exempt
