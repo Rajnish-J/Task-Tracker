@@ -44,6 +44,62 @@ export const ACTIVITY_LEVEL_LABELS: Record<ActivityLevel, string> = {
   very_active: "Very active",
 };
 
+// One-line explanations for the onboarding/settings activity cards.
+export const ACTIVITY_LEVEL_DESCRIPTIONS: Record<ActivityLevel, string> = {
+  sedentary: "Desk job, little or no exercise.",
+  light: "Light exercise or walking 1–3 days a week.",
+  moderate: "Moderate exercise 3–5 days a week.",
+  active: "Hard exercise 6–7 days a week.",
+  very_active: "Physical job or training twice a day.",
+};
+
+// TDEE = BMR × factor (spec 3 §3).
+export const ACTIVITY_LEVEL_FACTORS: Record<ActivityLevel, number> = {
+  sedentary: 1.2,
+  light: 1.375,
+  moderate: 1.55,
+  active: 1.725,
+  very_active: 1.9,
+};
+
+// Weekly rates offered for the lose/gain goals, in kg per week.
+export const WEEKLY_RATE_VALUES = [0.25, 0.5, 0.75, 1] as const;
+
+// Validation bounds and safety thresholds shared by Zod schemas, UI copy and
+// tests, so the three always agree. Spec 10 extends this object.
+export const HEALTH_LIMITS = {
+  ageYears: { min: 13, max: 120 },
+  heightCm: { min: 100, max: 250 },
+  weightKg: { min: 20, max: 400 },
+  targetWeightKg: { min: 30, max: 300 },
+  bodyFatPct: { min: 1, max: 70 },
+  circumferenceCm: { min: 30, max: 250 },
+  notesMaxLength: 500,
+  // Calorie target never goes below this per sex (manual or calculated).
+  calorieFloor: { male: 1500, female: 1200, other: 1200 } satisfies Record<Sex, number>,
+  // |goal delta| and target − TDEE never exceed this.
+  maxCalorieDelta: 1000,
+  // Calorie targets above this are shown with a warning.
+  calorieDisplayCap: 6000,
+  // Upper bounds for manual target overrides.
+  maxTargets: {
+    calorieTarget: 10000,
+    proteinTargetG: 1000,
+    carbTargetG: 2000,
+    fatTargetG: 1000,
+    fiberTargetG: 300,
+    sugarLimitG: 1000,
+    waterTargetMl: 10000,
+    stepTarget: 100000,
+  },
+  water: { mlPerKg: 35, minMl: 1500, maxMl: 5000 },
+  steps: { default: 8000, lose: 10000 },
+  // Weight change since the targets were calculated that prompts "Recalculate targets?".
+  recalcThresholdKg: 2,
+  // kcal per kg of body weight change.
+  kcalPerKg: 7700,
+} as const;
+
 // Imperial is reserved for a later spec.
 export const UNIT_SYSTEM_VALUES = ["metric"] as const;
 export type UnitSystem = (typeof UNIT_SYSTEM_VALUES)[number];

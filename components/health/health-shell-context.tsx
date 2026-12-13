@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { HealthTzSync } from "@/components/health/health-tz-sync";
+
 export type HealthShellUser = {
   name: string;
   email: string;
@@ -24,7 +26,12 @@ export function HealthShellProvider({
   children,
 }: HealthShellValue & { children: React.ReactNode }) {
   const value = React.useMemo(() => ({ user, unreadCount }), [user, unreadCount]);
-  return <HealthShellContext.Provider value={value}>{children}</HealthShellContext.Provider>;
+  return (
+    <HealthShellContext.Provider value={value}>
+      <HealthTzSync />
+      {children}
+    </HealthShellContext.Provider>
+  );
 }
 
 export function useHealthShell(): HealthShellValue {

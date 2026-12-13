@@ -1,14 +1,19 @@
-// Data-preserving apply of the health module schema (spec 1).
-// Runs every statement of drizzle/0005_health_module.sql individually, so the
-// generated migration stays the single source of truth. The migration is purely
-// additive (new tables, indexes, the pg_trgm extension); no existing table is
-// altered, so existing users/projects/tasks are untouched.
+// Data-preserving apply of the health module schema (specs 1 and 3).
+// Runs every statement of each health migration individually, in order, so the
+// generated migrations stay the single source of truth:
+//   0005_health_module.sql        new tables, indexes, the pg_trgm extension
+//   0006_health_targets_basis.sql HealthProfile.targetsWeightKg/targetsCalculatedAt
+// Both are purely additive; no task-tracker table is altered, so existing
+// users/projects/tasks are untouched.
 // Idempotent: "already exists" on a re-run is logged as SKIP, not a failure.
 // `npm run db:push` reaches the same tables on a fresh database (but needs the
 // pg_trgm extension to exist first); this script is the data-preserving path.
 // Run with:  npm run db:health   (node --env-file=.env scripts/apply-health-schema.mjs)
 //
-// Rollback (drop in dependency order; keep pg_trgm if anything else uses it):
+// Rollback 0006 only:
+//   ALTER TABLE "HealthProfile" DROP COLUMN IF EXISTS "targetsWeightKg",
+//     DROP COLUMN IF EXISTS "targetsCalculatedAt";
+// Rollback everything (drop in dependency order; keep pg_trgm if anything else uses it):
 //   DROP TABLE IF EXISTS "FoodEntry", "MealLog", "FoodImportBatch", "FoodItem",
 //     "WaterLog", "ActivityLog", "BodyMetric", "HealthProfile";
 //   DROP EXTENSION IF EXISTS pg_trgm;
@@ -20,10 +25,14 @@ import ws from "ws";
 neonConfig.webSocketConstructor = ws;
 neonConfig.poolQueryViaFetch = true;
 
-const MIGRATION = new URL("../drizzle/0005_health_module.sql", import.meta.url);
+const MIGRATIONS = [
+  new URL("../drizzle/0005_health_module.sql", import.meta.url),
+  new URL("../drizzle/0006_health_targets_basis.sql", import.meta.url),
+];
 
 // Postgres SQLSTATEs meaning "this object is already there".
-const ALREADY_EXISTS = new Set(["42P07", "42710", "42P06", "42723"]);
+// 42701 = duplicate_column, for 0006's ADD COLUMNs on a re-run.
+const ALREADY_EXISTS = new Set(["42P07", "42710", "42P06", "42723", "42701"]);
 // Raised when the role may not create the extension.
 const NO_PRIVILEGE = new Set(["42501"]);
 
@@ -35,17 +44,22 @@ function label(statement) {
   return firstLine.length > 100 ? `${firstLine.slice(0, 97)}...` : firstLine;
 }
 
-const raw = await readFile(MIGRATION, "utf8");
-const statements = raw
-  .split("--> statement-breakpoint")
-  .map((chunk) =>
-    chunk
-      .split("\n")
-      .filter((line) => !line.trimStart().startsWith("--"))
-      .join("\n")
-      .trim(),
-  )
-  .filter(Boolean);
+const statements = [];
+for (const migration of MIGRATIONS) {
+  const raw = await readFile(migration, "utf8");
+  statements.push(
+    ...raw
+      .split("--> statement-breakpoint")
+      .map((chunk) =>
+        chunk
+          .split("\n")
+          .filter((line) => !line.trimStart().startsWith("--"))
+          .join("\n")
+          .trim(),
+      )
+      .filter(Boolean),
+  );
+}
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 let trgmAvailable = true;

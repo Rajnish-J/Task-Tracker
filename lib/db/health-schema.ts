@@ -150,6 +150,11 @@ export const healthProfiles = pgTable(
       .notNull()
       .default(HEALTH_PROFILE_DEFAULTS.waterTargetMl),
     stepTarget: integer("stepTarget").notNull().default(HEALTH_PROFILE_DEFAULTS.stepTarget),
+    // The weight the targets were last calculated from, and when (migration
+    // 0006). A weigh-in ≥ HEALTH_LIMITS.recalcThresholdKg away from it shows a
+    // "Recalculate targets?" hint; targets are never rewritten silently.
+    targetsWeightKg: real("targetsWeightKg"),
+    targetsCalculatedAt: timestamp("targetsCalculatedAt", { mode: "date" }),
     unitSystem: text("unitSystem").notNull().default(HEALTH_PROFILE_DEFAULTS.unitSystem),
     onboardingCompletedAt: timestamp("onboardingCompletedAt", { mode: "date" }),
     ...timestamps(),
