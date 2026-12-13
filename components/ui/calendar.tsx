@@ -6,10 +6,18 @@ import {
   DayPicker,
   getDefaultClassNames,
   type DayButton,
+  type DropdownProps,
 } from "react-day-picker"
 
 import { cn } from "@/lib/utils"
 import { Button, buttonVariants } from "@/components/ui/button"
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select"
 
 function Calendar({
   className,
@@ -64,6 +72,10 @@ function Calendar({
         month_caption: cn(
           "flex items-center justify-center h-(--cell-size) w-full px-(--cell-size)",
           defaultClassNames.month_caption
+        ),
+        dropdowns: cn(
+          "flex h-(--cell-size) w-full items-center justify-center gap-1.5",
+          defaultClassNames.dropdowns
         ),
         caption_label: cn(
           "select-none font-medium text-sm",
@@ -137,10 +149,60 @@ function Calendar({
           )
         },
         DayButton: CalendarDayButton,
+        Dropdown: CalendarDropdown,
         ...components,
       }}
       {...props}
     />
+  )
+}
+
+// Month/year pickers for captionLayout="dropdown", drawn with the app's
+// Select instead of a bare native <select>. react-day-picker reads
+// event.target.value, so the change is forwarded in that shape.
+function CalendarDropdown({
+  options = [],
+  value,
+  onChange,
+  disabled,
+  "aria-label": ariaLabel,
+}: DropdownProps) {
+  const items = options.map((option) => ({
+    label: option.label,
+    value: String(option.value),
+  }))
+  return (
+    <Select
+      value={value === undefined ? null : String(value)}
+      items={items}
+      disabled={disabled}
+      onValueChange={(next) => {
+        if (next === null || next === undefined) return
+        onChange?.({
+          target: { value: String(next) },
+          currentTarget: { value: String(next) },
+        } as React.ChangeEvent<HTMLSelectElement>)
+      }}
+    >
+      <SelectTrigger
+        size="sm"
+        aria-label={ariaLabel}
+        className="gap-1 px-2 font-medium"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent alignItemWithTrigger className="max-h-72 min-w-24">
+        {options.map((option) => (
+          <SelectItem
+            key={option.value}
+            value={String(option.value)}
+            disabled={option.disabled}
+          >
+            {option.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 
@@ -188,4 +250,4 @@ function CalendarDayButton({
   )
 }
 
-export { Calendar, CalendarDayButton }
+export { Calendar, CalendarDayButton, CalendarDropdown }
