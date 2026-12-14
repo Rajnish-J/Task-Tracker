@@ -26,7 +26,8 @@
     "db:finance:verify": "tsx --env-file=.env scripts/verify-finance-schema.ts",
     "db:finance:ledger": "tsx --env-file=.env scripts/check-finance-ledger.ts",
     "db:finance:overview": "tsx --env-file=.env scripts/check-finance-overview.ts",
-    "db:finance:transactions": "tsx --env-file=.env scripts/check-finance-transactions.ts"
+    "db:finance:transactions": "tsx --env-file=.env scripts/check-finance-transactions.ts",
+    "db:finance:months": "tsx --env-file=.env scripts/check-finance-months.ts"
   },
   "dependencies": {
     "@ai-sdk/groq": "^4.0.41",

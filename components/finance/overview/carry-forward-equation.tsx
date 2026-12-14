@@ -81,11 +81,18 @@ export function CarryForwardEquation({
   summary,
   previous,
   next,
+  explain = true,
+  account = null,
 }: {
   summary: MonthSummary;
   // The month before this one, or null in the first month of history.
   previous: MonthKey | null;
   next: MonthKey;
+  // The Carried forward figure opens its drill-down. Off for one account's
+  // statement, whose figure the all-accounts drill-down would not match.
+  explain?: boolean;
+  // Keeps a statement's account scope on the "from <month>" link.
+  account?: string | null;
 }) {
   return (
     <dl className="flex flex-col gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr_auto_1fr] lg:items-start lg:gap-x-4">
@@ -93,10 +100,10 @@ export function CarryForwardEquation({
         label="Carried forward"
         value={summary.carriedForward}
         negative={summary.carriedForward < 0}
-        explainMonth={summary.month}
+        explainMonth={explain ? summary.month : undefined}
         sub={
           previous ? (
-            <SubLink href={`/finance/months/${previous}`}>from {formatMonth(previous)}</SubLink>
+            <SubLink href={`/finance/months/${previous}${account ? `?account=${account}` : ""}`}>from {formatMonth(previous)}</SubLink>
           ) : (
             "opening balance"
           )

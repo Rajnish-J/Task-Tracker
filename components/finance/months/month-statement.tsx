@@ -57,7 +57,8 @@ export function MonthStatement({
   // The account the statement is scoped to, or null for all accounts.
   accountId: string | null;
 }) {
-  const { openEdit } = useTransactionDialog();
+  const { openAdd, openEdit } = useTransactionDialog();
+  const { today } = useFinanceShell();
   const { remove } = useDeleteTransactions();
   const [category, setCategory] = React.useState<string | null>(null);
 
@@ -101,9 +102,22 @@ export function MonthStatement({
           </div>
         ) : null}
 
-        {days.length === 0 ? (
+        {statement.days.length === 0 ? (
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed px-4 py-10 text-center">
+            <p className="font-medium">No transactions in {formatMonth(month)}</p>
+            <p className="text-sm text-muted-foreground">
+              {formatMoney(statement.closing)} carried through to {formatMonth(next)}.
+            </p>
+            <Button
+              className="mt-2 print:hidden"
+              onClick={() => openAdd({ occurredOn: statementDate(month, today) })}
+            >
+              Add transaction
+            </Button>
+          </div>
+        ) : days.length === 0 ? (
           <p className="rounded-xl border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
-            No transactions in {formatMonth(month)}.
+            No transactions in this category.
           </p>
         ) : (
           <div className="flex flex-col gap-4">

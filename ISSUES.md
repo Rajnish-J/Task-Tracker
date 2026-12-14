@@ -343,6 +343,19 @@ Spec document: [`spec/finance/spec 6 - finance-months-and-statements.md`](spec/f
 | [#146](https://github.com/Rajnish-J/Task-Tracker/issues/146) | FT-MONTH-03 · Carried-forward drill-down | P1 | ⬜ Open |
 | [#147](https://github.com/Rajnish-J/Task-Tracker/issues/147) | FT-MONTH-04 · Month navigation, gap months and per-account view | P1 | ⬜ Open |
 
+**Built** on `feat/finance-months-and-statements`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+- Months chain (`/finance/months`): newest first from the shared ledger, gap months collapsed, year separators with totals, an Adjustments column only when some month has one, deficit rows badged "Overspent", `?account=` for one account's chain. Table on desktop, cards on phones.
+- Statement (`/finance/months/[month]`): the carry-forward equation (shared with the Overview hero), opening line, days with running balances, spent by category (click to filter), adjustments, closing line, Prev / Next, a gap-month state, and `?account=` with per-side transfers. Rows reuse the edit dialog and delete with Undo. Print hides the rail, dock and header controls.
+- Drill-down: every Carried forward figure (hero, chain, all-accounts statement) opens a popover built by the pure `explainCarryForward`; its figures add up exactly to the carried value.
+- The pure logic is in `lib/finance/months.ts` and `carry-forward.ts`, with unit tests. `npm run db:finance:months` passes on the dev DB: chain links, statements balance (total and per account), transfers, an old edit moving every later opening, and the drill-down sums.
+
+**Gaps (do later):**
+
+- [ ] FT-SET-05 (spec 11): "Export this month" is shown disabled on the statement until the export exists.
+- [ ] When an account opens mid-history, that month's Carried forward is the previous Remaining plus the new opening balance (the drill-down says so). The spec's "equals the previous row's Remaining" holds for every other month.
+- [ ] The Carried forward figure is not a button on the phone cards of the chain (the whole card is a link) or on a single account's statement (the drill-down is all-accounts).
+- [ ] Browser check, signed in: 100+ months scrolling, row click, account filter, gap row, deficit badge, inline edit / delete on the statement, Prev / Next ends, popover by keyboard, print preview, phone layout.
+
 ### [Finance Spec 7 · Accounts Pages](https://github.com/Rajnish-J/Task-Tracker/issues/103) · #103 · ⬜ Open
 
 Spec document: [`spec/finance/spec 7 - finance-accounts.md`](spec/finance/spec%207%20-%20finance-accounts.md)
