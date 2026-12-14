@@ -99,7 +99,7 @@ export function SpaceSwitcher({ teams }: { teams: SwitcherTeam[] }) {
             </DropdownMenuGroup>
           </>
         ) : null}
-        {/* The health module is personal-only, so team spaces don't offer it. */}
+        {/* Personal-only modules (health, finance): team spaces don't offer them. */}
         {teamId ? null : (
           <>
             <DropdownMenuSeparator />

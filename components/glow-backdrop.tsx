@@ -12,6 +12,11 @@ const TONES = {
     "bg-indigo-400/15 dark:bg-indigo-500/10",
     "bg-sky-300/15 dark:bg-sky-500/10",
   ],
+  // Finance tracker: amber / orange.
+  finance: [
+    "bg-amber-400/20 dark:bg-amber-500/10",
+    "bg-orange-300/20 dark:bg-orange-500/10",
+  ],
 } as const;
 
 // Soft glow behind the top-left of the page, fixed so it stays put while the
