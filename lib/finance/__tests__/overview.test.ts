@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { adjacentMonths, overviewMonthState, spendProgress } from "@/lib/finance/overview";
+import { adjacentMonths, buildAccountStrip, overviewMonthState, spendProgress } from "@/lib/finance/overview";
 
 describe("spendProgress", () => {
   it("is spent over available, in percent", () => {
@@ -34,5 +34,46 @@ describe("adjacentMonths", () => {
   it("crosses year boundaries", () => {
     expect(adjacentMonths("2026-01")).toEqual({ previous: "2025-12", next: "2026-02" });
     expect(adjacentMonths("2026-12")).toEqual({ previous: "2026-11", next: "2027-01" });
+  });
+});
+
+describe("buildAccountStrip", () => {
+  const account = (id: string, archived = false) => ({
+    id,
+    name: id,
+    icon: null,
+    type: "bank",
+    archivedAt: archived ? new Date("2026-01-01") : null,
+  });
+
+  it("shows each account's closing and net change, and totals every closing", () => {
+    const strip = buildAccountStrip([account("bank"), account("cash")], {
+      bank: { carriedForward: 1_000_00, remaining: 3_000_00 },
+      cash: { carriedForward: 1_000_00, remaining: 1_500_00 },
+    });
+    expect(strip.items.map((item) => [item.id, item.balance, item.netChange])).toEqual([
+      ["bank", 3_000_00, 2_000_00],
+      ["cash", 1_500_00, 500_00],
+    ]);
+    expect(strip.total).toBe(4_500_00);
+  });
+
+  it("hides archived accounts at zero and mutes archived ones that hold money", () => {
+    const strip = buildAccountStrip([account("bank"), account("old", true), account("closed", true)], {
+      bank: { carriedForward: 0, remaining: 100_00 },
+      old: { carriedForward: 50_00, remaining: 50_00 },
+      closed: { carriedForward: 0, remaining: 0 },
+    });
+    expect(strip.items.map((item) => [item.id, item.archived])).toEqual([
+      ["bank", false],
+      ["old", true],
+    ]);
+    expect(strip.total).toBe(150_00);
+  });
+
+  it("counts a missing ledger row as zero", () => {
+    const strip = buildAccountStrip([account("new")], {});
+    expect(strip.items[0]).toMatchObject({ balance: 0, netChange: 0 });
+    expect(strip.total).toBe(0);
   });
 });

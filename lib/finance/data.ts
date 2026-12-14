@@ -1,5 +1,5 @@
 import { cache } from "react";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { financeAccounts, financeSettings } from "@/lib/db/finance-schema";
@@ -48,6 +48,15 @@ export const getFinanceAccount = cache(async (accountId: string): Promise<Financ
     where: and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)),
   });
   return account ?? null;
+});
+
+// Every account of the user, archived ones included, in the user's order.
+export const getFinanceAccounts = cache(async (): Promise<FinanceAccount[]> => {
+  const userId = await getFinanceUserId();
+  return db.query.financeAccounts.findMany({
+    where: eq(financeAccounts.userId, userId),
+    orderBy: [asc(financeAccounts.sortOrder), asc(financeAccounts.name)],
+  });
 });
 
 // cache() keys on argument identity, so the ledger loader takes primitives:

@@ -8,10 +8,16 @@
 
 import { unstable_rethrow } from "next/navigation";
 
-import { getLedgerStart, getMonthSummary } from "@/lib/finance/data";
+import { getFinanceAccounts, getLedgerStart, getMonthSummary } from "@/lib/finance/data";
 import type { MonthSummary } from "@/lib/finance/ledger";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
-import { adjacentMonths, overviewMonthState, type OverviewMonthState } from "@/lib/finance/overview";
+import {
+  adjacentMonths,
+  buildAccountStrip,
+  overviewMonthState,
+  type AccountStrip,
+  type OverviewMonthState,
+} from "@/lib/finance/overview";
 
 export type Section<T> = { ok: true; data: T } | { ok: false };
 
@@ -41,12 +47,20 @@ export type OverviewData = {
   historyStart: MonthKey | null;
   state: OverviewMonthState;
   hero: Section<OverviewHero | null>;
+  accounts: Section<AccountStrip | null>;
 };
 
 async function loadHero(month: MonthKey, today: string): Promise<OverviewHero | null> {
   const summaries = await getMonthSummary(month, today);
   if (!summaries) return null;
   return { summary: summaries.total, ...adjacentMonths(month) };
+}
+
+// Shares getMonthSummary with the hero (cache()d), so Σ balances = Remaining.
+async function loadAccounts(month: MonthKey, today: string): Promise<AccountStrip | null> {
+  const [accounts, summaries] = await Promise.all([getFinanceAccounts(), getMonthSummary(month, today)]);
+  if (!summaries) return null;
+  return buildAccountStrip(accounts, summaries.byAccount);
 }
 
 export async function getOverviewData(month: MonthKey, today: string): Promise<OverviewData> {
@@ -57,9 +71,13 @@ export async function getOverviewData(month: MonthKey, today: string): Promise<O
   const base = { month, today, isCurrentMonth: month === currentMonth(today), historyStart, state };
 
   if (state !== "ok") {
-    return { ...base, hero: { ok: true, data: null } };
+    const none = { ok: true, data: null } as const;
+    return { ...base, hero: none, accounts: none };
   }
 
-  const [hero] = await Promise.all([settle("hero", () => loadHero(month, today))]);
-  return { ...base, hero };
+  const [hero, accounts] = await Promise.all([
+    settle("hero", () => loadHero(month, today)),
+    settle("accounts", () => loadAccounts(month, today)),
+  ]);
+  return { ...base, hero, accounts };
 }

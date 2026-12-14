@@ -2,6 +2,7 @@
 // the tests share them.
 
 import type { MonthSummary } from "@/lib/finance/ledger";
+import { sumMinor } from "@/lib/finance/money";
 import { addMonths, compareMonths, type MonthKey } from "@/lib/finance/month";
 
 // Spent against available for the hero's bar. `pct` is unclamped (it may
@@ -30,4 +31,52 @@ export function overviewMonthState(month: MonthKey, historyStart: MonthKey | nul
 // The month before and after, for the hero's "from Oct" / "carries to Dec".
 export function adjacentMonths(month: MonthKey): { previous: MonthKey; next: MonthKey } {
   return { previous: addMonths(month, -1), next: addMonths(month, 1) };
+}
+
+// One card of the account strip (FT-OVER-02).
+export type AccountStripItem = {
+  id: string;
+  name: string;
+  icon: string | null;
+  type: string;
+  // The account's closing for the month ("so far" in the current month).
+  balance: number;
+  // The month's change: closing − carried forward.
+  netChange: number;
+  archived: boolean;
+};
+
+export type AccountStrip = {
+  items: AccountStripItem[];
+  // Σ every account's closing, hidden ones included, so it always equals the
+  // hero's Remaining.
+  total: number;
+};
+
+type StripAccount = { id: string; name: string; icon: string | null; type: string; archivedAt: Date | null };
+
+// The strip for a month: active accounts, plus archived ones that still hold
+// money (shown muted). Archived accounts at zero are hidden, but they stay in
+// the total, which is the ledger's total closing.
+export function buildAccountStrip(
+  accounts: readonly StripAccount[],
+  byAccount: Readonly<Record<string, Pick<MonthSummary, "carriedForward" | "remaining">>>,
+): AccountStrip {
+  const items: AccountStripItem[] = [];
+  for (const account of accounts) {
+    const summary = byAccount[account.id];
+    const balance = summary?.remaining ?? 0;
+    const archived = account.archivedAt !== null;
+    if (archived && balance === 0) continue;
+    items.push({
+      id: account.id,
+      name: account.name,
+      icon: account.icon,
+      type: account.type,
+      balance,
+      netChange: summary ? summary.remaining - summary.carriedForward : 0,
+      archived,
+    });
+  }
+  return { items, total: sumMinor(Object.values(byAccount).map((summary) => summary.remaining)) };
 }
