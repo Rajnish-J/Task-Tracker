@@ -6,8 +6,14 @@ import { useFinanceShell } from "@/components/finance/finance-shell-context";
 import { isTypingTarget, useFinanceAddParam } from "@/components/finance/use-finance-deep-link";
 import { useFinanceMonth } from "@/components/finance/use-finance-nav-href";
 import { TransactionDialog } from "@/components/finance/transaction-dialog";
-import { initialAddValues, type TransactionFormValues } from "@/components/finance/transaction-form";
-import { defaultOccurredOn, type TransactionFormData } from "@/lib/finance/transaction-form";
+import {
+  initialAddValues,
+  type TransactionFormValues,
+  type TransactionOriginal,
+} from "@/components/finance/transaction-form";
+import { defaultOccurredOn, minorToInput, type TransactionFormData } from "@/lib/finance/transaction-form";
+import type { TransactionRow } from "@/lib/finance/transaction-queries";
+import { rowLabel } from "@/components/finance/transaction-row-parts";
 
 // Owns the one add / edit dialog of the finance module (spec 5). Every "+ Add"
 // calls openAdd(); the dialog is mounted once for the whole shell, so two can
@@ -20,8 +26,10 @@ type DialogState =
   | { status: "idle" }
   | {
       status: "open" | "closing";
-      mode: "add";
+      mode: "add" | "edit";
       initial: TransactionFormValues;
+      // Set when editing: the row as stored.
+      original?: TransactionOriginal;
       key: string;
       // Opened from ?add=, so closing removes the param.
       fromLink: boolean;
@@ -31,6 +39,8 @@ type TransactionDialogContextValue = {
   // True while the dialog is open.
   isOpen: boolean;
   openAdd: (prefill?: AddPrefill) => void;
+  // Edit any row: its fields prefilled, with a Delete button.
+  openEdit: (row: TransactionRow) => void;
 };
 
 // A modal that is already open (any dialog, sheet or menu) owns the keyboard.
@@ -80,6 +90,43 @@ export function TransactionDialogProvider({
 
   const openAdd = React.useCallback((prefill: AddPrefill = {}) => openDialog(prefill, false), [openDialog]);
 
+  const openEdit = React.useCallback((row: TransactionRow) => {
+    returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setState((current) => {
+      if (current.status !== "idle") return current;
+      counter.current += 1;
+      return {
+        status: "open",
+        mode: "edit",
+        fromLink: false,
+        key: `edit-${row.id}-${counter.current}`,
+        original: {
+          id: row.id,
+          kind: row.kind,
+          amountMinor: row.amountMinor,
+          occurredOn: row.occurredOn,
+          accountId: row.accountId,
+          toAccountId: row.toAccountId,
+          categoryId: row.categoryId,
+          subcategoryId: row.subcategoryId,
+          imported: row.imported,
+          label: rowLabel(row),
+        },
+        initial: {
+          // An adjustment keeps the placeholder tab; its form hides the tabs.
+          kind: row.kind === "income" || row.kind === "transfer" ? row.kind : "expense",
+          amount: minorToInput(row.amountMinor),
+          categoryId: row.categoryId ?? "",
+          subcategoryId: row.subcategoryId ?? "",
+          accountId: row.accountId,
+          toAccountId: row.toAccountId ?? "",
+          occurredOn: row.occurredOn,
+          description: row.description ?? "",
+        },
+      };
+    });
+  }, []);
+
   // `?add=<kind>&account=&category=&date=` (FT-TXN-03).
   const clearAddParam = useFinanceAddParam(data, (link) =>
     openDialog(
@@ -119,7 +166,10 @@ export function TransactionDialogProvider({
     if (element?.isConnected) requestAnimationFrame(() => element.focus());
   }, []);
 
-  const value = React.useMemo(() => ({ isOpen: state.status === "open", openAdd }), [state.status, openAdd]);
+  const value = React.useMemo(
+    () => ({ isOpen: state.status === "open", openAdd, openEdit }),
+    [state.status, openAdd, openEdit],
+  );
 
   return (
     <TransactionDialogContext.Provider value={value}>
@@ -133,6 +183,7 @@ export function TransactionDialogProvider({
           data={data}
           today={today}
           initialValues={state.initial}
+          original={state.original}
           formKey={state.key}
         />
       )}

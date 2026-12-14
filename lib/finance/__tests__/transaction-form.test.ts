@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  carryForwardImpact,
   categoryChips,
   defaultOccurredOn,
+  impactMessage,
+  minorToInput,
   parseAddLink,
   pastMonthHint,
   savedToast,
   subcategoryChips,
   suggestDescriptions,
+  totalEffectMinor,
   yesterdayOf,
   type FormCategory,
 } from "@/lib/finance/transaction-form";
@@ -146,5 +150,71 @@ describe("parseAddLink", () => {
       kind: "expense",
     });
     expect(parseAddLink(params("add=expense&date=2010-01-01"), data, "2026-12-14")).toEqual({ kind: "expense" });
+  });
+});
+
+describe("minorToInput", () => {
+  it("writes paise the way people type them", () => {
+    expect(minorToInput(18_000)).toBe("180");
+    expect(minorToInput(18_050)).toBe("180.50");
+    expect(minorToInput(5)).toBe("0.05");
+    expect(minorToInput(-25_050)).toBe("-250.50");
+    expect(minorToInput(0)).toBe("0");
+  });
+});
+
+describe("totalEffectMinor", () => {
+  it("is signed by kind, and zero for a transfer", () => {
+    expect(totalEffectMinor("income", 500)).toBe(500);
+    expect(totalEffectMinor("expense", 500)).toBe(-500);
+    expect(totalEffectMinor("adjustment", -500)).toBe(-500);
+    expect(totalEffectMinor("transfer", 500)).toBe(0);
+  });
+});
+
+describe("carryForwardImpact", () => {
+  const today = "2026-12-14";
+  const spend = (occurredOn: string, amountMinor: number) => ({ occurredOn, kind: "expense" as const, amountMinor });
+
+  it("lowering a past expense raises the carry-forward from the next month on", () => {
+    // Jan 8,000 → 7,500: Feb carries ₹500 more.
+    const impact = carryForwardImpact(spend("2026-01-15", 800_000), spend("2026-01-15", 750_000), today);
+    expect(impact).toEqual({ month: "2026-02", deltaMinor: 50_000, laterMonths: true });
+    expect(impactMessage(impact!)).toBe("Carried forward into Feb 2026 will change by +₹500, and every month after it.");
+  });
+
+  it("a raised past expense lowers it", () => {
+    const impact = carryForwardImpact(spend("2026-11-03", 10_000), spend("2026-11-03", 60_000), today);
+    expect(impact).toEqual({ month: "2026-12", deltaMinor: -50_000, laterMonths: false });
+    expect(impactMessage(impact!)).toBe("Carried forward into Dec 2026 will change by −₹500.");
+  });
+
+  it("has no impact inside the current month, or when nothing changes", () => {
+    expect(carryForwardImpact(spend("2026-12-02", 100), spend("2026-12-09", 900), today)).toBeNull();
+    expect(carryForwardImpact(spend("2026-05-02", 100), spend("2026-05-02", 100), today)).toBeNull();
+  });
+
+  it("moving a row between months shifts the effect from one to the other", () => {
+    const impact = carryForwardImpact(spend("2026-03-10", 1_000), spend("2026-05-10", 1_000), today);
+    // Apr: the expense no longer counts yet (+1,000); May: still not counted;
+    // from Jun it counts in both, so the change ends there.
+    expect(impact).toEqual({ month: "2026-04", deltaMinor: 1_000, laterMonths: true });
+    expect(carryForwardImpact(spend("2026-12-01", 1_000), spend("2026-10-01", 1_000), today)).toEqual({
+      month: "2026-11",
+      deltaMinor: -1_000,
+      laterMonths: true,
+    });
+  });
+
+  it("switching a past expense to a transfer or income changes the total", () => {
+    const toIncome = carryForwardImpact(spend("2026-11-03", 10_000), { occurredOn: "2026-11-03", kind: "income", amountMinor: 10_000 }, today);
+    expect(toIncome?.deltaMinor).toBe(20_000);
+    const toTransfer = carryForwardImpact(spend("2026-11-03", 10_000), { occurredOn: "2026-11-03", kind: "transfer", amountMinor: 10_000 }, today);
+    expect(toTransfer?.deltaMinor).toBe(10_000);
+    expect(carryForwardImpact({ occurredOn: "2026-11-03", kind: "transfer", amountMinor: 1 }, { occurredOn: "2026-11-09", kind: "transfer", amountMinor: 9 }, today)).toBeNull();
+  });
+
+  it("ignores malformed dates", () => {
+    expect(carryForwardImpact(spend("nope", 1), spend("2026-01-01", 1), today)).toBeNull();
   });
 });

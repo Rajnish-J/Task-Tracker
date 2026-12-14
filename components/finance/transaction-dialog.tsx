@@ -2,7 +2,11 @@
 
 import * as React from "react";
 
-import { TransactionForm, type TransactionFormValues } from "@/components/finance/transaction-form";
+import {
+  TransactionForm,
+  type TransactionFormValues,
+  type TransactionOriginal,
+} from "@/components/finance/transaction-form";
 import {
   Dialog,
   DialogContent,
@@ -16,7 +20,8 @@ import type { TransactionFormData } from "@/lib/finance/transaction-form";
 
 // One component for add and edit: a centred dialog from md up, a bottom sheet
 // on phones (above the floating dock, with the footer padded for the home
-// indicator). `mode` picks the title; edit mode arrives with FT-TXN-05.
+// indicator). Edit mode (FT-TXN-05) prefills a row and adds a Delete button;
+// an adjustment opens the reduced form (amount, date, note).
 export function TransactionDialog({
   open,
   onOpenChange,
@@ -25,6 +30,7 @@ export function TransactionDialog({
   data,
   today,
   initialValues,
+  original,
   formKey,
 }: {
   open: boolean;
@@ -34,13 +40,17 @@ export function TransactionDialog({
   data: TransactionFormData;
   today: string;
   initialValues: TransactionFormValues;
+  // The row being edited, in edit mode.
+  original?: TransactionOriginal;
   // Changes when a different row or prefill is opened, resetting the form.
   formKey: string;
 }) {
   const isMobile = useIsMobile();
   const idPrefix = React.useId();
-  const title = mode === "add" ? "Add transaction" : "Edit transaction";
-  const description = mode === "add" ? "Log an expense, income or transfer." : "Change any detail of this transaction.";
+  const title =
+    mode === "add" ? "Add transaction" : original?.kind === "adjustment" ? "Edit balance adjustment" : "Edit transaction";
+  const description =
+    mode === "add" ? "Log an expense, income or transfer." : "Change any detail of this transaction, or delete it.";
 
   const form = (
     <TransactionForm
@@ -48,6 +58,7 @@ export function TransactionDialog({
       data={data}
       today={today}
       initialValues={initialValues}
+      original={original}
       idPrefix={idPrefix}
       onSaved={(again) => {
         if (!again) onOpenChange(false);

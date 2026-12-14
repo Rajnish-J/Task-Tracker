@@ -163,6 +163,21 @@ async function run(userId: string, strangerId: string) {
   err = await failure(() => updateTransactionCore(strangerId, { id: jan, ...expense(1_00, "2026-01-01", { accountId: strangerAccount.id, categoryId: strangerCategory.id }) }));
   report(err?.code === "not_found", "another user can't edit this user's row");
 
+  // --- adjustments --------------------------------------------------------
+  const [adjustment] = await db
+    .insert(financeTransactions)
+    .values({ userId, kind: "adjustment", accountId: bank.id, amountMinor: -250_00, occurredOn: "2026-02-10", description: "Reconciled" })
+    .returning();
+  const adjusted = await updateTransactionCore(userId, { id: adjustment.id, kind: "adjustment", amountMinor: -300_00, occurredOn: "2026-02-11", description: "Fixed" });
+  const [adjustedRow] = await db.select().from(financeTransactions).where(eq(financeTransactions.id, adjustment.id));
+  report(adjusted.changed && adjustedRow.amountMinor === -300_00 && adjustedRow.kind === "adjustment" && adjustedRow.accountId === bank.id, "an adjustment edits amount, date and note and keeps its account");
+  const same2 = await updateTransactionCore(userId, { id: adjustment.id, kind: "adjustment", amountMinor: -300_00, occurredOn: "2026-02-11", description: "Fixed" });
+  report(!same2.changed, "an unchanged adjustment save is a no-op");
+  err = await failure(() => updateTransactionCore(userId, { id: adjustment.id, ...expense(1_00, "2026-02-11") }));
+  report(err !== null, "an adjustment can't be turned into an expense");
+  err = await failure(() => updateTransactionCore(userId, { id: jan, kind: "adjustment", amountMinor: 1_00, occurredOn: "2026-01-15" }));
+  report(err !== null, "an expense can't be turned into an adjustment");
+
   // --- delete and undo ----------------------------------------------------
   const before = await closings();
   const rule = (

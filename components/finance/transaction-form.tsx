@@ -1,21 +1,24 @@
 "use client";
 
 import * as React from "react";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { addTransaction } from "@/app/finance-actions";
+import { addTransaction, updateTransaction } from "@/app/finance-actions";
+import { useDeleteTransactions } from "@/components/finance/use-delete-transactions";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { FINANCE_LIMITS } from "@/lib/finance/constants";
+import { FINANCE_LIMITS, type TransactionKind } from "@/lib/finance/constants";
 import { formatMoney, parseMoneyInput } from "@/lib/finance/money";
 import {
+  carryForwardImpact,
   categoryChips,
   ENTRY_KINDS,
+  impactMessage,
   isEntryKind,
   pastMonthHint,
   savedToast,
@@ -38,6 +41,22 @@ export type TransactionFormValues = {
   toAccountId: string;
   occurredOn: string;
   description: string;
+};
+
+// What an edit starts from, kept to compare against (the impact line) and to
+// keep an archived account or category that the row already uses selectable.
+export type TransactionOriginal = {
+  id: string;
+  kind: TransactionKind;
+  amountMinor: number;
+  occurredOn: string;
+  accountId: string;
+  toAccountId: string | null;
+  categoryId: string | null;
+  subcategoryId: string | null;
+  imported: boolean;
+  // What the delete toast calls it.
+  label: string;
 };
 
 const KIND_STORAGE_KEY = "finance-add-kind";
@@ -94,6 +113,7 @@ export function TransactionForm({
   data,
   today,
   initialValues,
+  original,
   idPrefix,
   onSaved,
   onCancel,
@@ -101,6 +121,8 @@ export function TransactionForm({
   data: TransactionFormData;
   today: string;
   initialValues: TransactionFormValues;
+  // Set in edit mode: the row being edited as it is stored.
+  original?: TransactionOriginal;
   idPrefix: string;
   // `again`: the dialog stays open for the next one.
   onSaved: (again: boolean) => void;
@@ -112,27 +134,50 @@ export function TransactionForm({
   const amountRef = React.useRef<HTMLInputElement>(null);
   const [descriptionFocused, setDescriptionFocused] = React.useState(false);
 
+  const editing = original !== undefined;
+  const isAdjustment = original?.kind === "adjustment";
+  const [confirmingDelete, setConfirmingDelete] = React.useState(false);
+  const { remove, pending: deleting } = useDeleteTransactions();
   const isTransfer = values.kind === "transfer";
   const categoryKind = values.kind === "income" ? "income" : "expense";
-  const parsedMinor = values.amount.trim() === "" ? null : parseMoneyInput(values.amount);
-  const amountPreview = parsedMinor !== null && parsedMinor > 0 ? formatMoney(parsedMinor) : null;
+  const parsedMinor =
+    values.amount.trim() === "" ? null : parseMoneyInput(values.amount, { allowNegative: isAdjustment });
+  const amountPreview = parsedMinor !== null && parsedMinor !== 0 ? formatMoney(parsedMinor) : null;
 
+  // Rows keep using an archived account or category they already have.
+  const keepCategory = original?.kind === categoryKind ? original.categoryId : null;
   const chips = React.useMemo(
-    () => categoryChips(data.categories, categoryKind, data.usage),
-    [data.categories, data.usage, categoryKind],
+    () => categoryChips(data.categories, categoryKind, data.usage, keepCategory),
+    [data.categories, data.usage, categoryKind, keepCategory],
   );
+  const keepSubcategory = original?.categoryId === values.categoryId ? original?.subcategoryId : null;
   const subChips = React.useMemo(
-    () => (values.categoryId ? subcategoryChips(data.categories, values.categoryId) : []),
-    [data.categories, values.categoryId],
+    () => (values.categoryId ? subcategoryChips(data.categories, values.categoryId, keepSubcategory) : []),
+    [data.categories, values.categoryId, keepSubcategory],
   );
-  const openAccounts = data.accounts.filter((account) => !account.archived);
+  const openAccounts = data.accounts.filter(
+    (account) => !account.archived || account.id === original?.accountId || account.id === original?.toAccountId,
+  );
   const accountItems = openAccounts.map((account) => ({ value: account.id, label: account.name }));
   const toAccountItems = accountItems.filter((item) => item.value !== values.accountId);
   const suggestions = React.useMemo(
     () => (descriptionFocused ? suggestDescriptions(data.descriptions, values.categoryId || null, values.description) : []),
     [data.descriptions, values.categoryId, values.description, descriptionFocused],
   );
-  const dateHint = pastMonthHint(values.occurredOn, today);
+  const dateHint = editing ? null : pastMonthHint(values.occurredOn, today);
+  // Editing a row from a past month: what the change does to the months after.
+  const impact =
+    original && parsedMinor !== null && parsedMinor !== 0 && /^\d{4}-\d{2}-\d{2}$/.test(values.occurredOn)
+      ? carryForwardImpact(
+          { occurredOn: original.occurredOn, kind: original.kind, amountMinor: original.amountMinor },
+          {
+            occurredOn: values.occurredOn,
+            kind: isAdjustment ? "adjustment" : values.kind,
+            amountMinor: parsedMinor,
+          },
+          today,
+        )
+      : null;
 
   function patch(next: Partial<TransactionFormValues>, clear: string[] = []) {
     setValues((current) => ({ ...current, ...next }));
@@ -158,7 +203,7 @@ export function TransactionForm({
       },
       ["categoryId", "subcategoryId", "toAccountId"],
     );
-    writeStored(KIND_STORAGE_KEY, next);
+    if (!editing) writeStored(KIND_STORAGE_KEY, next);
   }
 
   function chooseCategory(id: string) {
@@ -170,6 +215,34 @@ export function TransactionForm({
   function submit(again: boolean) {
     setErrors({});
     startSubmit(async () => {
+      if (original) {
+        const result = await updateTransaction({
+          id: original.id,
+          kind: isAdjustment ? "adjustment" : values.kind,
+          amount: values.amount,
+          occurredOn: values.occurredOn,
+          accountId: isAdjustment ? undefined : values.accountId,
+          toAccountId: isTransfer ? values.toAccountId : undefined,
+          categoryId: isTransfer || isAdjustment ? undefined : values.categoryId,
+          subcategoryId: isTransfer || isAdjustment ? undefined : values.subcategoryId,
+          description: values.description,
+        });
+        if (!result.ok) {
+          // Deleted in another tab or by a repeat tap: nothing left to edit.
+          if (result.code === "not_found" && Object.keys(result.fieldErrors).length === 0) {
+            toast.error("This transaction no longer exists.");
+            onSaved(false);
+            return;
+          }
+          setErrors(result.fieldErrors);
+          if (Object.keys(result.fieldErrors).length === 0) toast.error(result.message);
+          return;
+        }
+        // An unchanged save writes nothing and says nothing.
+        if (result.data.changed) toast.success(isAdjustment ? "Adjustment updated" : "Transaction updated");
+        onSaved(false);
+        return;
+      }
       const result = await addTransaction({
         kind: values.kind,
         amount: values.amount,
@@ -218,22 +291,28 @@ export function TransactionForm({
       onKeyDown={(event) => {
         if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          if (!submitting) submit(true);
+          if (!submitting) submit(!editing);
         }
       }}
       className="flex min-h-0 flex-1 flex-col"
     >
       <ScrollArea className="min-h-0 flex-1" viewportClassName="max-h-[70svh] md:max-h-[60svh]">
         <div className="flex flex-col gap-4 px-4 pb-4">
-          <Tabs value={values.kind} onValueChange={changeKind}>
-            <TabsList className="w-full">
-              {ENTRY_KINDS.map((kind) => (
-                <TabsTrigger key={kind} value={kind} className="flex-1">
-                  {KIND_LABELS[kind]}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          {isAdjustment ? (
+            <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+              A balance adjustment from reconciling. A negative amount lowers the balance.
+            </p>
+          ) : (
+            <Tabs value={values.kind} onValueChange={changeKind}>
+              <TabsList className="w-full">
+                {ENTRY_KINDS.map((kind) => (
+                  <TabsTrigger key={kind} value={kind} className="flex-1">
+                    {KIND_LABELS[kind]}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </Tabs>
+          )}
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor={id("amount")} className="text-sm font-medium">
@@ -243,7 +322,7 @@ export function TransactionForm({
               ref={amountRef}
               id={id("amount")}
               autoFocus
-              inputMode="decimal"
+              inputMode={isAdjustment ? "text" : "decimal"}
               autoComplete="off"
               placeholder="0"
               value={values.amount}
@@ -258,7 +337,7 @@ export function TransactionForm({
             <FieldError id={id("amount-error")} message={errors.amount} />
           </div>
 
-          {isTransfer ? null : (
+          {isTransfer || isAdjustment ? null : (
             <div className="flex flex-col gap-2">
               <span id={id("category-label")} className="text-sm font-medium">
                 Category
@@ -299,7 +378,7 @@ export function TransactionForm({
             </div>
           )}
 
-          <div className={cn("grid gap-3", isTransfer && "sm:grid-cols-2")}>
+          <div className={cn("grid gap-3", isTransfer && "sm:grid-cols-2", isAdjustment && "hidden")}>
             <AccountSelect
               id={id("account")}
               label={isTransfer ? "From" : "Account"}
@@ -354,11 +433,17 @@ export function TransactionForm({
             </div>
             <FieldError id={id("date-error")} message={errors.occurredOn} />
             {dateHint ? <p className="text-xs text-amber-700 dark:text-amber-400">{dateHint}</p> : null}
+            {impact ? (
+              <p role="status" className="text-xs text-amber-700 dark:text-amber-400">
+                {impactMessage(impact)}
+              </p>
+            ) : null}
           </div>
 
           <div className="flex flex-col gap-1.5">
             <label htmlFor={id("description")} className="text-sm font-medium">
-              Description <span className="font-normal text-muted-foreground">(optional)</span>
+              {isAdjustment ? "Note" : "Description"}{" "}
+              <span className="font-normal text-muted-foreground">(optional)</span>
             </label>
             <Input
               id={id("description")}
@@ -389,21 +474,68 @@ export function TransactionForm({
             <FieldError id={id("description-error")} message={errors.description} />
           </div>
 
+          {original?.imported ? (
+            <p className="text-xs text-muted-foreground">
+              Imported from your spreadsheet. Saving changes keeps it in its import but a re-import won&apos;t match it
+              any more.
+            </p>
+          ) : null}
+
           <div role="status" aria-live="polite" className="sr-only">
             {Object.keys(errors).length > 0 ? "Some fields need fixing." : ""}
           </div>
         </div>
       </ScrollArea>
 
-      <div className="flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:flex-row sm:justify-end md:pb-4">
-        <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting}>
+      <div className="flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:flex-row sm:items-center sm:justify-end md:pb-4">
+        {original ? (
+          <div className="flex items-center gap-2 sm:mr-auto">
+            {confirmingDelete ? (
+              <>
+                <span className="text-sm">Delete this transaction?</span>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  disabled={deleting}
+                  onClick={async () => {
+                    const gone = await remove([
+                      { id: original.id, label: original.label, amountMinor: original.amountMinor },
+                    ]);
+                    if (gone) onSaved(false);
+                    else setConfirmingDelete(false);
+                  }}
+                >
+                  {deleting ? "Deleting…" : "Delete"}
+                </Button>
+                <Button type="button" variant="ghost" size="sm" disabled={deleting} onClick={() => setConfirmingDelete(false)}>
+                  Keep
+                </Button>
+              </>
+            ) : (
+              <Button
+                type="button"
+                variant="ghost"
+                className="text-destructive hover:text-destructive"
+                disabled={submitting}
+                onClick={() => setConfirmingDelete(true)}
+              >
+                <Trash2 />
+                Delete
+              </Button>
+            )}
+          </div>
+        ) : null}
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting || deleting}>
           Cancel
         </Button>
-        <Button type="button" variant="outline" disabled={submitting} onClick={() => submit(true)}>
-          <Plus />
-          Save &amp; add another
-        </Button>
-        <Button type="submit" disabled={submitting}>
+        {editing ? null : (
+          <Button type="button" variant="outline" disabled={submitting} onClick={() => submit(true)}>
+            <Plus />
+            Save &amp; add another
+          </Button>
+        )}
+        <Button type="submit" disabled={submitting || deleting}>
           {submitting ? "Saving…" : "Save"}
         </Button>
       </div>

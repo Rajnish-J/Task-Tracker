@@ -4,7 +4,7 @@
 
 import { FINANCE_LIMITS, type TransactionKind } from "@/lib/finance/constants";
 import { formatMoney } from "@/lib/finance/money";
-import { compareMonths, currentMonth, formatMonth, isMonthKey, type MonthKey } from "@/lib/finance/month";
+import { addMonths, compareMonths, currentMonth, formatMonth, isMonthKey, type MonthKey } from "@/lib/finance/month";
 import { addDaysIso, addYearsIso, isIsoDate } from "@/lib/health/dates";
 
 // The kinds a person can enter. Adjustments come from "Reconcile balance".
@@ -175,4 +175,79 @@ export function parseAddLink(
     link.occurredOn = date;
   }
   return link;
+}
+
+// ---------------------------------------------------------------------------
+// Editing (spec 5 FT-TXN-05)
+// ---------------------------------------------------------------------------
+
+// Paise → the text an amount field shows: 18000 → "180", 18050 → "180.50",
+// −25050 → "-250.50".
+export function minorToInput(minor: number): string {
+  const abs = Math.abs(minor);
+  const rupees = Math.trunc(abs / 100);
+  const paise = abs % 100;
+  return `${minor < 0 ? "-" : ""}${rupees}${paise === 0 ? "" : `.${String(paise).padStart(2, "0")}`}`;
+}
+
+// What a row does to the total balance across accounts: income adds, expense
+// subtracts, an adjustment is signed and a transfer moves money between
+// accounts without changing the total.
+export function totalEffectMinor(kind: TransactionKind, amountMinor: number): number {
+  switch (kind) {
+    case "income":
+      return amountMinor;
+    case "expense":
+      return -amountMinor;
+    case "adjustment":
+      return amountMinor;
+    case "transfer":
+      return 0;
+  }
+}
+
+export type EditedFields = { occurredOn: string; kind: TransactionKind; amountMinor: number };
+
+export type CarryForwardImpact = {
+  // The first month whose carried-forward amount changes.
+  month: MonthKey;
+  deltaMinor: number;
+  // The change also reaches the months after `month`, up to the current one.
+  laterMonths: boolean;
+};
+
+// How saving this edit moves the carried-forward amount (spec 3: nothing is
+// stored, each month opens with the previous month's closing). A row counts
+// towards the months after its own, so the first month to change is the one
+// after the earlier of the two dates. Null when nothing carries differently,
+// e.g. the edit stays inside the current month, or only moves a transfer.
+export function carryForwardImpact(
+  before: EditedFields,
+  after: EditedFields,
+  today: string,
+): CarryForwardImpact | null {
+  const beforeMonth = before.occurredOn.slice(0, 7);
+  const afterMonth = after.occurredOn.slice(0, 7);
+  if (!isMonthKey(beforeMonth) || !isMonthKey(afterMonth)) return null;
+  const effectBefore = totalEffectMinor(before.kind, before.amountMinor);
+  const effectAfter = totalEffectMinor(after.kind, after.amountMinor);
+  const last = currentMonth(today);
+  const first = compareMonths(beforeMonth, afterMonth) <= 0 ? beforeMonth : afterMonth;
+  const deltaInto = (month: MonthKey) =>
+    (compareMonths(afterMonth, month) < 0 ? effectAfter : 0) - (compareMonths(beforeMonth, month) < 0 ? effectBefore : 0);
+
+  let month = addMonths(first, 1);
+  while (compareMonths(month, last) <= 0) {
+    const deltaMinor = deltaInto(month);
+    if (deltaMinor !== 0) return { month, deltaMinor, laterMonths: compareMonths(month, last) < 0 };
+    month = addMonths(month, 1);
+  }
+  return null;
+}
+
+export function impactMessage(impact: CarryForwardImpact): string {
+  const change = formatMoney(impact.deltaMinor, { sign: true });
+  return `Carried forward into ${formatMonth(impact.month)} will change by ${change}${
+    impact.laterMonths ? ", and every month after it" : ""
+  }.`;
 }

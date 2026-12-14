@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
-import { X } from "lucide-react";
+import { MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 
 import { loadMoreTransactions } from "@/app/finance-actions";
@@ -15,8 +15,10 @@ import {
   rowLabel,
 } from "@/components/finance/transaction-row-parts";
 import { useTransactionDialog } from "@/components/finance/transaction-dialog-provider";
+import { useDeleteTransactions } from "@/components/finance/use-delete-transactions";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatMoney } from "@/lib/finance/money";
 import { formatDayMonth } from "@/lib/finance/month";
@@ -44,6 +46,10 @@ function DaySubtotal({ group }: { group: DayGroup<TransactionRow> }) {
   );
 }
 
+// A click that belongs to a control inside a row (checkbox, menu) must not
+// also open the row.
+const stopRowClick = (event: React.SyntheticEvent) => event.stopPropagation();
+
 // The Transactions list (spec 5 FT-TXN-04): a react-table on md and up and a
 // card list on phones, both grouped by day with a daily subtotal. State is
 // keyed by the filters in the URL, so changing a filter starts a fresh list.
@@ -60,7 +66,8 @@ export function TransactionsTable({
   search: string;
   hasFilters: boolean;
 }) {
-  const { openAdd } = useTransactionDialog();
+  const { openAdd, openEdit } = useTransactionDialog();
+  const { remove } = useDeleteTransactions();
   const [rows, setRows] = React.useState(initialRows);
   const [cursor, setCursor] = React.useState(initialCursor);
   const [loading, startLoading] = React.useTransition();
@@ -85,6 +92,13 @@ export function TransactionsTable({
       return next;
     });
   }, []);
+
+  const removeRow = React.useCallback(
+    (row: TransactionRow) => {
+      void remove([{ id: row.id, label: rowLabel(row), amountMinor: row.amountMinor }]);
+    },
+    [remove],
+  );
 
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
   const someSelected = selected.size > 0 && !allSelected;
@@ -130,8 +144,13 @@ export function TransactionsTable({
         header: () => <span className="block text-right">Amount</span>,
         cell: ({ row }) => <Amount row={row.original} className="block text-right" />,
       }),
+      column.display({
+        id: "actions",
+        header: () => <span className="sr-only">Actions</span>,
+        cell: ({ row }) => <RowMenu row={row.original} onEdit={openEdit} onDelete={removeRow} />,
+      }),
     ],
-    [allSelected, someSelected, rows, selected, toggle],
+    [allSelected, someSelected, rows, selected, toggle, openEdit, removeRow],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's hook can't be memoised by the compiler; its results aren't passed to memoised children.
@@ -229,11 +248,13 @@ export function TransactionsTable({
                   <tr
                     key={row.id}
                     data-state={selected.has(row.id) ? "selected" : undefined}
-                    className="border-b last:border-b-0 hover:bg-muted/40 data-[state=selected]:bg-muted/60"
+                    onClick={() => openEdit(row.original)}
+                    className="cursor-pointer border-b last:border-b-0 hover:bg-muted/40 data-[state=selected]:bg-muted/60"
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td
                         key={cell.id}
+                        onClick={cell.column.id === "select" || cell.column.id === "actions" ? stopRowClick : undefined}
                         className={cn("px-3 py-2 align-middle", cell.column.id === "description" && "max-w-0 min-w-56")}
                       >
                         {flexRender(cell.column.columnDef.cell, cell.getContext())}
@@ -260,13 +281,16 @@ export function TransactionsTable({
                 <li
                   key={row.id}
                   data-state={selected.has(row.id) ? "selected" : undefined}
-                  className="flex items-center gap-3 border-b px-3 py-2.5 last:border-b-0 data-[state=selected]:bg-muted/60"
+                  onClick={() => openEdit(row)}
+                  className="flex cursor-pointer items-center gap-3 border-b px-3 py-2.5 last:border-b-0 data-[state=selected]:bg-muted/60"
                 >
-                  <Checkbox
-                    aria-label={`Select ${rowLabel(row)}`}
-                    checked={selected.has(row.id)}
-                    onCheckedChange={(checked) => toggle(row.id, checked)}
-                  />
+                  <span onClick={stopRowClick} className="flex">
+                    <Checkbox
+                      aria-label={`Select ${rowLabel(row)}`}
+                      checked={selected.has(row.id)}
+                      onCheckedChange={(checked) => toggle(row.id, checked)}
+                    />
+                  </span>
                   <RowIcon row={row} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm font-medium">{rowLabel(row)}</span>
@@ -276,6 +300,9 @@ export function TransactionsTable({
                     <RowBadges row={row} />
                   </span>
                   <Amount row={row} className="text-sm" />
+                  <span onClick={stopRowClick} className="flex">
+                    <RowMenu row={row} onEdit={openEdit} onDelete={removeRow} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -289,5 +316,37 @@ export function TransactionsTable({
         </Button>
       ) : null}
     </div>
+  );
+}
+
+// The row's ⋯ menu: Edit and Delete here; Duplicate comes with FT-TXN-07.
+function RowMenu({
+  row,
+  onEdit,
+  onDelete,
+}: {
+  row: TransactionRow;
+  onEdit: (row: TransactionRow) => void;
+  onDelete: (row: TransactionRow) => void;
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        aria-label={`Actions for ${rowLabel(row)}`}
+        className="inline-flex size-8 cursor-pointer items-center justify-center rounded-lg text-muted-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <MoreHorizontal className="size-4" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-40">
+        <DropdownMenuItem onClick={() => onEdit(row)}>
+          <Pencil />
+          Edit
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onClick={() => onDelete(row)}>
+          <Trash2 />
+          Delete
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
