@@ -13,6 +13,7 @@ import {
 import {
   archiveAccountCore,
   bulkUpdateTransactionsCore,
+  clearBudgetCore,
   createAccountCore,
   deleteAccountCore,
   moveAccountTransactionsCore,
@@ -25,6 +26,7 @@ import {
   reconcileAccountCore,
   reorderAccountsCore,
   restoreTransactionsCore,
+  setBudgetCore,
   skipOccurrenceCore,
   updateAccountCore,
   updateTransactionCore,
@@ -39,12 +41,14 @@ import {
   accountSchema,
   moveAccountTransactionsSchema,
   bulkUpdateTransactionsSchema,
+  clearBudgetSchema,
   deleteTransactionsSchema,
   occurrenceSchema,
   postOccurrenceSchema,
   reconcilePreviewSchema,
   reconcileSchema,
   reorderAccountsSchema,
+  setBudgetSchema,
   toFinanceFieldErrors,
   toTransactionInput,
   transactionSchema,
@@ -392,6 +396,46 @@ export async function moveAccountTransactions(input: {
     const result = await moveAccountTransactionsCore(userId, parsed.data.fromId, parsed.data.toId);
     revalidateFinance();
     return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Budgets (spec 8 FT-BUDGET-01)
+// ---------------------------------------------------------------------------
+
+export async function setBudget(input: {
+  categoryId: string;
+  // The amount as typed ("8,000").
+  amount: string;
+  scope: string;
+  month?: string | null;
+}): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = setBudgetSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await setBudgetCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function clearBudget(input: {
+  categoryId: string;
+  scope: string;
+  month?: string | null;
+}): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = clearBudgetSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await clearBudgetCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: undefined };
   } catch (error) {
     return fromMutationError(error);
   }

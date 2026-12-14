@@ -1,0 +1,138 @@
+// Checks the budget write path against a live database (finance spec 8):
+//   - a default of ₹8,000 plus a December override of ₹12,000 resolves to
+//     ₹8,000 in November and ₹12,000 in December; clearing the override reverts
+//     December to ₹8,000; setting again updates in place (one row);
+//   - subcategory spend rolls up into the parent's budget;
+//   - budgets are refused on subcategories, income categories, archived
+//     categories and another user's categories;
+//   - an archived category keeps its budget but it is hidden;
+//   - clearing a budget that isn't there is not an error.
+// Works inside one temporary user (finance-budgets-<id>@example.invalid) whose
+// rows cascade away; it is deleted in `finally` even when a check fails.
+//
+// Run with:  npm run db:finance:budgets   (after npm run db:finance)
+import { createId } from "@paralleldrive/cuid2";
+import { and, eq } from "drizzle-orm";
+
+import { db } from "@/lib/db";
+import { financeAccounts, financeBudgets, financeCategories, financeTransactions, user } from "@/lib/db/schema";
+import { getBudgetsForUser } from "@/lib/finance/budget-queries";
+import { FinanceValidationError } from "@/lib/finance/errors";
+import { clearBudgetCore, setBudgetCore } from "@/lib/finance/mutations";
+
+let failures = 0;
+
+function report(ok: boolean, label: string, detail = "") {
+  if (!ok) failures += 1;
+  console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? ` — ${detail}` : ""}`);
+}
+
+async function rejects(promise: Promise<unknown>): Promise<FinanceValidationError | null> {
+  try {
+    await promise;
+    return null;
+  } catch (error) {
+    if (error instanceof FinanceValidationError) return error;
+    throw error;
+  }
+}
+
+async function run(userId: string, strangerId: string) {
+  const [food, snacks, salary, travel] = await db
+    .insert(financeCategories)
+    .values([
+      { userId, kind: "expense", name: "Food", nameNormalized: "food" },
+      { userId, kind: "expense", name: "Snacks", nameNormalized: "snacks" },
+      { userId, kind: "income", name: "Salary", nameNormalized: "salary" },
+      { userId, kind: "expense", name: "Travel", nameNormalized: "travel" },
+    ])
+    .returning();
+  await db.update(financeCategories).set({ parentId: food.id }).where(eq(financeCategories.id, snacks.id));
+  const [theirs] = await db
+    .insert(financeCategories)
+    .values({ userId: strangerId, kind: "expense", name: "Theirs", nameNormalized: "theirs" })
+    .returning();
+  const [bank] = await db
+    .insert(financeAccounts)
+    .values({ userId, name: "Bank", nameNormalized: "bank", type: "bank", openingBalanceMinor: 50_000_00, openingDate: "2026-10-01" })
+    .returning();
+  await db.insert(financeTransactions).values([
+    { userId, kind: "expense", accountId: bank.id, categoryId: food.id, amountMinor: 5_000_00, occurredOn: "2026-12-02" },
+    { userId, kind: "expense", accountId: bank.id, categoryId: food.id, subcategoryId: snacks.id, amountMinor: 1_000_00, occurredOn: "2026-12-03" },
+  ]);
+
+  const rowCount = async () =>
+    (await db.select({ id: financeBudgets.id }).from(financeBudgets).where(eq(financeBudgets.userId, userId))).length;
+  const forMonth = async (month: "2026-11" | "2026-12") =>
+    (await getBudgetsForUser(db, userId, month)).budgets.find((b) => b.categoryId === food.id);
+
+  // --- Default + override ------------------------------------------------------
+  await setBudgetCore(userId, { categoryId: food.id, scope: "default", month: null, amountMinor: 8_000_00 });
+  await setBudgetCore(userId, { categoryId: food.id, scope: "month", month: "2026-12", amountMinor: 12_000_00 });
+  const nov = await forMonth("2026-11");
+  const dec = await forMonth("2026-12");
+  report(nov?.budgetMinor === 8_000_00 && nov.source === "default", "November resolves to the ₹8,000 default");
+  report(dec?.budgetMinor === 12_000_00 && dec.source === "override", "December resolves to the ₹12,000 override");
+  report(dec?.spentMinor === 6_000_00, "snacks spend rolls up into Food", `spent ${dec?.spentMinor}`);
+
+  await setBudgetCore(userId, { categoryId: food.id, scope: "default", month: null, amountMinor: 9_000_00 });
+  await setBudgetCore(userId, { categoryId: food.id, scope: "month", month: "2026-12", amountMinor: 13_000_00 });
+  report((await rowCount()) === 2, "setting again updates the same two rows", `rows ${await rowCount()}`);
+  report((await forMonth("2026-12"))?.budgetMinor === 13_000_00, "the override amount was updated");
+
+  await clearBudgetCore(userId, { categoryId: food.id, scope: "month", month: "2026-12" });
+  const reverted = await forMonth("2026-12");
+  report(reverted?.budgetMinor === 9_000_00 && reverted.source === "default", "clearing the override reverts December to the default");
+  report((await rowCount()) === 1, "only the override was removed");
+  await clearBudgetCore(userId, { categoryId: food.id, scope: "month", month: "2026-12" });
+  report(true, "clearing a budget that isn't there is not an error");
+
+  // --- Refusals ---------------------------------------------------------------
+  const refused = async (categoryId: string) =>
+    rejects(setBudgetCore(userId, { categoryId, scope: "default", month: null, amountMinor: 1_00 }));
+  report((await refused(snacks.id))?.fieldErrors.categoryId !== undefined, "a subcategory can't have a budget");
+  report((await refused(salary.id))?.fieldErrors.categoryId !== undefined, "an income category can't have a budget");
+  const foreign = await refused(theirs.id);
+  report(foreign?.code === "not_found", "another user's category is refused as not found");
+  report((await rowCount()) === 1, "refused writes leave no rows");
+  report(
+    (await db.select().from(financeBudgets).where(eq(financeBudgets.categoryId, theirs.id))).length === 0,
+    "nothing was written for the other user's category",
+  );
+
+  // --- Archived ---------------------------------------------------------------
+  await setBudgetCore(userId, { categoryId: travel.id, scope: "default", month: null, amountMinor: 2_000_00 });
+  await db.update(financeCategories).set({ archivedAt: new Date() }).where(eq(financeCategories.id, travel.id));
+  const afterArchive = await getBudgetsForUser(db, userId, "2026-12");
+  report(!afterArchive.budgets.some((b) => b.categoryId === travel.id), "an archived category's budget is hidden");
+  report(
+    (await db.select().from(financeBudgets).where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.categoryId, travel.id)))).length === 1,
+    "…but kept",
+  );
+  report((await refused(travel.id))?.fieldErrors.categoryId !== undefined, "an archived category can't take a new budget");
+  await clearBudgetCore(userId, { categoryId: travel.id, scope: "default", month: null });
+  report((await rowCount()) === 1, "an archived category's budget can still be cleared");
+}
+
+async function main() {
+  const stamp = createId();
+  const userId = `finance-budgets-${stamp}`;
+  const strangerId = `finance-budgets-other-${stamp}`;
+  await db.insert(user).values([
+    { id: userId, name: "Finance budgets check", email: `${userId}@example.invalid` },
+    { id: strangerId, name: "Finance budgets other", email: `${strangerId}@example.invalid` },
+  ]);
+  try {
+    await run(userId, strangerId);
+  } finally {
+    await db.delete(user).where(eq(user.id, userId));
+    await db.delete(user).where(eq(user.id, strangerId));
+  }
+  console.log(failures === 0 ? "All checks passed." : `${failures} check(s) failed.`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});

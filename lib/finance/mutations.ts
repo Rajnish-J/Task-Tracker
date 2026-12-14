@@ -7,6 +7,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   financeAccounts,
+  financeBudgets,
   financeCategories,
   financeImportBatches,
   financeRecurringOccurrences,
@@ -23,6 +24,8 @@ import { dueDateIn, isDueMonth } from "@/lib/finance/recurring";
 import { normalizeFinanceName } from "@/lib/finance/text";
 import type {
   AccountValues,
+  BudgetTarget,
+  BudgetValues,
   BulkUpdateValues,
   OccurrenceValues,
   PostOccurrenceValues,
@@ -883,5 +886,85 @@ export async function moveAccountTransactionsCore(
       .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.toAccountId, fromId)))
       .returning({ id: financeTransactions.id });
     return { moved: new Set([...asSource, ...asTarget].map((row) => row.id)).size };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Budgets (spec 8 FT-BUDGET-01)
+// ---------------------------------------------------------------------------
+
+const BUDGET_CATEGORY_GONE = "That category no longer exists.";
+
+// A budget row is keyed by (user, category, month); month is NULL for the
+// default. The unique index is on coalesce(month, '0001-01-01'), which
+// onConflict can't target, so writes look the row up first, under the ledger
+// lock, and the index remains the backstop against a race.
+function budgetMonthColumn(target: BudgetTarget): string | null {
+  return target.scope === "month" && target.month ? `${target.month}-01` : null;
+}
+
+function budgetRowFilter(userId: string, target: BudgetTarget) {
+  const month = budgetMonthColumn(target);
+  return and(
+    eq(financeBudgets.userId, userId),
+    eq(financeBudgets.categoryId, target.categoryId),
+    month === null ? sql`${financeBudgets.month} is null` : eq(financeBudgets.month, month),
+  );
+}
+
+// Budgets sit on the user's own top-level, active expense categories.
+async function assertBudgetCategory(executor: LedgerExecutor, userId: string, categoryId: string) {
+  const [category] = await executor
+    .select({
+      kind: financeCategories.kind,
+      parentId: financeCategories.parentId,
+      archivedAt: financeCategories.archivedAt,
+    })
+    .from(financeCategories)
+    .where(and(eq(financeCategories.id, categoryId), eq(financeCategories.userId, userId)));
+  if (!category) throw financeFieldError("not_found", "categoryId", BUDGET_CATEGORY_GONE);
+  if (category.kind !== "expense" || category.parentId !== null) {
+    throw financeFieldError("invalid", "categoryId", "Budgets are set on top-level expense categories.");
+  }
+  if (category.archivedAt) {
+    throw financeFieldError("invalid", "categoryId", "That category is archived. Restore it to set a budget.");
+  }
+}
+
+async function upsertBudget(executor: LedgerExecutor, userId: string, values: BudgetValues) {
+  const [existing] = await executor
+    .select({ id: financeBudgets.id })
+    .from(financeBudgets)
+    .where(budgetRowFilter(userId, values));
+  if (existing) {
+    await executor
+      .update(financeBudgets)
+      .set({ amountMinor: values.amountMinor })
+      .where(and(eq(financeBudgets.id, existing.id), eq(financeBudgets.userId, userId)));
+    return;
+  }
+  await executor.insert(financeBudgets).values({
+    userId,
+    categoryId: values.categoryId,
+    month: budgetMonthColumn(values),
+    amountMinor: values.amountMinor,
+  });
+}
+
+// Sets a category's default budget, or its override for one month.
+export async function setBudgetCore(userId: string, values: BudgetValues): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    await assertBudgetCategory(tx, userId, values.categoryId);
+    await upsertBudget(tx, userId, values);
+  });
+}
+
+// Removes the default, or the month override (the default shows again). Clearing
+// a budget that isn't there is not an error. Works for archived categories too.
+export async function clearBudgetCore(userId: string, target: BudgetTarget): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    await tx.delete(financeBudgets).where(budgetRowFilter(userId, target));
   });
 }

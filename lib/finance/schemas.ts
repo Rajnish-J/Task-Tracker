@@ -387,3 +387,53 @@ export const moveAccountTransactionsSchema = z.object({
   fromId: financeIdSchema,
   toId: z.string({ error: "Choose the account to move them to." }).trim().min(1, "Choose the account to move them to.").pipe(financeIdSchema),
 });
+
+// ---------------------------------------------------------------------------
+// Budgets (spec 8 FT-BUDGET-01)
+// ---------------------------------------------------------------------------
+
+export const BUDGET_SCOPE_VALUES = ["default", "month"] as const;
+export type BudgetScope = (typeof BUDGET_SCOPE_VALUES)[number];
+
+const budgetScopeSchema = z.enum(BUDGET_SCOPE_VALUES, { error: "Choose where the budget applies." });
+
+const budgetMonthSchema = z
+  .string({ error: "Choose a month." })
+  .refine(isMonthKey, "Choose a valid month.")
+  .transform((value) => value as MonthKey)
+  .nullish();
+
+// A default budget has no month; a month override needs one.
+function requireMonthForOverride(
+  value: { scope: BudgetScope; month?: MonthKey | null },
+  ctx: z.RefinementCtx,
+) {
+  if (value.scope === "month" && !value.month) {
+    ctx.addIssue({ code: "custom", message: "Choose a month for this budget.", path: ["month"] });
+  }
+}
+
+// Which budget row: a category's default, or its override for one month.
+export type BudgetTarget = { categoryId: string; scope: BudgetScope; month: MonthKey | null };
+// What setBudgetCore takes: the target plus the amount in paise.
+export type BudgetValues = BudgetTarget & { amountMinor: number };
+
+function toBudgetTarget<T extends { categoryId: string; scope: BudgetScope; month?: MonthKey | null }>(
+  parsed: T,
+): BudgetTarget {
+  return {
+    categoryId: parsed.categoryId,
+    scope: parsed.scope,
+    month: parsed.scope === "month" ? (parsed.month ?? null) : null,
+  };
+}
+
+export const setBudgetSchema = z
+  .object({ categoryId: categoryRef, amount: amountSchema, scope: budgetScopeSchema, month: budgetMonthSchema })
+  .superRefine(requireMonthForOverride)
+  .transform((parsed): BudgetValues => ({ ...toBudgetTarget(parsed), amountMinor: parsed.amount }));
+
+export const clearBudgetSchema = z
+  .object({ categoryId: categoryRef, scope: budgetScopeSchema, month: budgetMonthSchema })
+  .superRefine(requireMonthForOverride)
+  .transform((parsed): BudgetTarget => toBudgetTarget(parsed));
