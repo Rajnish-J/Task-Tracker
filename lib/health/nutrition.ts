@@ -50,6 +50,23 @@ const MACROS: NutrientKey[] = ["proteinG", "carbsG", "fatG", "fiberG"];
 // heavier than the food itself. Sugar is clamped to carbs and saturated +
 // trans fat to total fat (the catalog allows a 0.5 g rounding slack per
 // 100 g, which scaling can magnify); each clamp is returned as a warning.
+// Why a scaled snapshot can't be stored, or null when it can: every value
+// finite and not negative, at most 20,000 kcal (more is a typo in the
+// quantity), and no single macro heavier than the food itself (bad catalog
+// data). The 0.5 g epsilon absorbs rounding in the catalog values.
+export function nutrientSanityIssue(snapshot: EntrySnapshot): string | null {
+  for (const key of NUTRIENT_KEYS) {
+    if (!Number.isFinite(snapshot[key]) || snapshot[key] < 0) return "This food has invalid nutrition data.";
+  }
+  if (snapshot.calories > NUTRITION.maxEntryCalories) return "That quantity is too large.";
+  for (const key of MACROS) {
+    if (snapshot[key] > snapshot.quantityInBase + HEALTH_LIMITS.food.epsilonG) {
+      return "This food has more nutrients than its weight. Check its data.";
+    }
+  }
+  return null;
+}
+
 export function computeEntrySnapshot(food: CatalogFood, quantity: number, unit: FoodEntryUnit): SnapshotResult {
   const scaled = scaleNutrients(food, quantity, unit);
   if (!scaled.ok) {
@@ -63,19 +80,8 @@ export function computeEntrySnapshot(food: CatalogFood, quantity: number, unit: 
   const snapshot: EntrySnapshot = { ...pickNutrients(scaled), quantityInBase: scaled.quantityInBase };
   const warnings: string[] = [];
 
-  for (const key of NUTRIENT_KEYS) {
-    if (!Number.isFinite(snapshot[key]) || snapshot[key] < 0) {
-      return { ok: false, reason: "implausible", message: "This food has invalid nutrition data." };
-    }
-  }
-  if (snapshot.calories > NUTRITION.maxEntryCalories) {
-    return { ok: false, reason: "implausible", message: "That quantity is too large." };
-  }
-  for (const key of MACROS) {
-    if (snapshot[key] > snapshot.quantityInBase + HEALTH_LIMITS.food.epsilonG) {
-      return { ok: false, reason: "implausible", message: "This food has more nutrients than its weight. Check its data." };
-    }
-  }
+  const issue = nutrientSanityIssue(snapshot);
+  if (issue) return { ok: false, reason: "implausible", message: issue };
 
   if (snapshot.sugarG > snapshot.carbsG) {
     warnings.push(`sugar ${snapshot.sugarG} g clamped to carbs ${snapshot.carbsG} g`);

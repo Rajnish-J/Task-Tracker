@@ -5,6 +5,7 @@ import { Upload } from "lucide-react";
 
 import { HealthHeader } from "@/components/health/health-header";
 import { HealthSettingsView } from "@/components/health/health-settings-view";
+import { parseHealthSettingsTab } from "@/lib/health/settings-tabs";
 import { Button } from "@/components/ui/button";
 import { storedTargets } from "@/lib/health/calculations";
 import type { ActivityLevel, HealthGoal, Sex } from "@/lib/health/constants";
@@ -16,9 +17,14 @@ export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Settings" };
 
-// Profile, goal, activity, targets, units and data (spec 3 HT-METRIC-05).
+// Account, profile, goal, activity, targets, units and data (spec 3 HT-METRIC-05).
 // Personal-only: there is no team variant of this page.
-export default async function HealthSettingsPage() {
+export default async function HealthSettingsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
+  const { tab } = await searchParams;
   const [profile, latest, today] = await Promise.all([getHealthProfile(), getLatestBodyMetric(), getHealthToday()]);
   if (!profile) redirect("/health/onboarding");
 
@@ -26,7 +32,7 @@ export default async function HealthSettingsPage() {
     <>
       <HealthHeader
         title="Settings"
-        description="Your profile, daily targets, units and food catalog."
+        description="Your account, body profile, daily targets, units and food catalog."
         showRange={false}
         actions={
           <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
@@ -36,6 +42,7 @@ export default async function HealthSettingsPage() {
         }
       />
       <HealthSettingsView
+        initialTab={parseHealthSettingsTab(tab)}
         data={{
           today,
           version: profile.updatedAt.toISOString(),

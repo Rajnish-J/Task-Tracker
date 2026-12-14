@@ -1,7 +1,7 @@
 import { cache } from "react";
 import { and, asc, desc, eq, gte, isNotNull, isNull, lt, lte, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 
-import { getCurrentUserId } from "@/lib/auth-session";
+import { getHealthUserId } from "@/lib/health/session";
 import { db } from "@/lib/db";
 import {
   compareActivityEntriesDesc,
@@ -25,7 +25,7 @@ import {
   type HealthProfile,
   type MealLog,
 } from "@/lib/db/schema";
-import type { FoodBaseUnit, FoodCategory, FoodEntryUnit, HealthRange, MealType } from "@/lib/health/constants";
+import type { FoodBaseUnit, FoodCategory, FoodDiet, FoodEntryUnit, FoodServing, HealthRange, MealType } from "@/lib/health/constants";
 import {
   buildDashboardData,
   dashboardLoadFrom,
@@ -33,9 +33,10 @@ import {
   type HealthDashboardData,
 } from "@/lib/health/dashboard";
 import { escapeLike, normalizeSearchQuery, type FoodSearchResult } from "@/lib/health/food-ranking";
+import { foodResultColumns, toFoodResult } from "@/lib/health/food-search";
 import { eachDayIso } from "@/lib/health/dates";
 import { HEALTH_METRICS, type HealthMetricKey } from "@/lib/health/metrics";
-import { NUTRIENT_KEYS, pickNutrients, type NutrientKey, type Nutrients } from "@/lib/health/nutrients";
+import { NUTRIENT_KEYS, pickNutrients, providedNutrientKeys, type NutrientKey, type Nutrients } from "@/lib/health/nutrients";
 import {
   summarizeNutrition,
   type MealForEdit,
@@ -54,7 +55,7 @@ import type { WaterEntryRow } from "@/lib/health/water";
 // Wrapped in cache() so the health layout and a page can both call it in the
 // same request without a second query.
 export const getHealthProfile = cache(async (): Promise<HealthProfile | null> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const profile = await db.query.healthProfiles.findFirst({
     where: eq(healthProfiles.userId, userId),
   });
@@ -63,7 +64,7 @@ export const getHealthProfile = cache(async (): Promise<HealthProfile | null> =>
 
 // The most recent weigh-in by date, or null.
 export const getLatestBodyMetric = cache(async (): Promise<BodyMetric | null> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const [row] = await db
     .select()
     .from(bodyMetrics)
@@ -77,7 +78,7 @@ export const getLatestBodyMetric = cache(async (): Promise<BodyMetric | null> =>
 // `from`, which the weight page uses as the range's starting point.
 export const getBodyMetricsInRange = cache(
   async (from: string, to: string): Promise<{ metrics: BodyMetric[]; before: BodyMetric | null }> => {
-    const userId = await getCurrentUserId();
+    const userId = await getHealthUserId();
     const [metrics, [before]] = await Promise.all([
       db
         .select()
@@ -98,7 +99,7 @@ export const getBodyMetricsInRange = cache(
 // Every weigh-in as (date, kg), oldest first. One row per day, so even years
 // of history stay small; goal progress needs the very first weigh-in.
 export const getWeightHistory = cache(async (): Promise<WeightPoint[]> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const rows = await db
     .select({ date: bodyMetrics.logDate, weightKg: bodyMetrics.weightKg })
     .from(bodyMetrics)
@@ -110,7 +111,7 @@ export const getWeightHistory = cache(async (): Promise<WeightPoint[]> => {
 // Calories eaten, steps walked, calories burned (estimated) and water drunk
 // per day from–to (inclusive), with a zero row for every day that has no data.
 export const getDailyInsightTotals = cache(async (from: string, to: string): Promise<DailyTotals[]> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const [calorieRows, stepRows, waterRows] = await Promise.all([
     db
       .select({ date: mealLogs.logDate, total: sql<number>`coalesce(sum(${foodEntries.calories}), 0)`.mapWith(Number) })
@@ -155,7 +156,7 @@ export const getDailyInsightTotals = cache(async (from: string, to: string): Pro
 
 // Foods the user can search: the shared catalog and their own custom foods.
 export const getFoodCatalogSummary = cache(async (): Promise<{ globalFoods: number; customFoods: number }> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const [globalFoods, customFoods] = await Promise.all([
     db.$count(foodItems, isNull(foodItems.ownerUserId)),
     db.$count(foodItems, eq(foodItems.ownerUserId, userId)),
@@ -165,7 +166,7 @@ export const getFoodCatalogSummary = cache(async (): Promise<{ globalFoods: numb
 
 // The user's own import runs, newest first.
 export const getRecentFoodImportBatches = cache(async (limit = 10): Promise<FoodImportBatch[]> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   return db
     .select()
     .from(foodImportBatches)
@@ -178,7 +179,7 @@ export const getRecentFoodImportBatches = cache(async (limit = 10): Promise<Food
 // quantity last logged), for the food combobox's empty state and the
 // composer's prefill (spec 9 HT-ADD-04). Only this user's entries are read.
 export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[]> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   // The latest entry of each food; DISTINCT ON keeps that entry's quantity.
   const recent = db
     .selectDistinctOn([foodEntries.foodItemId], {
@@ -194,20 +195,7 @@ export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[
 
   const rows = await db
     .select({
-      id: foodItems.id,
-      name: foodItems.name,
-      brand: foodItems.brand,
-      category: foodItems.category,
-      baseUnit: foodItems.baseUnit,
-      servingLabel: foodItems.servingLabel,
-      servingSizeG: foodItems.servingSizeG,
-      calories: foodItems.calories,
-      proteinG: foodItems.proteinG,
-      carbsG: foodItems.carbsG,
-      sugarG: foodItems.sugarG,
-      fatG: foodItems.fatG,
-      fiberG: foodItems.fiberG,
-      ownerUserId: foodItems.ownerUserId,
+      ...foodResultColumns,
       lastQuantity: recent.quantity,
       lastUnit: recent.unit,
     })
@@ -218,11 +206,8 @@ export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[
     .orderBy(desc(recent.lastAt))
     .limit(limit);
 
-  return rows.map(({ ownerUserId, lastQuantity, lastUnit, ...row }) => ({
-    ...row,
-    category: row.category as FoodCategory,
-    baseUnit: row.baseUnit as FoodBaseUnit,
-    isCustom: ownerUserId !== null,
+  return rows.map(({ lastQuantity, lastUnit, ...row }) => ({
+    ...toFoodResult(row),
     lastUsed: { quantity: lastQuantity, unit: lastUnit as FoodEntryUnit },
   }));
 });
@@ -244,11 +229,12 @@ export const getFoodCatalogPage = cache(
   async (filters: {
     query: string | null;
     category: FoodCategory | null;
+    diet?: FoodDiet | null;
     scope: FoodCatalogScope;
     page: number;
     pageSize: number;
   }): Promise<FoodCatalogPage> => {
-    const userId = await getCurrentUserId();
+    const userId = await getHealthUserId();
     const visible =
       filters.scope === "catalog"
         ? isNull(foodItems.ownerUserId)
@@ -259,6 +245,7 @@ export const getFoodCatalogPage = cache(
     const where = and(
       visible,
       filters.category ? eq(foodItems.category, filters.category) : undefined,
+      filters.diet ? eq(foodItems.diet, filters.diet) : undefined,
       query ? sql`${foodItems.searchText} ilike ${`%${escapeLike(query)}%`} escape '\\'` : undefined,
     );
 
@@ -267,22 +254,7 @@ export const getFoodCatalogPage = cache(
     const page = Math.min(Math.max(1, filters.page), pageCount);
 
     const rows = await db
-      .select({
-        id: foodItems.id,
-        name: foodItems.name,
-        brand: foodItems.brand,
-        category: foodItems.category,
-        baseUnit: foodItems.baseUnit,
-        servingLabel: foodItems.servingLabel,
-        servingSizeG: foodItems.servingSizeG,
-        calories: foodItems.calories,
-        proteinG: foodItems.proteinG,
-        carbsG: foodItems.carbsG,
-        sugarG: foodItems.sugarG,
-        fatG: foodItems.fatG,
-        fiberG: foodItems.fiberG,
-        ownerUserId: foodItems.ownerUserId,
-      })
+      .select(foodResultColumns)
       .from(foodItems)
       .where(where)
       .orderBy(asc(foodItems.nameNormalized), asc(foodItems.brand), asc(foodItems.id))
@@ -290,12 +262,7 @@ export const getFoodCatalogPage = cache(
       .offset((page - 1) * filters.pageSize);
 
     return {
-      rows: rows.map(({ ownerUserId, ...row }) => ({
-        ...row,
-        category: row.category as FoodCategory,
-        baseUnit: row.baseUnit as FoodBaseUnit,
-        isCustom: ownerUserId !== null,
-      })),
+      rows: rows.map(toFoodResult),
       total,
       page,
       pageCount,
@@ -320,12 +287,19 @@ export type FoodDetail = {
   sourceRef: string | null;
   isVerified: boolean;
   isCustom: boolean;
+  aliases: string[];
+  diet: FoodDiet | null;
+  servings: FoodServing[];
+  // Nutrients with real data, in NUTRIENT_KEYS order. The rest are hidden.
+  providedNutrients: NutrientKey[];
+  // When someone last corrected the values in the app (ISO), or null.
+  editedAt: string | null;
   nutrients: Nutrients;
 };
 
 export const getFoodDetail = cache(async (foodItemId: string): Promise<FoodDetail | null> => {
   if (!foodItemId || foodItemId.length > 64) return null;
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const [food] = await db
     .select()
     .from(foodItems)
@@ -347,6 +321,11 @@ export const getFoodDetail = cache(async (foodItemId: string): Promise<FoodDetai
     sourceRef: food.sourceRef,
     isVerified: food.isVerified,
     isCustom: food.ownerUserId !== null,
+    aliases: food.aliases ?? [],
+    diet: (food.diet as FoodDiet | null) ?? null,
+    servings: food.servings ?? [],
+    providedNutrients: providedNutrientKeys(food.providedNutrients),
+    editedAt: food.editedAt?.toISOString() ?? null,
     nutrients: pickNutrients(food),
   };
 });
@@ -377,6 +356,8 @@ const entryFoodColumns = {
   foodFiberG: foodItems.fiberG,
   foodName: foodItems.name,
   foodBrand: foodItems.brand,
+  foodDiet: foodItems.diet,
+  foodServings: foodItems.servings,
 };
 
 type EntryFoodColumns = { [K in keyof typeof entryFoodColumns]: unknown };
@@ -399,6 +380,8 @@ function toEntryFood(row: EntryFoodColumns, userId: string): EntryFood {
     fatG: row.foodFatG as number,
     fiberG: row.foodFiberG as number,
     isCustom: row.foodOwner !== null,
+    diet: (row.foodDiet as FoodDiet | null) ?? null,
+    servings: (row.foodServings as FoodServing[] | null) ?? null,
   };
 }
 
@@ -426,7 +409,7 @@ function toEntryRow(entry: FoodEntry, meal: MealLog): NutritionEntryRow {
 // table from these rows, so they always agree. Snapshots are complete, so the
 // food join is only for the row editor.
 export const getNutritionEntries = cache(async (from: string, to: string): Promise<NutritionEntryWithFood[]> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const rows = await db
     .select({ entry: foodEntries, meal: mealLogs, ...entryFoodColumns })
     .from(foodEntries)
@@ -449,7 +432,7 @@ export const getNutritionEntries = cache(async (from: string, to: string): Promi
 // One meal with its entries, for the composer's edit mode. Null when it
 // doesn't exist or isn't the user's.
 export const getMealForEdit = cache(async (mealLogId: string): Promise<MealForEdit | null> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const [meal] = await db
     .select()
     .from(mealLogs)
@@ -482,7 +465,7 @@ export const getMealForEdit = cache(async (mealLogId: string): Promise<MealForEd
 // The user's latest meal of one type (latest day, then latest saved), for
 // the composer's "Repeat last meal" (spec 9 HT-ADD-04).
 export const getLastMealOfType = cache(async (mealType: MealType): Promise<MealForEdit | null> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const [meal] = await db
     .select({ id: mealLogs.id })
     .from(mealLogs)
@@ -507,7 +490,7 @@ export const getBurnWeight = cache(async (): Promise<BurnWeight> => {
 // page, the workouts page and both dashboard cards summarise these rows, so
 // their totals always agree.
 export const getActivityLogs = cache(async (from: string, to: string): Promise<ActivityEntryRow[]> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const rows = await db
     .select()
     .from(activityLogs)
@@ -524,7 +507,7 @@ export const getActivityLogs = cache(async (from: string, to: string): Promise<A
 // water page and the dashboard card both summarise these rows with
 // summarizeWater, so their totals always agree.
 export const getWaterLogs = cache(async (from: string, to: string): Promise<WaterEntryRow[]> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const rows = await db
     .select()
     .from(waterLogs)
@@ -552,7 +535,7 @@ const workoutFilter = sql`${activityLogs.durationMin} > 0`;
 // and the weigh-ins in the range plus the last one before it. SQL does the
 // summing; buildDashboardData (lib/health/dashboard.ts) shapes the result.
 export const getHealthDashboardData = cache(async (range: HealthRange): Promise<HealthDashboardData> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const resolved = resolveHealthRange(range, await getHealthToday());
   const loadFrom = dashboardLoadFrom(resolved);
   const { from, to } = resolved;
@@ -669,7 +652,7 @@ export type HealthRecentActivity = {
 export const RECENT_LIMITS = { meals: 5, water: 5, activity: 3 } as const;
 
 export const getHealthRecentActivity = cache(async (today: string): Promise<HealthRecentActivity> => {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const [meals, water, activity, latestWeighIn] = await Promise.all([
     db
       .select({

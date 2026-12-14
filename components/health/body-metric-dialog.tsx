@@ -30,7 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
 import { HEALTH_FEEDBACK } from "@/lib/health/feedback";
 import { formatSignedKg } from "@/lib/health/progress";
-import { bodyMetricSchema, formDataToObject, toFieldErrors, type FieldErrors } from "@/lib/health/schemas";
+import { bodyMetricSchema, formDataToObject, toFieldErrors, type FieldErrors } from "@/lib/health/validation";
 
 export type BodyMetricPrefill = {
   logDate: string;
@@ -42,7 +42,7 @@ export type BodyMetricPrefill = {
   notes: string | null;
 };
 
-function toastFor(data: SaveBodyMetricData): HealthSuccessMessage {
+export function weighInToast(data: SaveBodyMetricData): HealthSuccessMessage {
   const weight = `${data.weightKg.toFixed(1)} kg`;
   return {
     title: HEALTH_FEEDBACK.weighInSaved,
@@ -51,7 +51,7 @@ function toastFor(data: SaveBodyMetricData): HealthSuccessMessage {
 }
 
 // The shared schema, run in the browser before saving (HT-ADD-05).
-function validateWeighIn(today: string) {
+export function validateWeighIn(today: string) {
   return (formData: FormData): FieldErrors | null => {
     const parsed = bodyMetricSchema(today).safeParse(formDataToObject(formData));
     return parsed.success ? null : toFieldErrors(parsed.error);
@@ -132,57 +132,13 @@ export function BodyMetricDialog({
           key={formKey}
           action={saveBodyMetric}
           idPrefix="body-metric"
-          successMessage={toastFor}
+          successMessage={weighInToast}
           validate={validateWeighIn(today)}
           actionLabel="save the weigh-in"
           onSuccess={() => setOpen(false)}
           className="space-y-4"
         >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <DateField today={today} defaultValue={defaultLogDate ?? today} />
-            <HealthField
-              name="weightKg"
-              label="Weight"
-              hint={`${HEALTH_LIMITS.weightKg.min}–${HEALTH_LIMITS.weightKg.max} kg`}
-            >
-              {(props) => (
-                <UnitInput
-                  {...props}
-                  unit="kg"
-                  step="0.1"
-                  min={HEALTH_LIMITS.weightKg.min}
-                  max={HEALTH_LIMITS.weightKg.max}
-                  required
-                  autoFocus
-                  defaultValue={numberValue(latest?.weightKg)}
-                />
-              )}
-            </HealthField>
-          </div>
-
-          <fieldset className="space-y-3">
-            <legend className="text-sm font-medium">
-              Measurements <span className="font-normal text-muted-foreground">(optional)</span>
-            </legend>
-            <div className="grid grid-cols-2 gap-3">
-              <OptionalMeasure name="bodyFatPct" label="Body fat" unit="%" range={HEALTH_LIMITS.bodyFatPct} value={latest?.bodyFatPct} />
-              <OptionalMeasure name="waistCm" label="Waist" unit="cm" range={HEALTH_LIMITS.circumferenceCm} value={latest?.waistCm} />
-              <OptionalMeasure name="chestCm" label="Chest" unit="cm" range={HEALTH_LIMITS.circumferenceCm} value={latest?.chestCm} />
-              <OptionalMeasure name="hipCm" label="Hip" unit="cm" range={HEALTH_LIMITS.circumferenceCm} value={latest?.hipCm} />
-            </div>
-          </fieldset>
-
-          <HealthField name="notes" label="Notes">
-            {(props) => (
-              <Textarea
-                {...props}
-                rows={2}
-                maxLength={HEALTH_LIMITS.notesMaxLength}
-                placeholder="After breakfast, new scale…"
-                defaultValue={sameDay ? (latest?.notes ?? "") : ""}
-              />
-            )}
-          </HealthField>
+          <WeighInFields today={today} latest={latest} logDate={defaultLogDate ?? today} autoFocus />
 
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="outline" />}>Cancel</DialogClose>
@@ -191,6 +147,72 @@ export function BodyMetricDialog({
         </HealthForm>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// The weigh-in fields: date, weight, optional measurements and notes. Shared
+// by this dialog and the Body tab of Health settings, so both save the same
+// way (one entry per day; saving a date that has one updates it). Prefilled
+// from the latest weigh-in.
+export function WeighInFields({
+  today,
+  latest,
+  logDate,
+  autoFocus = false,
+}: {
+  today: string;
+  latest?: BodyMetricPrefill | null;
+  logDate: string;
+  autoFocus?: boolean;
+}) {
+  return (
+    <>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <DateField today={today} defaultValue={logDate} />
+        <HealthField
+          name="weightKg"
+          label="Weight"
+          hint={`${HEALTH_LIMITS.weightKg.min}–${HEALTH_LIMITS.weightKg.max} kg`}
+        >
+          {(props) => (
+            <UnitInput
+              {...props}
+              unit="kg"
+              step="0.1"
+              min={HEALTH_LIMITS.weightKg.min}
+              max={HEALTH_LIMITS.weightKg.max}
+              required
+              autoFocus={autoFocus}
+              defaultValue={numberValue(latest?.weightKg)}
+            />
+          )}
+        </HealthField>
+      </div>
+
+      <fieldset className="space-y-3">
+        <legend className="text-sm font-medium">
+          Measurements <span className="font-normal text-muted-foreground">(optional)</span>
+        </legend>
+        <div className="grid grid-cols-2 gap-3">
+          <OptionalMeasure name="bodyFatPct" label="Body fat" unit="%" range={HEALTH_LIMITS.bodyFatPct} value={latest?.bodyFatPct} />
+          <OptionalMeasure name="waistCm" label="Waist" unit="cm" range={HEALTH_LIMITS.circumferenceCm} value={latest?.waistCm} />
+          <OptionalMeasure name="chestCm" label="Chest" unit="cm" range={HEALTH_LIMITS.circumferenceCm} value={latest?.chestCm} />
+          <OptionalMeasure name="hipCm" label="Hip" unit="cm" range={HEALTH_LIMITS.circumferenceCm} value={latest?.hipCm} />
+        </div>
+      </fieldset>
+
+      <HealthField name="notes" label="Notes">
+        {(props) => (
+          <Textarea
+            {...props}
+            rows={2}
+            maxLength={HEALTH_LIMITS.notesMaxLength}
+            placeholder="After breakfast, new scale…"
+            defaultValue={latest?.logDate === logDate ? (latest?.notes ?? "") : ""}
+          />
+        )}
+      </HealthField>
+    </>
   );
 }
 

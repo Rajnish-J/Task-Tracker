@@ -43,6 +43,7 @@ import { planStepMerge, toActivityEntryRow } from "@/lib/health/activity";
 import { toNormalizedFoodRow } from "@/lib/health/food-import";
 import { CUSTOM_FOOD_SOURCE, toFoodItemRow } from "@/lib/health/food-import-service";
 import { toSearchResult, type FoodSearchResult } from "@/lib/health/food-ranking";
+import { toFoodResult } from "@/lib/health/food-search";
 import { pickNutrients } from "@/lib/health/nutrients";
 import {
   computeEntrySnapshot,
@@ -52,20 +53,18 @@ import {
   type EntrySnapshot,
 } from "@/lib/health/nutrition";
 import {
-  calorieFloorIssue,
   goalWeightIssue,
   type ActivityLogValues,
-  type AddWaterValues,
+  type WaterLogValues,
   type BodyMetricValues,
-  type FieldErrors,
-  type FoodEntryUpdateValues,
+  type UpdateFoodEntryValues,
   type FoodEntryValues,
   type FoodItemValues,
   type MealLogValues,
   type OnboardingValues,
   type RepeatMealsValues,
   type UpdateWaterValues,
-} from "@/lib/health/schemas";
+} from "@/lib/health/validation";
 import { formatIsoDate } from "@/lib/health/dates";
 import type {
   DeletedActivity,
@@ -74,24 +73,25 @@ import type {
   DeletedWater,
   UndoPayload,
 } from "@/lib/health/undo-token";
-import { dailyCapCheck, isDuplicateWaterAdd } from "@/lib/health/water";
+import { isDuplicateWaterAdd } from "@/lib/health/water";
+import { fieldError, HealthValidationError } from "@/lib/health/errors";
+import {
+  assertActivityConsistency,
+  assertEntryQuantity,
+  assertFoodVisible,
+  assertNotFutureDate,
+  assertProfileComplete,
+  assertSafeCalorieTarget,
+  assertWaterDailyCap,
+  REMOVED_FOOD_MESSAGE,
+} from "@/lib/health/rules";
 
-// Write core for health profiles and body metrics. Every function takes the
-// userId from the caller (server actions read it from the session) and scopes
-// every statement to it. Validation errors that need the database surface as
-// HealthMutationError("invalid", fieldErrors); missing/foreign rows as
-// HealthMutationError("not_found").
-
-export class HealthMutationError extends Error {
-  constructor(
-    readonly code: "not_found" | "invalid",
-    message: string,
-    readonly fieldErrors: FieldErrors = {},
-  ) {
-    super(message);
-    this.name = "HealthMutationError";
-  }
-}
+// Write core for the health module. Every function takes the userId from the
+// caller (server actions read it from the session, never the form) and scopes
+// every statement to it. Inputs arrive already parsed by lib/health/validation;
+// the business rules in lib/health/rules run here, before any insert or
+// update. Every failure is a HealthValidationError: "invalid" for a broken
+// rule, "not_found" for a missing or foreign row, "limit" for a safety cap.
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Executor = typeof db | Tx;
@@ -115,7 +115,7 @@ export async function syncCurrentWeight(executor: Executor, userId: string): Pro
 
 async function loadProfile(executor: Executor, userId: string): Promise<HealthProfile> {
   const [profile] = await executor.select().from(healthProfiles).where(eq(healthProfiles.userId, userId)).limit(1);
-  if (!profile) throw new HealthMutationError("not_found", "Set up your health profile first.");
+  if (!profile) throw new HealthValidationError("not_found", "Set up your health profile first.");
   return profile;
 }
 
@@ -127,6 +127,7 @@ async function loadProfile(executor: Executor, userId: string): Promise<HealthPr
 // in one transaction. Idempotent: the unique (userId) and (userId, logDate)
 // keys mean a double submit can never add rows.
 export async function saveOnboardingCore(userId: string, values: OnboardingValues, today: string): Promise<void> {
+  assertSafeCalorieTarget(values.sex, values.calorieTarget as number);
   const profileValues = {
     dateOfBirth: values.dateOfBirth,
     sex: values.sex,
@@ -213,7 +214,7 @@ export async function deleteBodyMetricCore(userId: string, id: string): Promise<
       .delete(bodyMetrics)
       .where(and(eq(bodyMetrics.id, id), eq(bodyMetrics.userId, userId)))
       .returning({ id: bodyMetrics.id });
-    if (deleted.length === 0) throw new HealthMutationError("not_found", "That weigh-in no longer exists.");
+    if (deleted.length === 0) throw new HealthValidationError("not_found", "That weigh-in no longer exists.");
     await syncCurrentWeight(tx, userId);
   });
 }
@@ -237,12 +238,9 @@ export async function updateHealthSettingsCore(userId: string, update: HealthSet
 
   if (update.section === "goal") {
     const issue = goalWeightIssue(update.values.goal, profile.currentWeightKg, update.values.targetWeightKg);
-    if (issue) throw new HealthMutationError("invalid", issue, { targetWeightKg: issue });
+    if (issue) throw fieldError("invalid", "targetWeightKg", issue);
   }
-  if (update.section === "targets") {
-    const issue = calorieFloorIssue(update.values.calorieTarget, profile.sex as Sex);
-    if (issue) throw new HealthMutationError("invalid", issue, { calorieTarget: issue });
-  }
+  if (update.section === "targets") assertSafeCalorieTarget(profile.sex as Sex, update.values.calorieTarget);
 
   await db
     .update(healthProfiles)
@@ -254,11 +252,12 @@ export async function updateHealthSettingsCore(userId: string, update: HealthSet
 // they were based on. Only ever called after the user confirms a preview.
 export async function applyRecalculatedTargetsCore(userId: string, today: string): Promise<TargetCalculation> {
   const profile = await loadProfile(db, userId);
+  assertProfileComplete(profile);
   let result: TargetCalculation;
   try {
     result = calculateHealthTargets(profileTargetInput(profile), today);
   } catch (error) {
-    if (error instanceof HealthCalculationError) throw new HealthMutationError("invalid", error.message);
+    if (error instanceof HealthCalculationError) throw new HealthValidationError("invalid", error.message);
     throw error;
   }
   await db
@@ -284,14 +283,67 @@ export async function createCustomFoodCore(userId: string, values: FoodItemValue
     .returning();
   if (!created) {
     const message = `You already have a food called "${row.name}"${row.brand ? ` (${row.brand})` : ""}.`;
-    throw new HealthMutationError("invalid", message, { name: message });
+    throw fieldError("conflict", "name", message);
   }
-  return toSearchResult({
-    ...created,
-    category: row.category,
-    baseUnit: row.baseUnit,
-    isCustom: true,
-  });
+  return toSearchResult(toFoodResult(created));
+}
+
+const UNIQUE_VIOLATION = "23505";
+
+function isUniqueViolation(error: unknown): boolean {
+  const err = error as { code?: string; cause?: { code?: string } } | null;
+  return err?.code === UNIQUE_VIOLATION || err?.cause?.code === UNIQUE_VIOLATION;
+}
+
+// The food behind `foodItemId` if this user may see it: a catalog food or one
+// of their own. Another user's custom food is reported as missing.
+async function loadVisibleFood(userId: string, foodItemId: string): Promise<FoodItem> {
+  const [food] = await db
+    .select()
+    .from(foodItems)
+    .where(and(eq(foodItems.id, foodItemId), or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId))))
+    .limit(1);
+  if (!food) throw new HealthValidationError("not_found", "That food no longer exists.");
+  return food;
+}
+
+// Corrects a food's name, category, servings and nutrients. Catalog foods are
+// shared, so the change applies to every user; a custom food only to its
+// owner. Past entries keep their snapshot and don't change. The row is marked
+// edited (editedAt), so a later import never overwrites the correction.
+// id, owner, source and verified flag can't be changed here.
+export async function updateFoodCore(userId: string, foodItemId: string, values: FoodItemValues): Promise<FoodSearchResult> {
+  const existing = await loadVisibleFood(userId, foodItemId);
+  const row = toNormalizedFoodRow(0, values, existing.isVerified);
+  // Pulled out so they're never written: identity, owner and provenance.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { id, ownerUserId, source, sourceRef, isVerified, ...fields } = toFoodItemRow(row, existing.ownerUserId);
+  let updated: FoodItem | undefined;
+  try {
+    [updated] = await db
+      .update(foodItems)
+      .set({ ...fields, editedAt: new Date(), editedByUserId: userId })
+      // Re-checked in the statement: a catalog food, or this user's own.
+      .where(and(eq(foodItems.id, existing.id), or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId))))
+      .returning();
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    const message = `Another ${existing.ownerUserId ? "of your foods" : "catalog food"} is already called "${row.name}"${row.brand ? ` (${row.brand})` : ""}.`;
+    throw fieldError("conflict", "name", message);
+  }
+  if (!updated) throw new HealthValidationError("not_found", "That food no longer exists.");
+  return toSearchResult(toFoodResult(updated));
+}
+
+// Deletes one of the user's own foods. Catalog foods can't be deleted here.
+// Entries that used it keep their name and nutrient snapshot (the foreign key
+// is ON DELETE SET NULL), so past days don't change.
+export async function deleteCustomFoodCore(userId: string, foodItemId: string): Promise<void> {
+  const deleted = await db
+    .delete(foodItems)
+    .where(and(eq(foodItems.id, foodItemId), eq(foodItems.ownerUserId, userId)))
+    .returning({ id: foodItems.id });
+  if (deleted.length === 0) throw new HealthValidationError("not_found", "That food no longer exists.");
 }
 
 // ---------------------------------------------------------------------------
@@ -304,8 +356,7 @@ export async function createCustomFoodCore(userId: string, values: FoodItemValue
 // Meal writes for one user also take a transaction-scoped advisory lock, so a
 // double-clicked Save can't race past the duplicate check.
 
-const entryError = (message: string) => new HealthMutationError("invalid", message, { entries: message });
-const REMOVED_FOOD_MESSAGE = "One of these foods was removed from the catalog. Remove it and pick another.";
+const entryError = (message: string) => fieldError("invalid", "entries", message);
 
 async function lockUserMeals(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`health-meal:${userId}`}))`);
@@ -327,8 +378,12 @@ async function loadVisibleFoods(executor: Executor, userId: string, ids: string[
   return new Map(rows.map((row) => [row.id, row]));
 }
 
+// Unit and quantity are checked as rules first, so the message names the
+// food; computeEntrySnapshot then scales and applies the nutrient sanity rule.
 function snapshotFor(food: FoodItem, quantity: number, unit: FoodEntryUnit): EntrySnapshot {
-  const result = computeEntrySnapshot(toCatalogFood(food), quantity, unit);
+  const catalogFood = toCatalogFood(food);
+  assertEntryQuantity(quantity, unit, catalogFood, { label: food.name });
+  const result = computeEntrySnapshot(catalogFood, quantity, unit);
   if (!result.ok) throw entryError(`${food.name}: ${result.message}`);
   if (result.warnings.length > 0) {
     console.warn(`[health] clamped nutrients for food ${food.id}: ${result.warnings.join("; ")}`);
@@ -410,7 +465,7 @@ export async function createMealLogCore(userId: string, values: MealLogValues): 
     // Compute every snapshot before writing anything.
     const rows = values.entries.map((row) => {
       const food = foods.get(row.foodItemId as string);
-      if (!food) throw entryError(REMOVED_FOOD_MESSAGE);
+      assertFoodVisible(food, userId);
       return { food, quantity: row.quantity as number, unit: row.unit };
     });
 
@@ -428,7 +483,7 @@ export async function createMealLogCore(userId: string, values: MealLogValues): 
 // untouched rows keep their snapshot exactly.
 export async function updateMealLogCore(userId: string, values: MealLogValues): Promise<SavedMeal> {
   const mealLogId = values.mealLogId;
-  if (!mealLogId) throw new HealthMutationError("not_found", "That meal no longer exists.");
+  if (!mealLogId) throw new HealthValidationError("not_found", "That meal no longer exists.");
 
   return db.transaction(async (tx) => {
     await lockUserMeals(tx, userId);
@@ -437,7 +492,7 @@ export async function updateMealLogCore(userId: string, values: MealLogValues): 
       .from(mealLogs)
       .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)))
       .limit(1);
-    if (!meal) throw new HealthMutationError("not_found", "That meal no longer exists.");
+    if (!meal) throw new HealthValidationError("not_found", "That meal no longer exists.");
 
     const existing = await tx
       .select()
@@ -465,7 +520,7 @@ export async function updateMealLogCore(userId: string, values: MealLogValues): 
         if (set) updates.push({ id: current.id, set });
       } else {
         const food = row.foodItemId ? foods.get(row.foodItemId) : undefined;
-        if (!food) throw entryError(REMOVED_FOOD_MESSAGE);
+        assertFoodVisible(food, userId);
         inserts.push(newEntryRow(userId, mealLogId, food, quantity, row.unit));
       }
     }
@@ -473,12 +528,12 @@ export async function updateMealLogCore(userId: string, values: MealLogValues): 
     await tx
       .update(mealLogs)
       .set({ logDate: values.logDate, mealType: values.mealType, notes: values.notes })
-      .where(eq(mealLogs.id, mealLogId));
+      .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)));
     for (const update of updates) {
-      await tx.update(foodEntries).set(update.set).where(eq(foodEntries.id, update.id));
+      await tx.update(foodEntries).set(update.set).where(and(eq(foodEntries.id, update.id), eq(foodEntries.userId, userId)));
     }
     const removed = existing.filter((entry) => !kept.has(entry.id)).map((entry) => entry.id);
-    if (removed.length > 0) await tx.delete(foodEntries).where(inArray(foodEntries.id, removed));
+    if (removed.length > 0) await tx.delete(foodEntries).where(and(inArray(foodEntries.id, removed), eq(foodEntries.userId, userId)));
     if (inserts.length > 0) await tx.insert(foodEntries).values(inserts);
 
     return { mealLogId, entryCount: values.entries.length, duplicate: false };
@@ -527,7 +582,7 @@ export async function deleteMealLogCore(userId: string, mealLogId: string): Prom
     .delete(mealLogs)
     .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)))
     .returning({ id: mealLogs.id });
-  if (deleted.length === 0) throw new HealthMutationError("not_found", "That meal no longer exists.");
+  if (deleted.length === 0) throw new HealthValidationError("not_found", "That meal no longer exists.");
 }
 
 // The meal of `mealType` on `logDate` to move or restore an entry into: the
@@ -545,13 +600,13 @@ async function mealFor(tx: Tx, userId: string, logDate: string, mealType: MealTy
 }
 
 // A meal with no entries left is deleted (it owns nothing else).
-async function deleteMealIfEmpty(tx: Tx, mealLogId: string): Promise<boolean> {
+async function deleteMealIfEmpty(tx: Tx, userId: string, mealLogId: string): Promise<boolean> {
   const [{ remaining }] = await tx
     .select({ remaining: count() })
     .from(foodEntries)
     .where(eq(foodEntries.mealLogId, mealLogId));
   if (remaining > 0) return false;
-  await tx.delete(mealLogs).where(eq(mealLogs.id, mealLogId));
+  await tx.delete(mealLogs).where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)));
   return true;
 }
 
@@ -562,7 +617,7 @@ async function loadOwnedEntry(tx: Tx, userId: string, entryId: string) {
     .innerJoin(mealLogs, eq(foodEntries.mealLogId, mealLogs.id))
     .where(and(eq(foodEntries.id, entryId), eq(foodEntries.userId, userId), eq(mealLogs.userId, userId)))
     .limit(1);
-  if (!row) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  if (!row) throw new HealthValidationError("not_found", "That entry no longer exists.");
   return row;
 }
 
@@ -580,7 +635,7 @@ export async function createFoodEntryCore(
       .from(mealLogs)
       .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)))
       .limit(1);
-    if (!meal) throw new HealthMutationError("not_found", "That meal no longer exists.");
+    if (!meal) throw new HealthValidationError("not_found", "That meal no longer exists.");
 
     const [same] = await tx
       .select({ id: foodEntries.id })
@@ -598,7 +653,7 @@ export async function createFoodEntryCore(
     if (same) return { entryId: same.id, duplicate: true };
 
     const food = (await loadVisibleFoods(tx, userId, [values.foodItemId])).get(values.foodItemId);
-    if (!food) throw entryError(REMOVED_FOOD_MESSAGE);
+    assertFoodVisible(food, userId);
     const [created] = await tx
       .insert(foodEntries)
       .values(newEntryRow(userId, mealLogId, food, values.quantity, values.unit))
@@ -612,7 +667,7 @@ export type UpdatedEntry = { entryId: string; mealLogId: string; movedFromDelete
 // The row editor: new quantity/unit (snapshot recomputed from the catalog, or
 // rescaled when the food is gone) and, when the meal type changes, a move to
 // that day's meal of that type. A meal left empty by the move is deleted.
-export async function updateFoodEntryCore(userId: string, values: FoodEntryUpdateValues): Promise<UpdatedEntry> {
+export async function updateFoodEntryCore(userId: string, values: UpdateFoodEntryValues): Promise<UpdatedEntry> {
   const quantity = values.quantity as number;
   return db.transaction(async (tx) => {
     await lockUserMeals(tx, userId);
@@ -633,9 +688,9 @@ export async function updateFoodEntryCore(userId: string, values: FoodEntryUpdat
         ...(food ? { foodName: food.name, brand: food.brand } : {}),
         ...snapshot,
       })
-      .where(eq(foodEntries.id, entry.id));
+      .where(and(eq(foodEntries.id, entry.id), eq(foodEntries.userId, userId)));
 
-    const movedFromDeletedMeal = mealLogId !== meal.id ? await deleteMealIfEmpty(tx, meal.id) : false;
+    const movedFromDeletedMeal = mealLogId !== meal.id ? await deleteMealIfEmpty(tx, userId, meal.id) : false;
     return { entryId: entry.id, mealLogId, movedFromDeletedMeal };
   });
 }
@@ -652,8 +707,8 @@ export async function deleteFoodEntryCore(userId: string, entryId: string): Prom
   return db.transaction(async (tx) => {
     await lockUserMeals(tx, userId);
     const { entry, meal } = await loadOwnedEntry(tx, userId, entryId);
-    await tx.delete(foodEntries).where(eq(foodEntries.id, entry.id));
-    const mealDeleted = await deleteMealIfEmpty(tx, meal.id);
+    await tx.delete(foodEntries).where(and(eq(foodEntries.id, entry.id), eq(foodEntries.userId, userId)));
+    const mealDeleted = await deleteMealIfEmpty(tx, userId, meal.id);
     return {
       entry: {
         ...pickNutrients(entry),
@@ -758,11 +813,11 @@ export async function repeatMealsCore(userId: string, values: RepeatMealsValues)
             )
             .orderBy(asc(foodEntries.createdAt));
     if (entries.length === 0) {
-      throw new HealthMutationError("invalid", `Nothing is logged on ${formatIsoDate(fromDate)} to repeat.`);
+      throw new HealthValidationError("invalid", `Nothing is logged on ${formatIsoDate(fromDate)} to repeat.`);
     }
     const maxEntries = HEALTH_LIMITS.nutrition.repeatMaxEntries;
     if (entries.length > maxEntries) {
-      throw new HealthMutationError(
+      throw new HealthValidationError(
         "invalid",
         `${formatIsoDate(fromDate)} has ${entries.length} foods; a repeat copies up to ${maxEntries}.`,
       );
@@ -828,10 +883,6 @@ async function waterDayTotal(tx: Tx, userId: string, logDate: string): Promise<n
   return total;
 }
 
-function capError(message: string) {
-  return new HealthMutationError("invalid", message, { amountMl: message });
-}
-
 export type SavedWater = {
   id: string;
   logDate: string;
@@ -872,7 +923,7 @@ async function findDuplicateWater(tx: Tx, userId: string, logDate: string, amoun
 // Logs one drink. Rejects it when the day would go past 15,000 ml. The same
 // amount for the same day again within 1.5 s returns the first row instead of
 // a second one; the advisory lock makes that hold for concurrent requests.
-export async function addWaterCore(userId: string, values: AddWaterValues): Promise<SavedWater> {
+export async function addWaterCore(userId: string, values: WaterLogValues): Promise<SavedWater> {
   const amountMl = values.amountMl as number;
   return db.transaction(async (tx) => {
     await lockUserWater(tx, userId);
@@ -890,8 +941,7 @@ export async function addWaterCore(userId: string, values: AddWaterValues): Prom
       };
     }
 
-    const cap = dailyCapCheck(dayTotalMl, amountMl);
-    if (!cap.ok) throw capError(cap.message);
+    const cap = assertWaterDailyCap(dayTotalMl, amountMl);
 
     const [created] = await tx
       .insert(waterLogs)
@@ -920,7 +970,7 @@ async function loadOwnedWater(tx: Tx, userId: string, id: string): Promise<Water
     .from(waterLogs)
     .where(and(eq(waterLogs.id, id), eq(waterLogs.userId, userId)))
     .limit(1);
-  if (!row) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  if (!row) throw new HealthValidationError("not_found", "That entry no longer exists.");
   return row;
 }
 
@@ -931,10 +981,9 @@ export async function updateWaterCore(userId: string, values: UpdateWaterValues)
     await lockUserWater(tx, userId);
     const row = await loadOwnedWater(tx, userId, values.id);
     const others = (await waterDayTotal(tx, userId, row.logDate)) - row.amountMl;
-    const cap = dailyCapCheck(others, amountMl);
-    if (!cap.ok) throw capError(cap.message);
+    const cap = assertWaterDailyCap(others, amountMl);
 
-    await tx.update(waterLogs).set({ amountMl }).where(eq(waterLogs.id, row.id));
+    await tx.update(waterLogs).set({ amountMl }).where(and(eq(waterLogs.id, row.id), eq(waterLogs.userId, userId)));
     return {
       id: row.id,
       logDate: row.logDate,
@@ -951,7 +1000,7 @@ export async function deleteWaterCore(userId: string, id: string): Promise<Water
   return db.transaction(async (tx) => {
     await lockUserWater(tx, userId);
     const row = await loadOwnedWater(tx, userId, id);
-    await tx.delete(waterLogs).where(eq(waterLogs.id, row.id));
+    await tx.delete(waterLogs).where(and(eq(waterLogs.id, row.id), eq(waterLogs.userId, userId)));
     return row;
   });
 }
@@ -969,8 +1018,7 @@ export async function restoreWaterCore(userId: string, water: DeletedWater): Pro
       .limit(1);
     if (existing) return { restored: false };
 
-    const cap = dailyCapCheck(await waterDayTotal(tx, userId, water.logDate), water.amountMl);
-    if (!cap.ok) throw capError(cap.message);
+    assertWaterDailyCap(await waterDayTotal(tx, userId, water.logDate), water.amountMl);
 
     const inserted = await tx
       .insert(waterLogs)
@@ -1062,7 +1110,17 @@ function toSavedActivity(row: Pick<ActivityLog, "id" | "logDate" | "type" | "cal
   };
 }
 
+function assertActivityValues(values: ActivityLogValues): void {
+  assertActivityConsistency({
+    type: values.type,
+    steps: values.steps ?? null,
+    durationMin: values.durationMin ?? null,
+    distanceKm: values.distanceKm ?? null,
+  });
+}
+
 export async function addActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
+  assertActivityValues(values);
   return db.transaction(async (tx) => {
     await lockUserActivity(tx, userId);
     const { weightKg } = await loadBurnWeight(tx, userId);
@@ -1080,7 +1138,7 @@ async function loadOwnedActivity(tx: Tx, userId: string, id: string): Promise<Ac
     .from(activityLogs)
     .where(and(eq(activityLogs.id, id), eq(activityLogs.userId, userId)))
     .limit(1);
-  if (!row) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  if (!row) throw new HealthValidationError("not_found", "That entry no longer exists.");
   return row;
 }
 
@@ -1088,7 +1146,8 @@ async function loadOwnedActivity(tx: Tx, userId: string, id: string): Promise<Ac
 // recalculated from the new values and the current weight; a manual one is
 // kept as typed.
 export async function updateActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
-  if (!values.id) throw new HealthMutationError("not_found", "That entry no longer exists.");
+  if (!values.id) throw new HealthValidationError("not_found", "That entry no longer exists.");
+  assertActivityValues(values);
   const id = values.id;
   return db.transaction(async (tx) => {
     await lockUserActivity(tx, userId);
@@ -1097,7 +1156,7 @@ export async function updateActivityCore(userId: string, values: ActivityLogValu
     const [updated] = await tx
       .update(activityLogs)
       .set(activityColumns(values, weightKg))
-      .where(eq(activityLogs.id, row.id))
+      .where(and(eq(activityLogs.id, row.id), eq(activityLogs.userId, userId)))
       .returning();
     return toSavedActivity(updated);
   });
@@ -1108,7 +1167,7 @@ export async function deleteActivityCore(userId: string, id: string): Promise<Ac
   return db.transaction(async (tx) => {
     await lockUserActivity(tx, userId);
     const row = await loadOwnedActivity(tx, userId, id);
-    await tx.delete(activityLogs).where(eq(activityLogs.id, row.id));
+    await tx.delete(activityLogs).where(and(eq(activityLogs.id, row.id), eq(activityLogs.userId, userId)));
     return row;
   });
 }
@@ -1141,6 +1200,7 @@ export async function mergeStepEntriesCore(
   { logDate, ids }: { logDate: string; ids: string[] },
   today: string,
 ): Promise<MergedActivity> {
+  assertNotFutureDate(logDate, today);
   const unique = [...new Set(ids)];
   return db.transaction(async (tx) => {
     await lockUserActivity(tx, userId);
@@ -1150,12 +1210,12 @@ export async function mergeStepEntriesCore(
       .where(and(eq(activityLogs.userId, userId), inArray(activityLogs.id, unique)))
       .orderBy(asc(activityLogs.createdAt), asc(activityLogs.id));
     if (rows.length !== unique.length || rows.some((row) => row.logDate !== logDate)) {
-      throw new HealthMutationError("not_found", "Some of these entries changed. Refresh and try again.");
+      throw new HealthValidationError("not_found", "Some of these entries changed. Refresh and try again.");
     }
 
     const { weightKg } = await loadBurnWeight(tx, userId);
     const plan = planStepMerge(rows.map(toActivityEntryRow), { today, weightKg });
-    if (!plan.ok) throw new HealthMutationError("invalid", plan.message);
+    if (!plan.ok) throw new HealthValidationError("invalid", plan.message);
 
     const [created] = await tx
       .insert(activityLogs)

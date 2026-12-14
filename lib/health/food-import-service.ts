@@ -28,7 +28,7 @@ import { NUTRIENT_KEYS } from "@/lib/health/nutrients";
 // Marks foods created with the custom-food form.
 export const CUSTOM_FOOD_SOURCE = "custom";
 
-// 500 rows × 31 columns ≈ 15.5k bind parameters, well under Postgres's 65,535.
+// 500 rows × 35 columns ≈ 17.5k bind parameters, well under Postgres's 65,535.
 const CHUNK_SIZE = 500;
 // FoodImportBatch.errors keeps the first 100 problems.
 const MAX_STORED_ERRORS = 100;
@@ -70,6 +70,11 @@ export function toFoodItemRow(row: NormalizedFoodRow, ownerUserId: string | null
     isVerified: row.isVerified,
     ownerUserId,
     searchText: row.searchText,
+    aliases: row.aliases,
+    diet: row.diet,
+    // An explicit null so the upsert's column list stays the same for every row.
+    servings: row.servings ?? null,
+    providedNutrients: row.providedNutrients,
   };
 }
 
@@ -77,6 +82,17 @@ type FoodItemRow = ReturnType<typeof toFoodItemRow>;
 type FoodItemKey = keyof FoodItemRow;
 
 const KEEP_ON_CONFLICT = new Set<string>(["id", "nameNormalized", "brand", "ownerUserId"]);
+
+// A bind parameter for one cell. The statement is raw SQL, so drizzle's column
+// encoders don't run: jsonb is serialized here (the driver would otherwise
+// send a JS array as a Postgres array), and text[] goes in as one sql.param
+// (a bare array in sql`` would expand to a "($1, $2)" list) with a cast.
+function sqlValue(key: FoodItemKey, value: unknown): SQL {
+  if (value === null || value === undefined) return sql`${null}`;
+  if (key === "servings") return sql`${JSON.stringify(value)}::jsonb`;
+  if (key === "aliases" || key === "providedNutrients") return sql`${sql.param(value)}::text[]`;
+  return sql`${value}`;
+}
 
 // One multi-row upsert. drizzle's onConflictDoUpdate only targets plain
 // columns, and both dedupe indexes are partial expression indexes, so the
@@ -94,16 +110,19 @@ function upsertStatement(rows: FoodItemRow[], scope: FoodImportScope): SQL {
     ],
     sql`, `,
   );
+  // A row someone corrected in the app (editedAt set) is never overwritten.
   const conflict =
     scope.kind === "global"
-      ? sql`on conflict ("nameNormalized", coalesce("brand", '')) where "ownerUserId" is null do update set ${updates}`
+      ? sql`on conflict ("nameNormalized", coalesce("brand", '')) where "ownerUserId" is null
+          do update set ${updates} where "FoodItem"."editedAt" is null`
       : sql`on conflict ("ownerUserId", "nameNormalized", coalesce("brand", '')) where "ownerUserId" is not null
-          do update set ${updates} where "FoodItem"."source" is distinct from ${CUSTOM_FOOD_SOURCE}`;
+          do update set ${updates} where "FoodItem"."source" is distinct from ${CUSTOM_FOOD_SOURCE}
+            and "FoodItem"."editedAt" is null`;
 
   return sql`
     insert into ${foodItems} (${sql.join(keys.map(ident), sql`, `)})
     values ${sql.join(
-      rows.map((row) => sql`(${sql.join(keys.map((key) => sql`${row[key] ?? null}`), sql`, `)})`),
+      rows.map((row) => sql`(${sql.join(keys.map((key) => sqlValue(key, row[key])), sql`, `)})`),
       sql`, `,
     )}
     ${conflict}

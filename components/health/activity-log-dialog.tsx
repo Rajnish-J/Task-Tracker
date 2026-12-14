@@ -46,7 +46,7 @@ import {
 } from "@/lib/health/constants";
 import { formatIsoDate } from "@/lib/health/dates";
 import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
-import { activityLogSchema, toFieldErrors, type FieldErrors } from "@/lib/health/schemas";
+import { activityLogSchema, toFieldErrors, type FieldErrors } from "@/lib/health/validation";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
 

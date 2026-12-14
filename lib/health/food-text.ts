@@ -16,6 +16,14 @@ export function normalizeFoodName(value: string): string {
     .replace(/\s+/g, " ");
 }
 
+// "1 piece (40 g)" → "1 piece", for the piece label of a food whose first
+// serving it is: the piece size is shown next to the label anyway. Labels that
+// are only an amount ("100 g") are kept as they are.
+export function pieceLabel(label: string): string {
+  const stripped = label.replace(/\s*\(\s*\d+(?:\.\d+)?\s*(?:g|gm|gms|grams?|ml)\s*\)\s*$/i, "").trim();
+  return stripped === "" ? label : stripped;
+}
+
 // Name + brand + aliases, normalized and de-duplicated, space-separated.
 export function buildFoodSearchText(
   name: string,

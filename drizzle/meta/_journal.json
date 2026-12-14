@@ -64,6 +64,13 @@
       "when": 1797163619667,
       "tag": "0008_health_activity",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797185876442,
+      "tag": "0009_health_food_details",
+      "breakpoints": true
     }
   ]
 }

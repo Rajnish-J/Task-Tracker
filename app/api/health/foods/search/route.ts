@@ -1,9 +1,8 @@
-import { headers } from "next/headers";
 import { NextResponse, type NextRequest } from "next/server";
 
-import { auth } from "@/lib/auth";
 import { createRateLimiter, FOOD_SEARCH_LIMITS } from "@/lib/health/food-ranking";
 import { searchFoods } from "@/lib/health/food-search";
+import { getHealthApiUserId } from "@/lib/health/session";
 
 // GET /api/health/foods/search?q=rot&limit=12 — autocomplete for the food
 // combobox (spec 4 HT-FOOD-05). Returns the global catalog plus the signed-in
@@ -27,11 +26,10 @@ function parseLimit(value: string | null): number {
 export async function GET(request: NextRequest) {
   // A JSON 401 rather than getCurrentUserId()'s redirect: fetch callers
   // can't follow a redirect to the login page.
-  const session = await auth.api.getSession({ headers: await headers() });
-  if (!session) {
+  const userId = await getHealthApiUserId();
+  if (!userId) {
     return NextResponse.json({ error: "Sign in to search foods." }, { status: 401, headers: NO_STORE });
   }
-  const userId = session.user.id;
 
   const q = request.nextUrl.searchParams.get("q") ?? "";
   if (q.trim().length < FOOD_SEARCH_LIMITS.minQueryLength) {

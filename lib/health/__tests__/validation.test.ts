@@ -2,20 +2,31 @@ import { describe, expect, it } from "vitest";
 
 import {
   aboutYouSchema,
-  addWaterSchema,
+  activityLogSchema,
+  waterLogSchema,
   bodyMetricSchema,
+  boundedNumberSchema,
+  cuidSchema,
   customWaterAmountSchema,
+  formDataToObject,
+  healthRangeSchema,
+  isoDateSchema,
+  mealTypeSchema,
+  mergeStepsSchema,
+  positiveNumberSchema,
+  settingsSectionSchema,
+  updateHealthSettingsSchema,
   foodEntrySchema,
-  foodEntryUpdateSchema,
+  updateFoodEntrySchema,
   goalWeightIssue,
   mealLogSchema,
-  onboardingSchema,
+  saveOnboardingSchema,
   profileSettingsSchema,
   repeatMealsSchema,
   targetsSchemaFor,
   toFieldErrors,
   updateWaterSchema,
-} from "@/lib/health/schemas";
+} from "@/lib/health/validation";
 
 const TODAY = "2026-12-12";
 
@@ -43,9 +54,9 @@ function errorsOf(result: { success: boolean; error?: unknown }) {
   return toFieldErrors(result.error as never);
 }
 
-describe("onboardingSchema", () => {
+describe("saveOnboardingSchema", () => {
   it("parses FormData strings into numbers", () => {
-    const result = onboardingSchema(TODAY).parse(VALID_ONBOARDING);
+    const result = saveOnboardingSchema(TODAY).parse(VALID_ONBOARDING);
     expect(result.heightCm).toBe(175);
     expect(result.weeklyRateKg).toBe(0.5);
     expect(result.targetWeightKg).toBe(72);
@@ -80,31 +91,31 @@ describe("onboardingSchema", () => {
   });
 
   it("requires a target on the right side for lose/gain", () => {
-    expect(errorsOf(onboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, targetWeightKg: "80" }))).toHaveProperty(
+    expect(errorsOf(saveOnboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, targetWeightKg: "80" }))).toHaveProperty(
       "targetWeightKg",
     );
-    expect(errorsOf(onboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, targetWeightKg: "" }))).toHaveProperty(
+    expect(errorsOf(saveOnboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, targetWeightKg: "" }))).toHaveProperty(
       "targetWeightKg",
     );
     expect(
-      onboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, goal: "maintain", targetWeightKg: "" }).success,
+      saveOnboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, goal: "maintain", targetWeightKg: "" }).success,
     ).toBe(true);
   });
 
   it("bounds the target weight to 30–300 kg", () => {
     expect(
-      errorsOf(onboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, goal: "maintain", targetWeightKg: "301" })),
+      errorsOf(saveOnboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, goal: "maintain", targetWeightKg: "301" })),
     ).toHaveProperty("targetWeightKg");
   });
 
   it("only offers the four weekly rates", () => {
-    expect(errorsOf(onboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, weeklyRateKg: "2" }))).toHaveProperty(
+    expect(errorsOf(saveOnboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, weeklyRateKg: "2" }))).toHaveProperty(
       "weeklyRateKg",
     );
   });
 
   it("enforces the calorie floor", () => {
-    expect(errorsOf(onboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, calorieTarget: "1400" }))).toHaveProperty(
+    expect(errorsOf(saveOnboardingSchema(TODAY).safeParse({ ...VALID_ONBOARDING, calorieTarget: "1400" }))).toHaveProperty(
       "calorieTarget",
     );
   });
@@ -186,12 +197,10 @@ describe("mealLogSchema", () => {
     expect(result.data.notes).toBeNull();
   });
 
-  it("ignores nutrient values in the request", () => {
+  it("rejects nutrient values in a row (the server computes them)", () => {
     const result = mealLogSchema(TODAY).safeParse(meal([row({ calories: 99999, proteinG: 500 })]));
-    expect(result.success).toBe(true);
-    if (!result.success) return;
-    expect(result.data.entries[0]).not.toHaveProperty("calories");
-    expect(result.data.entries[0]).not.toHaveProperty("proteinG");
+    expect(result.success).toBe(false);
+    expect(errorsOf(result)).toHaveProperty("entries");
   });
 
   it("requires 1–50 foods", () => {
@@ -236,38 +245,38 @@ describe("foodEntrySchema", () => {
   });
 
   it("validates the row editor", () => {
-    expect(foodEntryUpdateSchema.safeParse({ entryId: "e1", quantity: "1", unit: "piece", mealType: "dinner" }).success).toBe(true);
-    expect(errorsOf(foodEntryUpdateSchema.safeParse({ entryId: "", quantity: "1", unit: "piece", mealType: "dinner" }))).toHaveProperty(
+    expect(updateFoodEntrySchema.safeParse({ entryId: "e1", quantity: "1", unit: "piece", mealType: "dinner" }).success).toBe(true);
+    expect(errorsOf(updateFoodEntrySchema.safeParse({ entryId: "", quantity: "1", unit: "piece", mealType: "dinner" }))).toHaveProperty(
       "entryId",
     );
   });
 });
 
-describe("addWaterSchema", () => {
+describe("waterLogSchema", () => {
   it("accepts a whole amount from 1 to 5,000 ml and defaults the date to today", () => {
-    expect(addWaterSchema(TODAY).safeParse({ amountMl: "500" })).toMatchObject({
+    expect(waterLogSchema(TODAY).safeParse({ amountMl: "500" })).toMatchObject({
       success: true,
       data: { amountMl: 500, logDate: TODAY },
     });
-    expect(addWaterSchema(TODAY).safeParse({ amountMl: "1", logDate: "" }).success).toBe(true);
-    expect(addWaterSchema(TODAY).safeParse({ amountMl: 5000 }).success).toBe(true);
+    expect(waterLogSchema(TODAY).safeParse({ amountMl: "1", logDate: "" }).success).toBe(true);
+    expect(waterLogSchema(TODAY).safeParse({ amountMl: 5000 }).success).toBe(true);
   });
 
   it("rejects zero, negative, too large, decimal and text amounts", () => {
     for (const amountMl of ["0", "-250", "5001", "250.5", "abc", ""]) {
-      expect(errorsOf(addWaterSchema(TODAY).safeParse({ amountMl }))).toHaveProperty("amountMl");
+      expect(errorsOf(waterLogSchema(TODAY).safeParse({ amountMl }))).toHaveProperty("amountMl");
     }
   });
 
   it("allows a backfill but not a future date", () => {
-    expect(addWaterSchema(TODAY).safeParse({ amountMl: "250", logDate: "2026-12-11" }).success).toBe(true);
-    expect(errorsOf(addWaterSchema(TODAY).safeParse({ amountMl: "250", logDate: "2026-12-13" }))).toMatchObject({
+    expect(waterLogSchema(TODAY).safeParse({ amountMl: "250", logDate: "2026-12-11" }).success).toBe(true);
+    expect(errorsOf(waterLogSchema(TODAY).safeParse({ amountMl: "250", logDate: "2026-12-13" }))).toMatchObject({
       logDate: "The date can't be in the future.",
     });
   });
 
   it("defaults to the user's today even when the latest allowed date is later", () => {
-    expect(addWaterSchema("2026-12-13", TODAY).safeParse({ amountMl: "250" })).toMatchObject({
+    expect(waterLogSchema("2026-12-13", TODAY).safeParse({ amountMl: "250" })).toMatchObject({
       success: true,
       data: { logDate: TODAY },
     });
@@ -325,5 +334,154 @@ describe("repeatMealsSchema", () => {
 
   it("rejects malformed dates", () => {
     expect(fieldErrors({ fromDate: "yesterday", toDate: TODAY }).fromDate).toBeTruthy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Spec 10 HT-VALID-01: primitives and catalog-wide rules
+// ---------------------------------------------------------------------------
+
+describe("primitives", () => {
+  it("isoDateSchema accepts real calendar days only", () => {
+    expect(isoDateSchema.safeParse("2024-02-29").success).toBe(true);
+    expect(isoDateSchema.safeParse(" 2026-12-12 ").success).toBe(true);
+    expect(isoDateSchema.safeParse("2026-02-29").success).toBe(false);
+    expect(isoDateSchema.safeParse("2026-2-1").success).toBe(false);
+    expect(isoDateSchema.safeParse("12/12/2026").success).toBe(false);
+    expect(isoDateSchema.safeParse(20261212).success).toBe(false);
+  });
+
+  it("cuidSchema accepts cuid2-shaped ids and nothing else", () => {
+    expect(cuidSchema().safeParse("tz4a98xxat96iws9zmbrgj3a").success).toBe(true);
+    expect(cuidSchema().safeParse("").success).toBe(false);
+    expect(cuidSchema().safeParse("a".repeat(65)).success).toBe(false);
+    expect(cuidSchema().safeParse("abc' OR 1=1").success).toBe(false);
+    expect(cuidSchema().safeParse("ABC").success).toBe(false);
+    expect(cuidSchema("Gone.").safeParse(42).error?.issues[0]?.message).toBe("Gone.");
+  });
+
+  it("number fields reject partly numeric strings instead of truncating them", () => {
+    const positive = positiveNumberSchema("quantity");
+    expect(positive.safeParse("12").data).toBe(12);
+    expect(positive.safeParse("12abc").success).toBe(false);
+    expect(positive.safeParse("0").success).toBe(false);
+    expect(positive.safeParse("Infinity").success).toBe(false);
+    expect(positive.safeParse("").success).toBe(false);
+
+    const bounded = boundedNumberSchema("height", "cm", { min: 100, max: 250 });
+    expect(bounded.safeParse("100").success).toBe(true);
+    expect(bounded.safeParse("250").success).toBe(true);
+    expect(bounded.safeParse("99.9").error?.issues[0]?.message).toBe("Height must be between 100 and 250 cm.");
+    expect(bounded.safeParse("250.1").success).toBe(false);
+    expect(bounded.safeParse("1e2").success).toBe(true);
+    expect(bounded.safeParse("17O").success).toBe(false);
+  });
+
+  it("enum schemas follow the constants arrays", () => {
+    expect(healthRangeSchema.options).toEqual(["1d", "3d", "5d", "7d", "14d", "30d"]);
+    expect(healthRangeSchema.safeParse("2d").success).toBe(false);
+    expect(mealTypeSchema.safeParse("brunch").success).toBe(false);
+    expect(settingsSectionSchema.safeParse("targets").success).toBe(true);
+    expect(settingsSectionSchema.safeParse("team").success).toBe(false);
+  });
+});
+
+describe("log dates", () => {
+  const weigh = (logDate: string) => bodyMetricSchema(TODAY).safeParse({ logDate, weightKg: "70" });
+
+  it("accepts today and up to 5 years back, not the future or older", () => {
+    expect(weigh(TODAY).success).toBe(true);
+    expect(weigh("2021-12-12").success).toBe(true);
+    expect(errorsOf(weigh("2021-12-11"))).toEqual({ logDate: "The date can't be more than 5 years ago." });
+    expect(errorsOf(weigh("2026-12-13"))).toEqual({ logDate: "The date can't be in the future." });
+    expect(errorsOf(weigh("not a date"))).toEqual({ logDate: "Choose a valid date." });
+  });
+
+  it("applies the same window to water, activity and meals", () => {
+    expect(waterLogSchema(TODAY).safeParse({ amountMl: "250", logDate: "2020-01-01" }).success).toBe(false);
+    expect(
+      activityLogSchema(TODAY).safeParse({ type: "walking", steps: "1000", logDate: "2020-01-01" }).success,
+    ).toBe(false);
+  });
+});
+
+describe("unknown keys", () => {
+  it("object schemas drop keys they don't know, so a posted userId is never read", () => {
+    const parsed = waterLogSchema(TODAY).safeParse({ amountMl: "250", userId: "someone-else" });
+    expect(parsed.success).toBe(true);
+    expect(parsed.data).not.toHaveProperty("userId");
+  });
+
+  it("JSON payloads built by the app reject unknown keys", () => {
+    expect(mergeStepsSchema.safeParse({ logDate: TODAY, ids: ["a1", "a2"] }).success).toBe(true);
+    expect(mergeStepsSchema.safeParse({ logDate: TODAY, ids: ["a1", "a2"], userId: "x" }).success).toBe(false);
+    expect(repeatMealsSchema(TODAY).safeParse({ fromDate: "2026-12-11", toDate: TODAY, userId: "x" }).success).toBe(false);
+    expect(foodEntrySchema.safeParse({ foodItemId: "roti", quantity: 1, unit: "g", calories: 5 }).success).toBe(false);
+  });
+
+  it("mergeStepsSchema needs 2–100 well-formed ids", () => {
+    expect(mergeStepsSchema.safeParse({ logDate: TODAY, ids: ["a1"] }).success).toBe(false);
+    expect(mergeStepsSchema.safeParse({ logDate: TODAY, ids: Array.from({ length: 101 }, (_, i) => `a${i}`) }).success).toBe(false);
+    expect(mergeStepsSchema.safeParse({ logDate: TODAY, ids: ["a1", "A 2"] }).success).toBe(false);
+  });
+
+  it("formDataToObject keeps the first value of each field and drops React's action keys", () => {
+    const form = new FormData();
+    form.append("amountMl", "250");
+    form.append("amountMl", "500");
+    form.append("$ACTION_ID_abc", "");
+    expect(formDataToObject(form)).toEqual({ amountMl: "250" });
+  });
+});
+
+describe("updateHealthSettingsSchema", () => {
+  const schema = updateHealthSettingsSchema(TODAY, "female");
+
+  it("parses each section by its hidden field", () => {
+    expect(schema.safeParse({ section: "units", unitSystem: "metric" }).success).toBe(true);
+    expect(schema.safeParse({ section: "activity", activityLevel: "light" }).success).toBe(true);
+    expect(
+      schema.safeParse({ section: "profile", dateOfBirth: "1990-01-01", sex: "female", heightCm: "165" }).success,
+    ).toBe(true);
+  });
+
+  it("rejects an unknown section", () => {
+    expect(schema.safeParse({ section: "team", unitSystem: "metric" }).success).toBe(false);
+  });
+
+  it("keeps the calorie floor for the stored sex on the targets section", () => {
+    const targets = Object.fromEntries(Object.entries(VALID_ONBOARDING).filter(([key]) => key.endsWith("Target") || key.endsWith("TargetG") || key.endsWith("Ml") || key === "sugarLimitG"));
+    expect(schema.safeParse({ section: "targets", ...targets, calorieTarget: "1200" }).success).toBe(true);
+    expect(errorsOf(schema.safeParse({ section: "targets", ...targets, calorieTarget: "1199" }))).toHaveProperty("calorieTarget");
+    const male = updateHealthSettingsSchema(TODAY, "male");
+    expect(errorsOf(male.safeParse({ section: "targets", ...targets, calorieTarget: "1400" }))).toHaveProperty("calorieTarget");
+  });
+});
+
+describe("target bounds (spec 10 §3)", () => {
+  const targets = (overrides: Record<string, string>) =>
+    targetsSchemaFor("male").safeParse({
+      calorieTarget: "2200",
+      proteinTargetG: "150",
+      carbTargetG: "250",
+      fatTargetG: "70",
+      fiberTargetG: "30",
+      sugarLimitG: "50",
+      waterTargetMl: "3000",
+      stepTarget: "8000",
+      ...overrides,
+    });
+
+  it("keeps the water target within 500–10,000 ml", () => {
+    expect(targets({ waterTargetMl: "500" }).success).toBe(true);
+    expect(errorsOf(targets({ waterTargetMl: "499" }))).toEqual({ waterTargetMl: "The water target must be at least 500 ml." });
+    expect(targets({ waterTargetMl: "10001" }).success).toBe(false);
+  });
+
+  it("keeps the step target within 1,000–50,000", () => {
+    expect(targets({ stepTarget: "1000" }).success).toBe(true);
+    expect(targets({ stepTarget: "50000" }).success).toBe(true);
+    expect(targets({ stepTarget: "999" }).success).toBe(false);
+    expect(targets({ stepTarget: "50001" }).success).toBe(false);
   });
 });

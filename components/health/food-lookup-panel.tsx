@@ -1,15 +1,16 @@
 "use client";
 
 import * as React from "react";
-import { Plus, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Pencil, Plus, Search } from "lucide-react";
 
-import { CustomFoodDialog } from "@/components/health/custom-food-dialog";
+import { CustomFoodDialog, EditFoodDialog } from "@/components/health/custom-food-dialog";
 import { FoodQuantityInput } from "@/components/health/food-quantity-input";
 import { FoodSearchCombobox } from "@/components/health/food-search-combobox";
 import { HealthSection } from "@/components/health/health-section";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FOOD_CATEGORY_LABELS } from "@/lib/health/constants";
+import { FOOD_CATEGORY_LABELS, FOOD_DIET_LABELS } from "@/lib/health/constants";
 import { kcalPer100, servingHint } from "@/lib/health/food-format";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 
@@ -24,6 +25,8 @@ export function FoodLookupPanel({ recentFoods }: { recentFoods: FoodSearchResult
   const [recent, setRecent] = React.useState(recentFoods);
   const [customOpen, setCustomOpen] = React.useState(false);
   const [customName, setCustomName] = React.useState("");
+  const [editOpen, setEditOpen] = React.useState(false);
+  const router = useRouter();
 
   function select(food: FoodSearchResult | null) {
     setSelected(food);
@@ -74,10 +77,17 @@ export function FoodLookupPanel({ recentFoods }: { recentFoods: FoodSearchResult
               </p>
               <p className="text-xs text-muted-foreground">
                 {FOOD_CATEGORY_LABELS[selected.category] ?? "Other"}
+                {selected.diet ? ` · ${FOOD_DIET_LABELS[selected.diet]}` : ""}
                 {servingHint(selected) ? ` · ${servingHint(selected)}` : ""}
               </p>
             </div>
-            <span className="text-xs text-muted-foreground tabular-nums">{kcalPer100(selected.calories, selected.baseUnit)}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground tabular-nums">{kcalPer100(selected.calories, selected.baseUnit)}</span>
+              <Button type="button" variant="outline" size="xs" onClick={() => setEditOpen(true)}>
+                <Pencil />
+                Edit nutrients
+              </Button>
+            </div>
           </div>
           <FoodQuantityInput food={selected} idPrefix="food-lookup" />
         </div>
@@ -88,6 +98,18 @@ export function FoodLookupPanel({ recentFoods }: { recentFoods: FoodSearchResult
       )}
 
       <CustomFoodDialog open={customOpen} onOpenChange={setCustomOpen} initialName={customName} onCreated={select} />
+      {selected ? (
+        <EditFoodDialog
+          open={editOpen}
+          onOpenChange={setEditOpen}
+          foodId={selected.id}
+          onSaved={(food) => {
+            setSelected(food);
+            setRecent((prev) => prev.map((item) => (item.id === food.id ? food : item)));
+            router.refresh();
+          }}
+        />
+      ) : null}
     </HealthSection>
   );
 }

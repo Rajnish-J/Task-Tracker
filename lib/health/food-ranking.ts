@@ -1,4 +1,4 @@
-import type { FoodBaseUnit, FoodCategory, FoodEntryUnit } from "./constants";
+import type { FoodBaseUnit, FoodCategory, FoodDiet, FoodEntryUnit, FoodServing } from "./constants";
 import { normalizeFoodName } from "./food-text";
 
 // Pure parts of food search (spec 4 HT-FOOD-05): result types, ranking,
@@ -23,6 +23,10 @@ export type FoodSearchResult = {
   fiberG: number;
   // The signed-in user's own custom food.
   isCustom: boolean;
+  // Veg / non-veg, when the source said.
+  diet?: FoodDiet | null;
+  // Named portions, offered as quick picks when logging.
+  servings?: FoodServing[] | null;
   // Recent foods only (spec 9 HT-ADD-04): the quantity last logged, which
   // the composer prefills.
   lastUsed?: { quantity: number; unit: FoodEntryUnit };
@@ -136,6 +140,8 @@ export function toSearchResult(food: FoodSearchResult): FoodSearchResult {
     fatG: food.fatG,
     fiberG: food.fiberG,
     isCustom: food.isCustom,
+    diet: food.diet ?? null,
+    servings: food.servings ?? null,
   };
 }
 

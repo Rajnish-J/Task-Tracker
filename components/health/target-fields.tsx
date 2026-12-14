@@ -4,7 +4,7 @@ import { FieldMessage } from "@/components/health/health-form";
 import { UnitInput } from "@/components/health/unit-input";
 import { HEALTH_TARGET_KEYS, type HealthTargetKey } from "@/lib/health/calculations";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
-import type { FieldErrors } from "@/lib/health/schemas";
+import type { FieldErrors } from "@/lib/health/validation";
 import { cn } from "@/lib/utils";
 
 export const TARGET_FIELD_META: Record<HealthTargetKey, { label: string; unit: string; step: number }> = {
@@ -57,7 +57,7 @@ export function TargetFields({
               name={key}
               unit={meta.unit}
               inputMode="numeric"
-              min={1}
+              min={HEALTH_LIMITS.minTargets[key] ?? 1}
               max={HEALTH_LIMITS.maxTargets[key]}
               step={meta.step}
               required

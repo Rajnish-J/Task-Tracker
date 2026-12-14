@@ -1,0 +1,3 @@
+# Test fixtures whose exact bytes matter (BOM, CRLF line ends): never
+# convert their line endings.
+lib/health/__tests__/fixtures/*.csv -text

@@ -2,7 +2,7 @@ import { and, asc, desc, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { foodItems } from "@/lib/db/schema";
-import type { FoodBaseUnit, FoodCategory } from "@/lib/health/constants";
+import type { FoodBaseUnit, FoodCategory, FoodDiet, FoodServing } from "@/lib/health/constants";
 import {
   escapeLike,
   FOOD_SEARCH_LIMITS,
@@ -16,6 +16,52 @@ import {
 // the user may see (global catalog plus their own custom foods) that match by
 // substring or trigram word similarity. Both predicates are served by the GIN
 // trigram index on searchText. rankFoodMatches then orders them.
+
+// The FoodItem columns behind a FoodSearchResult, shared by every query that
+// returns foods in that shape (search, recent foods, the catalog browser).
+export const foodResultColumns = {
+  id: foodItems.id,
+  name: foodItems.name,
+  brand: foodItems.brand,
+  category: foodItems.category,
+  baseUnit: foodItems.baseUnit,
+  servingLabel: foodItems.servingLabel,
+  servingSizeG: foodItems.servingSizeG,
+  calories: foodItems.calories,
+  proteinG: foodItems.proteinG,
+  carbsG: foodItems.carbsG,
+  sugarG: foodItems.sugarG,
+  fatG: foodItems.fatG,
+  fiberG: foodItems.fiberG,
+  diet: foodItems.diet,
+  servings: foodItems.servings,
+  ownerUserId: foodItems.ownerUserId,
+};
+
+// A row selected with foodResultColumns (plus any extra columns, kept as is).
+type FoodResultRow = Omit<FoodSearchResult, "category" | "baseUnit" | "diet" | "servings" | "isCustom"> & {
+  category: string;
+  baseUnit: string;
+  diet: string | null;
+  servings: FoodServing[] | null;
+  ownerUserId: string | null;
+};
+
+type FoodResult<T> = Omit<T, keyof FoodResultRow> & FoodSearchResult;
+
+export function toFoodResult<T extends FoodResultRow>(row: T): FoodResult<T> {
+  const { ownerUserId, ...rest } = row;
+  // TypeScript can't follow Omit through the generic spread; the fields
+  // overwritten below are exactly the ones FoodResult narrows.
+  return {
+    ...rest,
+    category: row.category as FoodCategory,
+    baseUnit: row.baseUnit as FoodBaseUnit,
+    diet: (row.diet as FoodDiet | null) ?? null,
+    servings: row.servings ?? null,
+    isCustom: ownerUserId !== null,
+  } as unknown as FoodResult<T>;
+}
 
 const UNDEFINED_FUNCTION = "42883";
 
@@ -33,21 +79,8 @@ async function fetchCandidates(userId: string, query: string, useTrigram: boolea
 
   const rows = await db
     .select({
-      id: foodItems.id,
-      name: foodItems.name,
+      ...foodResultColumns,
       nameNormalized: foodItems.nameNormalized,
-      brand: foodItems.brand,
-      category: foodItems.category,
-      baseUnit: foodItems.baseUnit,
-      servingLabel: foodItems.servingLabel,
-      servingSizeG: foodItems.servingSizeG,
-      calories: foodItems.calories,
-      proteinG: foodItems.proteinG,
-      carbsG: foodItems.carbsG,
-      sugarG: foodItems.sugarG,
-      fatG: foodItems.fatG,
-      fiberG: foodItems.fiberG,
-      ownerUserId: foodItems.ownerUserId,
       searchText: foodItems.searchText,
       score,
     })
@@ -61,12 +94,7 @@ async function fetchCandidates(userId: string, query: string, useTrigram: boolea
     .orderBy(desc(score), asc(sql`length(${foodItems.name})`))
     .limit(FOOD_SEARCH_LIMITS.candidateLimit);
 
-  return rows.map(({ ownerUserId, ...row }) => ({
-    ...row,
-    category: row.category as FoodCategory,
-    baseUnit: row.baseUnit as FoodBaseUnit,
-    isCustom: ownerUserId !== null,
-  }));
+  return rows.map(toFoodResult);
 }
 
 // Ranked foods for `rawQuery`, or [] when the query is under 2 characters.

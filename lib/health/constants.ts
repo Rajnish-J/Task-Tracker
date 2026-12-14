@@ -75,6 +75,9 @@ export const HEALTH_LIMITS = {
   bodyFatPct: { min: 1, max: 70 },
   circumferenceCm: { min: 30, max: 250 },
   notesMaxLength: 500,
+  // A log date may be at most this many years back: older dates are almost
+  // always a typo in the year, and nothing in the app reads that far back.
+  logDateMaxYearsBack: 5,
   // Calorie target never goes below this per sex (manual or calculated).
   calorieFloor: { male: 1500, female: 1200, other: 1200 } satisfies Record<Sex, number>,
   // |goal delta| and target − TDEE never exceed this.
@@ -90,8 +93,11 @@ export const HEALTH_LIMITS = {
     fiberTargetG: 300,
     sugarLimitG: 1000,
     waterTargetMl: 10000,
-    stepTarget: 100000,
+    stepTarget: 50000,
   },
+  // Lowest daily water and step targets anyone may set (spec 10 §3); the other
+  // targets only need to be above 0 (the calorie target has its own floor).
+  minTargets: { waterTargetMl: 500, stepTarget: 1000 } as Partial<Record<string, number>>,
   // mlPerKg/minMl/maxMl: the calculated water target (spec 3). The rest are
   // the hydration logging rules (spec 6 HT-WATER-01/04).
   water: {
@@ -147,20 +153,22 @@ export const HEALTH_LIMITS = {
   // Food catalog and imports (spec 4, spec 10 §3). Per-nutrient bounds live in
   // lib/health/nutrients.ts next to each nutrient's unit.
   food: {
-    nameMaxLength: 120,
+    nameMaxLength: 160,
     brandMaxLength: 80,
     cuisineMaxLength: 40,
     servingLabelMaxLength: 40,
     sourceMaxLength: 200,
     aliasMaxLength: 80,
     maxAliases: 20,
+    // Named portions per food ("1 idli (40 g)", "2 idlis (80 g)").
+    maxServings: 8,
     // Grams (or ml) in one piece.
     servingSize: { min: 0.1, max: 5000 },
     // Sugar ≤ carbs and saturated + trans ≤ fat, with this much rounding slack.
     epsilonG: 0.5,
     // One logged quantity, in grams or ml after converting pieces.
     quantity: { min: 0.1, max: 5000 },
-    importMaxRows: 5000,
+    importMaxRows: 6000,
     importMaxBytesApp: 2 * 1024 * 1024,
     importMaxBytesScript: 5 * 1024 * 1024,
   },
@@ -450,6 +458,18 @@ export const FOOD_CATEGORY_LABELS: Record<FoodCategory, string> = {
   fast_food: "Fast food",
   other: "Other",
 };
+
+// Veg / non-veg marker. Plain text validated by Zod, like category. Null when
+// the source didn't say.
+export const FOOD_DIET_VALUES = ["veg", "non_veg"] as const;
+export type FoodDiet = (typeof FOOD_DIET_VALUES)[number];
+export const FOOD_DIET_LABELS: Record<FoodDiet, string> = {
+  veg: "Veg",
+  non_veg: "Non-veg",
+};
+
+// A named portion of a food, in grams (or ml for liquids).
+export type FoodServing = { label: string; amountG: number };
 
 export const FOOD_IMPORT_FORMAT_VALUES = ["csv", "json"] as const;
 export type FoodImportFormat = (typeof FOOD_IMPORT_FORMAT_VALUES)[number];

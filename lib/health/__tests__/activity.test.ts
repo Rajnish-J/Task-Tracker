@@ -27,7 +27,7 @@ import {
 } from "@/lib/health/calculations";
 import { ACTIVITY_TYPE_VALUES, INTENSITY_VALUES } from "@/lib/health/constants";
 import { addDaysIso } from "@/lib/health/dates";
-import { ACTIVITY_REQUIRED_MESSAGES, activityLogSchema, toFieldErrors } from "@/lib/health/schemas";
+import { ACTIVITY_REQUIRED_MESSAGES, activityLogSchema, toFieldErrors } from "@/lib/health/validation";
 
 const TODAY = "2026-12-13";
 const schema = activityLogSchema(TODAY);

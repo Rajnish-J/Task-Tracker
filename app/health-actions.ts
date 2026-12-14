@@ -3,14 +3,19 @@
 import { createHash } from "node:crypto";
 
 import { revalidatePath } from "next/cache";
-import { redirect } from "next/navigation";
-import { z } from "zod";
+import { redirect, unstable_rethrow } from "next/navigation";
 
-import { getCurrentUserId } from "@/lib/auth-session";
+import { getHealthUserId } from "@/lib/health/session";
 import { checkActivityConsistency, describeActivity } from "@/lib/health/activity";
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
-import { HEALTH_LIMITS, MEAL_TYPE_VALUES, type FoodImportFormat, type Sex } from "@/lib/health/constants";
-import { getHealthProfile, getLastMealOfType } from "@/lib/health/data";
+import { HEALTH_LIMITS, type FoodImportFormat, type Sex } from "@/lib/health/constants";
+import { getFoodDetail, getHealthProfile, getLastMealOfType, type FoodDetail } from "@/lib/health/data";
+import {
+  toActionFailure,
+  unknownActionFailure,
+  type HealthActionErrorCode,
+  type HealthActionFailure,
+} from "@/lib/health/errors";
 import {
   detectFoodImportFormat,
   parseFoodImport,
@@ -21,13 +26,14 @@ import {
 import { importFoodRows, type FoodImportReport } from "@/lib/health/food-import-service";
 import type { MealForEdit } from "@/lib/health/nutrition";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
-import { isIsoDate } from "@/lib/health/dates";
 import { MASS_UNIT_VALUES, NUTRIENT_KEYS, NUTRIENTS, type MassUnit } from "@/lib/health/nutrients";
 import {
   addActivityCore,
   addWaterCore,
   applyRecalculatedTargetsCore,
   createCustomFoodCore,
+  deleteCustomFoodCore,
+  updateFoodCore,
   createMealLogCore,
   repeatMealsCore,
   type RepeatedMeals,
@@ -36,7 +42,6 @@ import {
   deleteFoodEntryCore,
   deleteMealLogCore,
   deleteWaterCore,
-  HealthMutationError,
   mergeStepEntriesCore,
   restoreActivityCore,
   restoreFoodEntryCore,
@@ -56,25 +61,24 @@ import {
 } from "@/lib/health/mutations";
 import {
   activityLogSchema,
-  activitySettingsSchema,
-  addWaterSchema,
+  waterLogSchema,
   bodyMetricSchema,
-  foodEntryUpdateSchema,
-  foodItemSchema,
+  updateFoodEntrySchema,
+  parseFoodForm,
+  cuidSchema,
   formDataToObject,
-  goalSettingsSchema,
-  HEALTH_SETTINGS_SECTIONS,
   mealLogSchema,
-  onboardingSchema,
-  profileSettingsSchema,
+  mealTypeSchema,
+  mergeStepsSchema,
+  saveOnboardingSchema,
   repeatMealsSchema,
-  targetsSchemaFor,
+  settingsSectionSchema,
   toFieldErrors,
-  unitSettingsSchema,
+  updateHealthSettingsSchema,
   updateWaterSchema,
   type ActivityLogValues,
   type FieldErrors,
-} from "@/lib/health/schemas";
+} from "@/lib/health/validation";
 import { getHealthToday, getLatestAllowedLogDate } from "@/lib/health/today";
 import {
   createActivityUndoToken,
@@ -95,18 +99,29 @@ import {
 //
 // Validation failures are returned, not thrown, so forms keep what the user
 // typed and show inline messages. Personal-only: no teamId is read.
+//
+// Errors (spec 10 HT-VALID-04): a HealthValidationError becomes
+// { ok: false, code, fieldErrors, message } with our own message. Anything
+// else is logged here and returned as code "unknown" with a generic message,
+// so no stack trace or database error text reaches the browser. Next's own
+// control-flow errors (redirect, notFound) are rethrown untouched.
 
-export type HealthActionResult<T = undefined> =
-  | { ok: true; data: T }
-  | { ok: false; fieldErrors: FieldErrors; message: string };
+export type HealthActionResult<T = undefined> = { ok: true; data: T } | HealthActionFailure;
 
-function invalid(fieldErrors: FieldErrors, message = "Check the highlighted fields."): HealthActionResult<never> {
-  return { ok: false, fieldErrors, message };
+function invalid(
+  fieldErrors: FieldErrors,
+  message = "Check the highlighted fields.",
+  code: HealthActionErrorCode = "invalid",
+): HealthActionFailure {
+  return { ok: false, code, fieldErrors, message };
 }
 
-function fromMutationError(error: unknown): HealthActionResult<never> {
-  if (error instanceof HealthMutationError) return invalid(error.fieldErrors, error.message);
-  throw error;
+function fromMutationError(error: unknown): HealthActionFailure {
+  unstable_rethrow(error);
+  const failure = toActionFailure(error);
+  if (failure) return failure;
+  console.error("[health] server action failed", error);
+  return unknownActionFailure();
 }
 
 function revalidateHealth() {
@@ -118,9 +133,9 @@ function revalidateHealth() {
 // ---------------------------------------------------------------------------
 
 export async function saveOnboarding(formData: FormData): Promise<HealthActionResult> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const today = await getHealthToday();
-  const parsed = onboardingSchema(today).safeParse(formDataToObject(formData));
+  const parsed = saveOnboardingSchema(today).safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
 
   try {
@@ -143,7 +158,7 @@ export type SaveBodyMetricData = {
 };
 
 export async function saveBodyMetric(formData: FormData): Promise<HealthActionResult<SaveBodyMetricData>> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const latest = await getLatestAllowedLogDate();
   const parsed = bodyMetricSchema(latest).safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
@@ -161,9 +176,9 @@ export async function saveBodyMetric(formData: FormData): Promise<HealthActionRe
 }
 
 export async function deleteBodyMetric(id: string): Promise<HealthActionResult> {
-  const userId = await getCurrentUserId();
-  const parsedId = z.string().min(1).max(64).safeParse(id);
-  if (!parsedId.success) return invalid({}, "That weigh-in no longer exists.");
+  const userId = await getHealthUserId();
+  const parsedId = cuidSchema().safeParse(id);
+  if (!parsedId.success) return invalid({}, "That weigh-in no longer exists.", "not_found");
   try {
     await deleteBodyMetricCore(userId, parsedId.data);
   } catch (error) {
@@ -180,54 +195,41 @@ export async function deleteBodyMetric(id: string): Promise<HealthActionResult> 
 // One action for every settings section; the form says which via a hidden
 // "section" field.
 export async function updateHealthSettings(formData: FormData): Promise<HealthActionResult> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const raw = formDataToObject(formData);
-  const section = z.enum(HEALTH_SETTINGS_SECTIONS).safeParse(raw.section);
-  if (!section.success) return invalid({}, "Unknown settings section.");
+  if (!settingsSectionSchema.safeParse(raw.section).success) return invalid({}, "Unknown settings section.");
+  const [today, profile] = await Promise.all([getHealthToday(), getHealthProfile()]);
+  const parsed = updateHealthSettingsSchema(today, (profile?.sex ?? "other") as Sex).safeParse(raw);
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
 
+  const values = parsed.data;
   let update: HealthSettingsUpdate;
-  switch (section.data) {
-    case "profile": {
-      const parsed = profileSettingsSchema(await getHealthToday()).safeParse(raw);
-      if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  switch (values.section) {
+    case "profile":
       update = {
         section: "profile",
-        values: { dateOfBirth: parsed.data.dateOfBirth, sex: parsed.data.sex, heightCm: parsed.data.heightCm },
+        values: { dateOfBirth: values.dateOfBirth, sex: values.sex, heightCm: values.heightCm as number },
       };
       break;
-    }
-    case "goal": {
-      const parsed = goalSettingsSchema.safeParse(raw);
-      if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+    case "goal":
       update = {
         section: "goal",
         values: {
-          goal: parsed.data.goal,
-          targetWeightKg: parsed.data.targetWeightKg as number | null,
-          weeklyRateKg: parsed.data.weeklyRateKg as number,
+          goal: values.goal,
+          targetWeightKg: values.targetWeightKg as number | null,
+          weeklyRateKg: values.weeklyRateKg as number,
         },
       };
       break;
-    }
-    case "activity": {
-      const parsed = activitySettingsSchema.safeParse(raw);
-      if (!parsed.success) return invalid(toFieldErrors(parsed.error));
-      update = { section: "activity", values: parsed.data };
+    case "activity":
+      update = { section: "activity", values: { activityLevel: values.activityLevel } };
       break;
-    }
-    case "targets": {
-      const profile = await getHealthProfile();
-      const parsed = targetsSchemaFor((profile?.sex ?? "other") as Sex).safeParse(raw);
-      if (!parsed.success) return invalid(toFieldErrors(parsed.error));
-      update = { section: "targets", values: pickTargets(parsed.data as HealthTargets) };
+    case "targets":
+      update = { section: "targets", values: pickTargets(values as unknown as HealthTargets) };
       break;
-    }
-    case "units": {
-      const parsed = unitSettingsSchema.safeParse(raw);
-      if (!parsed.success) return invalid(toFieldErrors(parsed.error));
-      update = { section: "units", values: parsed.data };
+    case "units":
+      update = { section: "units", values: { unitSystem: values.unitSystem } };
       break;
-    }
   }
 
   try {
@@ -242,7 +244,7 @@ export async function updateHealthSettings(formData: FormData): Promise<HealthAc
 // Applies freshly calculated targets. The UI only calls this from the
 // Recalculate preview's confirm button.
 export async function applyRecalculatedTargets(): Promise<HealthActionResult<HealthTargets>> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   try {
     const result = await applyRecalculatedTargetsCore(userId, await getHealthToday());
     revalidateHealth();
@@ -260,16 +262,62 @@ export async function applyRecalculatedTargets(): Promise<HealthActionResult<Hea
 // shape, so the combobox can select it straight away. Aliases arrive as one
 // comma-separated field; source and owner are never taken from the form.
 export async function createCustomFood(formData: FormData): Promise<HealthActionResult<FoodSearchResult>> {
-  const userId = await getCurrentUserId();
-  const raw = formDataToObject(formData);
-  const aliases = typeof raw.aliases === "string" ? raw.aliases.split(/[,;|]/).map((alias) => alias.trim()).filter(Boolean) : [];
-  const parsed = foodItemSchema.safeParse({ ...raw, aliases, source: null, sourceRef: null });
+  const userId = await getHealthUserId();
+  const parsed = parseFoodForm(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
 
   try {
     const food = await createCustomFoodCore(userId, parsed.data);
-    revalidatePath("/health/settings/foods");
+    revalidateFoods();
     return { ok: true, data: food };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+function revalidateFoods() {
+  revalidatePath("/health/settings/foods", "layout");
+}
+
+// Everything the edit form prefills: all nutrients, aliases and servings.
+export async function getFoodForEdit(foodItemId: string): Promise<HealthActionResult<FoodDetail>> {
+  await getHealthUserId();
+  const id = cuidSchema("That food no longer exists.").safeParse(foodItemId);
+  if (!id.success) return invalid({}, "That food no longer exists.");
+  const food = await getFoodDetail(id.data);
+  return food ? { ok: true, data: food } : invalid({}, "That food no longer exists.");
+}
+
+// Corrects a food. A catalog food is shared, so the change is seen by every
+// user; past meals keep the values they were logged with.
+export async function updateFood(formData: FormData): Promise<HealthActionResult<FoodSearchResult>> {
+  const userId = await getHealthUserId();
+  const raw = formDataToObject(formData);
+  const id = cuidSchema("That food no longer exists.").safeParse(raw.foodItemId);
+  if (!id.success) return invalid({}, "That food no longer exists.");
+  const parsed = parseFoodForm(raw);
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+
+  try {
+    const food = await updateFoodCore(userId, id.data, parsed.data);
+    revalidateFoods();
+    revalidateHealth();
+    return { ok: true, data: food };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// Deletes one of the user's own foods. Logged entries keep their snapshot.
+export async function deleteCustomFood(foodItemId: string): Promise<HealthActionResult> {
+  const userId = await getHealthUserId();
+  const id = cuidSchema("That food no longer exists.").safeParse(foodItemId);
+  if (!id.success) return invalid({}, "That food no longer exists.");
+  try {
+    await deleteCustomFoodCore(userId, id.data);
+    revalidateFoods();
+    revalidateHealth();
+    return { ok: true, data: undefined };
   } catch (error) {
     return fromMutationError(error);
   }
@@ -365,7 +413,7 @@ function parseImport(input: ImportInput) {
 }
 
 export async function previewFoodImport(formData: FormData): Promise<HealthActionResult<FoodImportPreview>> {
-  await getCurrentUserId();
+  await getHealthUserId();
   const input = readImportForm(formData);
   if ("ok" in input) return input;
 
@@ -397,7 +445,7 @@ export async function previewFoodImport(formData: FormData): Promise<HealthActio
 }
 
 export async function commitFoodImport(formData: FormData): Promise<HealthActionResult<FoodImportReport>> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const input = readImportForm(formData);
   if ("ok" in input) return input;
   if (formData.get("payloadHash") !== importHash(input)) {
@@ -430,10 +478,10 @@ export async function commitFoodImport(formData: FormData): Promise<HealthAction
 export type SaveMealData = { mealLogId: string; entryCount: number; duplicate: boolean };
 
 async function saveMeal(formData: FormData, mode: "create" | "update"): Promise<HealthActionResult<SaveMealData>> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const parsed = mealLogSchema(await getLatestAllowedLogDate()).safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
-  if (mode === "update" && !parsed.data.mealLogId) return invalid({}, "That meal no longer exists.");
+  if (mode === "update" && !parsed.data.mealLogId) return invalid({}, "That meal no longer exists.", "not_found");
 
   try {
     const saved =
@@ -460,7 +508,7 @@ export async function repeatMeals(input: {
   toDate: string;
   confirm?: boolean;
 }): Promise<HealthActionResult<RepeatedMeals>> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const parsed = repeatMealsSchema(await getLatestAllowedLogDate()).safeParse(input);
   if (!parsed.success) {
     const fieldErrors = toFieldErrors(parsed.error);
@@ -476,20 +524,16 @@ export async function repeatMeals(input: {
 }
 
 // The composer's "Repeat last meal": the latest meal of this type, if any.
-const mealTypeInput = z.enum(MEAL_TYPE_VALUES);
-
 export async function getLastMeal(mealType: string): Promise<HealthActionResult<MealForEdit | null>> {
-  const parsed = mealTypeInput.safeParse(mealType);
+  const parsed = mealTypeSchema.safeParse(mealType);
   if (!parsed.success) return invalid({}, "Choose a meal.");
   return { ok: true, data: await getLastMealOfType(parsed.data) };
 }
 
-const recordId = z.string().trim().min(1).max(64);
-
 export async function deleteMeal(mealLogId: string): Promise<HealthActionResult> {
-  const userId = await getCurrentUserId();
-  const parsedId = recordId.safeParse(mealLogId);
-  if (!parsedId.success) return invalid({}, "That meal no longer exists.");
+  const userId = await getHealthUserId();
+  const parsedId = cuidSchema().safeParse(mealLogId);
+  if (!parsedId.success) return invalid({}, "That meal no longer exists.", "not_found");
   try {
     await deleteMealLogCore(userId, parsedId.data);
   } catch (error) {
@@ -500,8 +544,8 @@ export async function deleteMeal(mealLogId: string): Promise<HealthActionResult>
 }
 
 export async function updateFoodEntry(formData: FormData): Promise<HealthActionResult<UpdatedEntry>> {
-  const userId = await getCurrentUserId();
-  const parsed = foodEntryUpdateSchema.safeParse(formDataToObject(formData));
+  const userId = await getHealthUserId();
+  const parsed = updateFoodEntrySchema.safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
   try {
     const updated = await updateFoodEntryCore(userId, parsed.data);
@@ -517,9 +561,9 @@ export type DeleteFoodEntryData = { foodName: string; mealDeleted: boolean; undo
 // Deletes one entry (and its meal, if it was the last). The returned token
 // lets restoreFoodEntry put back the exact snapshot for a short while.
 export async function deleteFoodEntry(entryId: string): Promise<HealthActionResult<DeleteFoodEntryData>> {
-  const userId = await getCurrentUserId();
-  const parsedId = recordId.safeParse(entryId);
-  if (!parsedId.success) return invalid({}, "That entry no longer exists.");
+  const userId = await getHealthUserId();
+  const parsedId = cuidSchema().safeParse(entryId);
+  if (!parsedId.success) return invalid({}, "That entry no longer exists.", "not_found");
   try {
     const deleted = await deleteFoodEntryCore(userId, parsedId.data);
     revalidateHealth();
@@ -537,7 +581,7 @@ export async function deleteFoodEntry(entryId: string): Promise<HealthActionResu
 }
 
 export async function restoreFoodEntry(undoToken: string): Promise<HealthActionResult> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const payload = verifyUndoToken(undoToken, userId, undoSecret());
   if (!payload) return invalid({}, "That entry can no longer be restored.");
   try {
@@ -559,9 +603,9 @@ export async function restoreFoodEntry(undoToken: string): Promise<HealthActionR
 export type SaveWaterData = SavedWater;
 
 export async function addWater(formData: FormData): Promise<HealthActionResult<SaveWaterData>> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const [latest, today] = await Promise.all([getLatestAllowedLogDate(), getHealthToday()]);
-  const parsed = addWaterSchema(latest, today).safeParse(formDataToObject(formData));
+  const parsed = waterLogSchema(latest, today).safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
   try {
     const saved = await addWaterCore(userId, parsed.data);
@@ -573,7 +617,7 @@ export async function addWater(formData: FormData): Promise<HealthActionResult<S
 }
 
 export async function updateWater(formData: FormData): Promise<HealthActionResult<SaveWaterData>> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const parsed = updateWaterSchema.safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
   try {
@@ -590,9 +634,9 @@ export type DeleteWaterData = { amountMl: number; logDate: string; undoToken: st
 // Deletes one drink. The returned token lets restoreWater put it back exactly
 // (same id, date, amount and time) for a short while.
 export async function deleteWater(id: string): Promise<HealthActionResult<DeleteWaterData>> {
-  const userId = await getCurrentUserId();
-  const parsedId = recordId.safeParse(id);
-  if (!parsedId.success) return invalid({}, "That entry no longer exists.");
+  const userId = await getHealthUserId();
+  const parsedId = cuidSchema().safeParse(id);
+  if (!parsedId.success) return invalid({}, "That entry no longer exists.", "not_found");
   try {
     const deleted = await deleteWaterCore(userId, parsedId.data);
     revalidateHealth();
@@ -617,7 +661,7 @@ export async function deleteWater(id: string): Promise<HealthActionResult<Delete
 }
 
 export async function restoreWater(undoToken: string): Promise<HealthActionResult> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const payload = verifyWaterUndoToken(undoToken, userId, undoSecret());
   if (!payload) return invalid({}, "That entry can no longer be restored.");
   try {
@@ -656,7 +700,7 @@ async function parseActivity(formData: FormData) {
 }
 
 export async function addActivity(formData: FormData): Promise<HealthActionResult<SaveActivityData>> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const parsed = await parseActivity(formData);
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
   try {
@@ -669,10 +713,10 @@ export async function addActivity(formData: FormData): Promise<HealthActionResul
 }
 
 export async function updateActivity(formData: FormData): Promise<HealthActionResult<SaveActivityData>> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const parsed = await parseActivity(formData);
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
-  if (!parsed.data.id) return invalid({}, "That entry no longer exists.");
+  if (!parsed.data.id) return invalid({}, "That entry no longer exists.", "not_found");
   try {
     const saved = await updateActivityCore(userId, parsed.data);
     revalidateHealth();
@@ -687,9 +731,9 @@ export type DeleteActivityData = { label: string; logDate: string; undoToken: st
 // Deletes one entry. The returned token lets restoreActivity put it back
 // exactly (same id, values and times) for a short while.
 export async function deleteActivity(id: string): Promise<HealthActionResult<DeleteActivityData>> {
-  const userId = await getCurrentUserId();
-  const parsedId = recordId.safeParse(id);
-  if (!parsedId.success) return invalid({}, "That entry no longer exists.");
+  const userId = await getHealthUserId();
+  const parsedId = cuidSchema().safeParse(id);
+  if (!parsedId.success) return invalid({}, "That entry no longer exists.", "not_found");
   try {
     const deleted = await deleteActivityCore(userId, parsedId.data);
     revalidateHealth();
@@ -707,18 +751,13 @@ export async function deleteActivity(id: string): Promise<HealthActionResult<Del
   }
 }
 
-const mergeStepsInput = z.object({
-  logDate: z.string().refine(isIsoDate, "Choose a valid date."),
-  ids: z.array(recordId).min(2).max(100),
-});
-
 export type MergeStepsData = { id: string; steps: number; count: number; undoToken: string };
 
 // Merges a day's steps-only entries into one (HT-ACT-06). Undo removes the
 // merged row and restores the originals.
 export async function mergeStepEntries(input: { logDate: string; ids: string[] }): Promise<HealthActionResult<MergeStepsData>> {
-  const userId = await getCurrentUserId();
-  const parsed = mergeStepsInput.safeParse(input);
+  const userId = await getHealthUserId();
+  const parsed = mergeStepsSchema.safeParse(input);
   if (!parsed.success) return invalid({}, "There's nothing to merge: it takes two or more step entries.");
   try {
     const today = await getLatestAllowedLogDate();
@@ -742,7 +781,7 @@ export async function mergeStepEntries(input: { logDate: string; ids: string[] }
 }
 
 export async function restoreActivity(undoToken: string): Promise<HealthActionResult> {
-  const userId = await getCurrentUserId();
+  const userId = await getHealthUserId();
   const payload = verifyActivityUndoToken(undoToken, userId, undoSecret());
   if (!payload) return invalid({}, "That can no longer be undone.");
   try {

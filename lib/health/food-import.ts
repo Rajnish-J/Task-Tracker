@@ -3,10 +3,12 @@ import {
   HEALTH_LIMITS,
   type FoodBaseUnit,
   type FoodCategory,
+  type FoodDiet,
   type FoodImportFormat,
+  type FoodServing,
 } from "./constants";
 import { parseCsv } from "./csv";
-import { buildFoodSearchText, normalizeFoodName } from "./food-text";
+import { buildFoodSearchText, normalizeFoodName, pieceLabel } from "./food-text";
 import {
   convertMass,
   MASS_UNIT_VALUES,
@@ -16,7 +18,7 @@ import {
   type NutrientKey,
   type Nutrients,
 } from "./nutrients";
-import { foodItemSchema, hasAllZeroNutrients } from "./schemas";
+import { foodItemSchema, hasAllZeroNutrients } from "./validation";
 
 // Food import parser (spec 4 HT-FOOD-01). Turns a CSV or JSON file, in
 // whatever shape it was downloaded, into validated FoodItem rows with nutrients
@@ -56,6 +58,10 @@ export type NormalizedFoodRow = Nutrients & {
   sourceRef: string | null;
   isVerified: boolean;
   aliases: string[];
+  diet: FoodDiet | null;
+  servings: FoodServing[] | null;
+  // Nutrients the row gave a value for; null = all of them.
+  providedNutrients: NutrientKey[] | null;
   searchText: string;
 };
 
@@ -108,6 +114,10 @@ type FieldKey =
   | "source"
   | "sourceRef"
   | "isVerified"
+  | "diet"
+  | "servings"
+  | "localName"
+  | "externalId"
   | NutrientKey;
 
 // Canonical import key for every field (the spec's CSV header names).
@@ -123,6 +133,10 @@ const FIELD_IMPORT_KEYS: Record<FieldKey, string> = {
   source: "source",
   sourceRef: "source_ref",
   isVerified: "is_verified",
+  diet: "diet",
+  servings: "servings",
+  localName: "local_name",
+  externalId: "external_id",
   ...(Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, NUTRIENTS[key].importKey])) as Record<NutrientKey, string>),
 };
 
@@ -159,6 +173,21 @@ const HEADER_SYNONYMS: Record<string, FieldKey> = {
   ref: "sourceRef",
   source_reference: "sourceRef",
   verified: "isVerified",
+  veg_non_veg: "diet",
+  veg_nonveg: "diet",
+  food_type: "diet",
+  vegetarian: "diet",
+  portions: "servings",
+  serving_sizes: "servings",
+  hindi_name: "localName",
+  hindiname: "localName",
+  localname: "localName",
+  regional_name: "localName",
+  native_name: "localName",
+  id: "externalId",
+  food_id: "externalId",
+  food_code: "externalId",
+  code: "externalId",
   energy_kcal: "calories",
   kcal: "calories",
   energy: "calories",
@@ -422,6 +451,95 @@ export function mapCategory(input: unknown): { category: FoodCategory; known: bo
   return mapped ? { category: mapped, known: true } : { category: "other", known: false };
 }
 
+// Source categories that say "non-veg dish" or "curry" rather than what the
+// food is made of. The food's name (and diet) decides the category instead.
+const NAME_INFERRED_CATEGORIES = new Set(["non_veg", "nonveg", "non_vegetarian", "curry", "curries", "main_course", "gravy"]);
+
+const SEAFOOD_WORDS =
+  /\b(fish|fishes|prawns?|shrimps?|crabs?|lobsters?|squids?|calamari|octopus|oysters?|clams?|mussels?|scallops?|tuna|salmon|sardines?|mackerel|pomfret|seer|surmai|rohu|hilsa|anchov(y|ies)|kingfish|tilapia|catfish|cod|haddock|pollock|halibut|trout|snapper|mahi|bass|herring|carp|eel|roe|caviar|seafood|meen|chepala|eral|nethili|karimeen|vanjaram|bangda|bombil|nandu|royyalu|jhinga|machli|machhli|crustaceans?|mollusks?)\b/;
+const EGG_WORDS = /\b(eggs?|omelet(te)?s?|muttai|mutta|anda|kodi guddu|motte|bhurji)\b/;
+
+// Category for a name-inferred row: seafood, egg or meat for non-veg dishes,
+// vegetable for veg curries.
+export function inferCategory(name: string, diet: FoodDiet | null, sourceKey: string): FoodCategory {
+  const text = name.toLowerCase();
+  const nonVeg = diet === "non_veg" || (diet === null && sourceKey.startsWith("non"));
+  if (!nonVeg) return "vegetable";
+  if (SEAFOOD_WORDS.test(text)) return "seafood";
+  if (EGG_WORDS.test(text)) return "egg";
+  return "meat";
+}
+
+const DIET_SYNONYMS: Record<string, FoodDiet> = {
+  veg: "veg",
+  vegetarian: "veg",
+  pure_veg: "veg",
+  v: "veg",
+  non_veg: "non_veg",
+  nonveg: "non_veg",
+  non_vegetarian: "non_veg",
+  nv: "non_veg",
+};
+
+// "veg", "Non-Veg", "non vegetarian" → a FoodDiet; null when blank.
+export function parseDiet(input: unknown): FoodDiet | "invalid" | null {
+  if (input === null || input === undefined) return null;
+  if (typeof input === "boolean") return input ? "veg" : "non_veg";
+  const key = String(input)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (key === "" || EMPTY_VALUES.has(key)) return null;
+  return DIET_SYNONYMS[key] ?? "invalid";
+}
+
+// Servings as a JSON array of { label, amount } objects (amount may also be
+// called amountG, grams, weight or size) or as text "1 idli=40|2 idlis=80".
+// Returns the parsed list and the problems found; amounts are in base units.
+export function parseServings(input: unknown): { servings: FoodServing[] | null; problems: string[] } {
+  if (input === null || input === undefined) return { servings: null, problems: [] };
+  const items: { label: unknown; amount: unknown }[] = [];
+  if (Array.isArray(input)) {
+    for (const item of input) {
+      if (!item || typeof item !== "object" || Array.isArray(item)) {
+        return { servings: null, problems: ["Each serving must be an object with a label and an amount."] };
+      }
+      const record = item as Record<string, unknown>;
+      items.push({
+        label: record.label ?? record.name ?? record.description,
+        amount: record.amount ?? record.amountG ?? record.grams ?? record.weight ?? record.size,
+      });
+    }
+  } else if (typeof input === "string") {
+    if (EMPTY_VALUES.has(input.trim().toLowerCase())) return { servings: null, problems: [] };
+    for (const part of input.split("|")) {
+      if (part.trim() === "") continue;
+      const at = part.lastIndexOf("=");
+      items.push(at === -1 ? { label: part, amount: undefined } : { label: part.slice(0, at), amount: part.slice(at + 1) });
+    }
+  } else {
+    return { servings: null, problems: ["Servings must be a list."] };
+  }
+
+  const servings: FoodServing[] = [];
+  const problems: string[] = [];
+  items.forEach((item, index) => {
+    const label = text(item.label);
+    const size = parseServingSize(item.amount);
+    if (!label) {
+      problems.push(`Serving ${index + 1} has no label.`);
+      return;
+    }
+    if (size === null || size === "invalid") {
+      problems.push(`Serving "${label}" needs an amount in g or ml.`);
+      return;
+    }
+    servings.push({ label, amountG: size.value });
+  });
+  return { servings: servings.length > 0 ? servings : null, problems };
+}
+
 function parseBoolean(input: unknown): boolean {
   if (typeof input === "boolean") return input;
   if (input === null || input === undefined) return false;
@@ -435,6 +553,19 @@ function parseAliases(input: unknown): string[] {
       ? []
       : String(input).split(/[|;]/);
   return parts.map((part) => part.trim()).filter((part) => part.length > 0);
+}
+
+// Aliases plus local names, without case-insensitive duplicates or the name itself.
+function mergeAliases(name: string, ...lists: string[][]): string[] {
+  const seen = new Set([normalizeFoodName(name)]);
+  const out: string[] = [];
+  for (const alias of lists.flat()) {
+    const key = normalizeFoodName(alias);
+    if (key === "" || seen.has(key)) continue;
+    seen.add(key);
+    out.push(alias);
+  }
+  return out;
 }
 
 function text(input: unknown): string | null {
@@ -463,21 +594,41 @@ export function normalizeFoodRow(
   const { row, values } = raw;
   const errors: ImportIssue[] = [];
   const warnings: ImportIssue[] = [];
+  const name = text(values.name) ?? "";
   const out: Record<string, unknown> = {
-    name: text(values.name) ?? "",
+    name,
     brand: text(values.brand),
     cuisine: text(values.cuisine),
     servingLabel: text(values.servingLabel),
     source: text(values.source) ?? options.defaultSource ?? null,
-    sourceRef: text(values.sourceRef),
-    aliases: parseAliases(values.aliases),
+    sourceRef: text(values.sourceRef) ?? text(values.externalId),
+    aliases: mergeAliases(name, parseAliases(values.aliases), parseAliases(values.localName)),
   };
 
-  const { category, known } = mapCategory(values.category);
-  out.category = category;
-  if (!known) {
-    warnings.push({ row, field: "category", message: `Unknown category "${text(values.category)}" was saved as Other.` });
+  const diet = parseDiet(values.diet);
+  if (diet === "invalid") {
+    warnings.push({ row, field: "diet", message: `Unknown diet "${text(values.diet)}" was left blank.` });
   }
+  out.diet = diet === "invalid" ? null : diet;
+
+  const categoryKey = String(values.category ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (NAME_INFERRED_CATEGORIES.has(categoryKey)) {
+    out.category = inferCategory(name, (out.diet as FoodDiet | null) ?? null, categoryKey);
+  } else {
+    const { category, known } = mapCategory(values.category);
+    out.category = category;
+    if (!known) {
+      warnings.push({ row, field: "category", message: `Unknown category "${text(values.category)}" was saved as Other.` });
+    }
+  }
+
+  const servings = parseServings(values.servings);
+  for (const message of servings.problems) errors.push({ row, field: "servings", message });
+  out.servings = servings.servings;
 
   // Base unit: explicit column, else the serving size's unit, else grams.
   const baseUnit = parseBaseUnit(values.baseUnit);
@@ -500,7 +651,15 @@ export function normalizeFoodRow(
   }
   out.baseUnit = resolvedBase;
   out.servingSizeG = servingValue ? servingValue.value : null;
+  // Without a serving_size column, the first named serving is the piece size.
+  const firstServing = servings.servings?.[0];
+  if (firstServing && out.servingSizeG === null) {
+    out.servingSizeG = firstServing.amountG;
+    out.servingLabel ??= pieceLabel(firstServing.label);
+  }
 
+  const provided: NutrientKey[] = [];
+  out.providedNutrients = provided;
   for (const key of NUTRIENT_KEYS) {
     const info = NUTRIENTS[key];
     const field = info.importKey;
@@ -509,6 +668,7 @@ export function normalizeFoodRow(
       out[key] = undefined;
       continue;
     }
+    provided.push(key);
     if (parsed.kind === "invalid") {
       errors.push({ row, field, message: `${info.label} "${parsed.text}" isn't a number.` });
       continue;
@@ -564,6 +724,9 @@ export function toNormalizedFoodRow(
     sourceRef: values.sourceRef,
     isVerified,
     aliases: values.aliases,
+    diet: values.diet,
+    servings: values.servings,
+    providedNutrients: values.providedNutrients,
     searchText: buildFoodSearchText(values.name, values.brand, [...values.aliases, values.cuisine]),
   };
 }
@@ -573,6 +736,7 @@ function issueField(path: PropertyKey | undefined): string | undefined {
   if (path === undefined) return undefined;
   const key = String(path);
   if (key === "servingSizeG") return "serving_size";
+  if (key === "providedNutrients") return undefined;
   return FIELD_IMPORT_KEYS[key as FieldKey] ?? key;
 }
 
