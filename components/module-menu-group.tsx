@@ -9,9 +9,11 @@ import {
   DropdownMenuItem,
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
+import { getActiveModule } from "@/lib/modules";
 
+// Kept for existing imports; the module registry decides.
 export function isHealthPath(pathname: string | null): boolean {
-  return pathname === "/health" || Boolean(pathname?.startsWith("/health/"));
+  return getActiveModule(pathname) === "health";
 }
 
 // "Modules" group shared by the task-tracker space switcher and the health
