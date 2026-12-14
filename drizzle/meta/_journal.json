@@ -71,6 +71,13 @@
       "when": 1797185876442,
       "tag": "0009_health_food_details",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797222848653,
+      "tag": "0010_finance_module",
+      "breakpoints": true
     }
   ]
 }

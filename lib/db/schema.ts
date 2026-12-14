@@ -15,6 +15,17 @@ import {
 } from "drizzle-orm/pg-core";
 
 import {
+  financeAccounts,
+  financeBudgets,
+  financeCategories,
+  financeCategoryMappings,
+  financeImportBatches,
+  financeRecurringOccurrences,
+  financeRecurringRules,
+  financeSettings,
+  financeTransactions,
+} from "./finance-schema";
+import {
   activityLogs,
   bodyMetrics,
   foodEntries,
@@ -28,6 +39,8 @@ import {
 // Health module tables/relations, re-exported so lib/db/index.ts registers them
 // (db.query.healthProfiles etc.) and drizzle-kit picks them up from this entry.
 export * from "./health-schema";
+// Finance module tables/relations, re-exported for the same reason.
+export * from "./finance-schema";
 
 export const PRIORITY_VALUES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
 
@@ -638,6 +651,15 @@ export const userRelations = relations(user, ({ one, many }) => ({
   waterLogs: many(waterLogs),
   activityLogs: many(activityLogs),
   bodyMetrics: many(bodyMetrics),
+  financeSettings: one(financeSettings),
+  financeAccounts: many(financeAccounts),
+  financeCategories: many(financeCategories),
+  financeTransactions: many(financeTransactions),
+  financeBudgets: many(financeBudgets),
+  financeRecurringRules: many(financeRecurringRules),
+  financeRecurringOccurrences: many(financeRecurringOccurrences),
+  financeImportBatches: many(financeImportBatches),
+  financeCategoryMappings: many(financeCategoryMappings),
 }));
 
 export const storyTasksRelations = relations(storyTasks, ({ one }) => ({
