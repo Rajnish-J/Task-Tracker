@@ -11,6 +11,7 @@ import { useChat } from "@/components/chat/use-chat";
 import { HeaderTrailing } from "@/components/header-slots";
 import { Button } from "@/components/ui/button";
 import { useChatPreferences } from "@/hooks/use-chat-preferences";
+import { cn } from "@/lib/utils";
 
 type ChatPageProps = {
   // Present on /chat/[conversationId]; absent on /chat, which is a new chat.
@@ -88,7 +89,9 @@ export function ChatPage({ conversationId, openHistory = false }: ChatPageProps)
     // silently clipped instead of scrollable. overflow-hidden resets the
     // auto-minimum to 0, so ChatPanel's own overflow-y-auto region is what
     // ends up absorbing the growth, exactly as intended.
-    <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+    // On phones the composer sits above the floating dock (the hero's own
+    // scroll region already leaves room for it).
+    <div className={cn("flex h-full min-w-0 flex-1 flex-col overflow-hidden", !showHero && "max-md:pb-(--dock-clearance)")}>
       <HeaderTrailing>
         <Button
           variant="ghost"

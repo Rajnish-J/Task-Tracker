@@ -1,3 +1,15 @@
+"use client"
+
+// A client component on purpose, even though it has no hooks. A Base UI trigger
+// rendered through a Button (`render={<Button />}`) clones that element with
+// its own props. If a server component creates the Button and this module has
+// no "use client", Button runs on the server first and the trigger receives
+// its output (a ButtonPrimitive with data-slot="button"). During SSR that
+// element arrives as a lazy client reference whose props Base UI can't see,
+// so the trigger's data-slot ("dialog-trigger", ...) overwrote "button" on the
+// server but not on the client, and hydration failed. As a client component,
+// Button always runs after the merge, on both sides.
+
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 
@@ -47,10 +59,12 @@ function Button({
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
   return (
+    // data-slot comes after the spread so a trigger's own slot never replaces
+    // it (see the note at the top). Nothing styles by the trigger slots.
     <ButtonPrimitive
-      data-slot="button"
       className={cn(buttonVariants({ variant, size, className }))}
       {...props}
+      data-slot="button"
     />
   )
 }

@@ -32,23 +32,52 @@ type DatePickerProps = {
   id?: string
   name: string
   defaultValue?: string
+  // Controlled mode: pass `value` (YYYY-MM-DD or "") with `onValueChange`.
+  value?: string
+  onValueChange?: (value: string) => void
+  // Inclusive YYYY-MM-DD bounds; days outside them can't be picked.
+  min?: string
+  max?: string
+  // "dropdown" adds month/year selects (e.g. for a date of birth).
+  captionLayout?: "label" | "dropdown"
   placeholder?: string
   className?: string
   disabled?: boolean
+  "aria-invalid"?: boolean
+  "aria-describedby"?: string
 }
 
 function DatePicker({
   id,
   name,
   defaultValue,
+  value,
+  onValueChange,
+  min,
+  max,
+  captionLayout = "label",
   placeholder = "Pick a date",
   className,
   disabled,
+  "aria-invalid": ariaInvalid,
+  "aria-describedby": ariaDescribedBy,
 }: DatePickerProps) {
-  const [date, setDate] = React.useState<Date | undefined>(() =>
+  const [uncontrolled, setUncontrolled] = React.useState<Date | undefined>(() =>
     parseDateValue(defaultValue)
   )
+  const controlled = value !== undefined
+  const date = controlled ? parseDateValue(value) : uncontrolled
+  const setDate = (next: Date | undefined) => {
+    if (!controlled) setUncontrolled(next)
+    onValueChange?.(toFieldValue(next))
+  }
   const [open, setOpen] = React.useState(false)
+  const minDate = parseDateValue(min)
+  const maxDate = parseDateValue(max)
+  const disabledDays = [
+    ...(minDate ? [{ before: minDate }] : []),
+    ...(maxDate ? [{ after: maxDate }] : []),
+  ]
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -60,6 +89,8 @@ function DatePicker({
             type="button"
             variant="outline"
             disabled={disabled}
+            aria-invalid={ariaInvalid || undefined}
+            aria-describedby={ariaDescribedBy}
             className={cn(
               "w-full justify-start text-left font-normal",
               !date && "text-muted-foreground",
@@ -75,6 +106,11 @@ function DatePicker({
         <Calendar
           mode="single"
           selected={date}
+          defaultMonth={date ?? maxDate}
+          captionLayout={captionLayout}
+          startMonth={minDate}
+          endMonth={maxDate}
+          disabled={disabledDays.length > 0 ? disabledDays : undefined}
           onSelect={(selected) => {
             setDate(selected)
             setOpen(false)

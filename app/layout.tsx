@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
-import { Ubuntu } from "next/font/google";
+import { Poppins, Ubuntu } from "next/font/google";
 
+import { FontProvider } from "@/components/font-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -12,6 +13,16 @@ const ubuntu = Ubuntu({
   weight: ["300", "400", "500", "700"],
   variable: "--font-ubuntu",
   display: "swap",
+});
+
+// Optional app font (Settings → Appearance). Not preloaded: the browser only
+// downloads it once a user selects it and data-font="poppins" is applied.
+const poppins = Poppins({
+  subsets: ["latin"],
+  weight: ["300", "400", "500", "600", "700"],
+  variable: "--font-poppins",
+  display: "swap",
+  preload: false,
 });
 
 export const metadata: Metadata = {
@@ -27,7 +38,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`h-full antialiased ${ubuntu.variable}`}
+      className={`h-full antialiased ${ubuntu.variable} ${poppins.variable}`}
       suppressHydrationWarning
     >
       <body className="min-h-full flex flex-col">
@@ -37,8 +48,10 @@ export default function RootLayout({
           enableSystem
           disableTransitionOnChange
         >
-          <TooltipProvider>{children}</TooltipProvider>
-          <Toaster />
+          <FontProvider>
+            <TooltipProvider>{children}</TooltipProvider>
+            <Toaster />
+          </FontProvider>
         </ThemeProvider>
       </body>
     </html>

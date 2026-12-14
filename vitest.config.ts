@@ -1,0 +1,32 @@
+import { fileURLToPath } from "node:url";
+
+import { defineConfig } from "vitest/config";
+
+// Unit tests for pure logic (health calculations, parsing, validation, rules).
+// They never touch the database; the integration suite under
+// lib/health/__tests__/integration is skipped unless TEST_DATABASE_URL is set.
+//
+// `npm run test:coverage` enforces spec 10's 80% line coverage on the health
+// logic that every write depends on.
+export default defineConfig({
+  resolve: {
+    alias: { "@": fileURLToPath(new URL("./", import.meta.url)) },
+  },
+  test: {
+    environment: "node",
+    include: ["lib/**/__tests__/**/*.test.ts"],
+    coverage: {
+      provider: "v8",
+      include: [
+        "lib/health/calculations.ts",
+        "lib/health/food-import.ts",
+        "lib/health/validation.ts",
+        "lib/health/rules.ts",
+        "lib/health/range.ts",
+        "lib/health/errors.ts",
+      ],
+      reporter: ["text-summary", "text"],
+      thresholds: { lines: 80, perFile: true },
+    },
+  },
+});

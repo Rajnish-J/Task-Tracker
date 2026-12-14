@@ -13,7 +13,7 @@ import { useInterval } from "@/hooks/use-interval";
 const POLL_INTERVAL_MS = 15000;
 
 // Notification drawer, opened from the "Notifications" item in the profile
-// dropdown (NavUser). Controlled from there so the sheet survives the
+// dropdown (AccountMenu). Controlled from there so the sheet survives the
 // dropdown menu closing on item click. The list itself is fetched when the
 // sheet opens so page loads stay light, and then polled in the background so
 // invites/updates from other users show up without a reload.

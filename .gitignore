@@ -40,3 +40,20 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Personal finance spreadsheets
+Complete_Income_Expense_Tracker_By_Month.xlsx
+Money_Manager_28-11-26.xlsx
+
+# Finance specs that quote real personal financial data (balances, salary, names)
+spec/finance/README.md
+spec/finance/wayfinder-map.md
+spec/finance/spec 3 - finance-ledger-and-carry-forward.md
+spec/finance/spec 4 - finance-overview-page.md
+spec/finance/spec 5 - finance-transactions.md
+spec/finance/spec 6 - finance-months-and-statements.md
+spec/finance/spec 7 - finance-accounts.md
+spec/finance/spec 9 - finance-recurring.md
+spec/finance/spec 10 - finance-reports.md
+spec/finance/spec 11 - finance-settings-setup-and-export.md
+spec/finance/spec 12 - finance-excel-import.md

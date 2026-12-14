@@ -25,6 +25,7 @@ import { TeamManagementView } from "@/components/team-management-view";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Card,
   CardContent,
@@ -106,7 +107,7 @@ export function TeamSettingsView({ team }: { team: TeamDetail }) {
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="max-md:pb-(--dock-clearance)">
       <Tabs defaultValue="general" className="w-full p-4 md:p-6">
         <TabsList>
           <TabsTrigger value="general">General</TabsTrigger>
@@ -365,7 +366,7 @@ export function TeamSettingsView({ team }: { team: TeamDetail }) {
           </TabsContent>
         ) : null}
       </Tabs>
-      </div>
+      </ScrollArea>
 
       {/* Remove member confirm */}
       <Dialog open={Boolean(removeTarget)} onOpenChange={(open) => !open && setRemoveTarget(null)}>

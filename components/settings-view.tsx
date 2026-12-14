@@ -18,6 +18,7 @@ import {
 
 import { deleteTag } from "@/app/actions";
 import { ActionForm } from "@/components/action-form";
+import { DEFAULT_FONT, FONT_OPTIONS, useFont } from "@/components/font-provider";
 import { HeaderBreadcrumb } from "@/components/header-slots";
 import { SubmitButton } from "@/components/submit-button";
 import { TagBadge } from "@/components/tag-badge";
@@ -25,6 +26,7 @@ import { useTheme } from "@/components/theme-provider";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Card,
   CardContent,
@@ -154,6 +156,7 @@ export function SettingsView({
 }: SettingsViewProps) {
   const router = useRouter();
   const { theme, setTheme } = useTheme();
+  const { font, setFont } = useFont();
   const { defaultPriority, defaultTagId, setDefaultPriority, setDefaultTagId } = useTaskDefaults();
   const { weekStartsOn, setWeekStartsOn } = useWeekStartsOn();
 
@@ -240,7 +243,7 @@ export function SettingsView({
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto">
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="max-md:pb-(--dock-clearance)">
       <Tabs defaultValue="general" className="w-full p-4 md:p-6">
         <TabsList>
           <TabsTrigger value="general">General</TabsTrigger>
@@ -631,6 +634,43 @@ export function SettingsView({
             </div>
           </CardContent>
         </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>Font</CardTitle>
+            <CardDescription>
+              Choose the typeface used across the app — saved on this device.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="inline-flex rounded-lg border border-border/60 p-1">
+              {FONT_OPTIONS.map((option) => {
+                const active = font === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => setFont(option.value)}
+                    // Each label previews its own typeface.
+                    style={{ fontFamily: `var(${option.cssVar}), sans-serif` }}
+                    className={cn(
+                      "flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+                      active
+                        ? "bg-primary text-primary-foreground"
+                        : "text-muted-foreground hover:text-foreground",
+                    )}
+                    aria-pressed={active}
+                  >
+                    {option.label}
+                    {option.value === DEFAULT_FONT ? (
+                      <span className="text-xs font-normal opacity-70">(default)</span>
+                    ) : null}
+                  </button>
+                );
+              })}
+            </div>
+          </CardContent>
+        </Card>
       </div>
         </TabsContent>
 
@@ -640,7 +680,7 @@ export function SettingsView({
       </div>
         </TabsContent>
       </Tabs>
-      </div>
+      </ScrollArea>
     </div>
   );
 }
