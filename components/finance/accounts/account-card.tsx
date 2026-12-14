@@ -35,6 +35,7 @@ function NetChange({ value }: { value: number }) {
 export type AccountCardActions = {
   onEdit: (account: AccountCardData) => void;
   onReconcile: (account: AccountCardData) => void;
+  onTransfer: (account: AccountCardData) => void;
 };
 
 function CardMenu({ account, actions }: { account: AccountCardData; actions: AccountCardActions }) {
@@ -58,7 +59,7 @@ function CardMenu({ account, actions }: { account: AccountCardData; actions: Acc
             <Plus />
             Add transaction
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => openAdd({ kind: "transfer", accountId: account.id })}>
+          <DropdownMenuItem onClick={() => actions.onTransfer(account)}>
             <ArrowLeftRight />
             Transfer
           </DropdownMenuItem>

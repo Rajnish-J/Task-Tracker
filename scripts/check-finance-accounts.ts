@@ -4,6 +4,8 @@
 //   - the first account becomes the default account when none is set;
 //   - reordering saves the order and refuses accounts that aren't the user's;
 //   - the total across accounts equals the ledger's total closing;
+//   - a transfer moves both accounts by the amount and leaves the total, income
+//     and spent alone, and archived accounts can't take part in one;
 //   - an opening balance of ₹4,750 on 2026-08-01 makes August's carried
 //     forward ₹4,750, and the opening date can't pass the first transaction.
 // Works inside one temporary user (finance-accounts-<id>@example.invalid) whose
@@ -18,7 +20,7 @@ import { financeAccounts, financeCategories, financeSettings, financeTransaction
 import { buildAccountsOverview } from "@/lib/finance/accounts";
 import { FinanceValidationError } from "@/lib/finance/errors";
 import { getLedgerForUser } from "@/lib/finance/ledger-queries";
-import { createAccountCore, reorderAccountsCore, updateAccountCore } from "@/lib/finance/mutations";
+import { createAccountCore, createTransactionCore, reorderAccountsCore, updateAccountCore } from "@/lib/finance/mutations";
 
 let failures = 0;
 
@@ -111,6 +113,23 @@ async function run(userId: string) {
   await updateAccountCore(userId, { ...base, id: cash.id, name: "Cash", type: "cash", openingBalanceMinor: -50_00, openingDate: null });
   const cleared = await getLedgerForUser(db, userId, { from: "2026-09", to: CURRENT, accountIds: [cash.id], currentMonth: CURRENT });
   report(cleared.byAccount[cash.id][0].opening === -50_00, "a negative opening with no date counts from the first transaction", String(cleared.byAccount[cash.id][0].opening));
+
+  // --- Transfer (FT-ACCT-03) ------------------------------------------------------------
+  const month = () => getLedgerForUser(db, userId, { from: CURRENT, to: CURRENT, currentMonth: CURRENT });
+  const beforeTransfer = await month();
+  await createTransactionCore(userId, { kind: "transfer", accountId: bank.id, toAccountId: cash.id, amountMinor: 500_00, occurredOn: "2026-12-05", description: "Cash conversion" });
+  const afterTransfer = await month();
+  const [t0, t1] = [beforeTransfer.total[0], afterTransfer.total[0]];
+  report(t1.closing === t0.closing, "after a transfer the total balance is unchanged");
+  report(afterTransfer.byAccount[bank.id][0].closing === beforeTransfer.byAccount[bank.id][0].closing - 500_00, "the From account falls by the amount");
+  report(afterTransfer.byAccount[cash.id][0].closing === beforeTransfer.byAccount[cash.id][0].closing + 500_00, "the To account rises by the amount");
+  report(t1.income === t0.income && t1.expense === t0.expense, "the month's income and spent are unchanged");
+
+  await db.update(financeAccounts).set({ archivedAt: new Date() }).where(eq(financeAccounts.id, savings.id));
+  const toArchived = await rejects(createTransactionCore(userId, { kind: "transfer", accountId: bank.id, toAccountId: savings.id, amountMinor: 1_00, occurredOn: "2026-12-06" }));
+  const fromArchived = await rejects(createTransactionCore(userId, { kind: "transfer", accountId: savings.id, toAccountId: bank.id, amountMinor: 1_00, occurredOn: "2026-12-06" }));
+  report(toArchived?.fieldErrors.toAccountId !== undefined && fromArchived?.fieldErrors.accountId !== undefined, "a transfer to or from an archived account is refused");
+  await db.update(financeAccounts).set({ archivedAt: null }).where(eq(financeAccounts.id, savings.id));
 }
 
 async function main() {

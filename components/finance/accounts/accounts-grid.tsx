@@ -12,19 +12,23 @@ import {
   type DragEndEvent,
 } from "@dnd-kit/core";
 import { rectSortingStrategy, SortableContext, sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { Plus } from "lucide-react";
+import { ArrowLeftRight, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { reorderAccounts } from "@/app/finance-actions";
 import { AccountCard, type AccountCardActions } from "@/components/finance/accounts/account-card";
 import { AccountDialog } from "@/components/finance/accounts/account-dialog";
+import { TransferDialog } from "@/components/finance/accounts/transfer-dialog";
 import { ReconcileBalanceDialog } from "@/components/finance/reconcile-balance-dialog";
 import { Button } from "@/components/ui/button";
 import { moveInOrder, type AccountCardData } from "@/lib/finance/accounts";
 import { formatMoney } from "@/lib/finance/money";
 import { cn } from "@/lib/utils";
 
-type Dialog = { type: "edit"; account: AccountCardData | null } | { type: "reconcile"; account: AccountCardData };
+type Dialog =
+  | { type: "edit"; account: AccountCardData | null }
+  | { type: "reconcile"; account: AccountCardData }
+  | { type: "transfer"; account: AccountCardData | null };
 
 // The accounts grid (spec 7 FT-ACCT-01): cards in the user's order, a total
 // row, "+ Add account" and drag to reorder (pointer or keyboard).
@@ -65,6 +69,7 @@ export function AccountsGrid({
     () => ({
       onEdit: (account) => open({ type: "edit", account }),
       onReconcile: (account) => open({ type: "reconcile", account }),
+      onTransfer: (account) => open({ type: "transfer", account }),
     }),
     [open],
   );
@@ -100,10 +105,18 @@ export function AccountsGrid({
             {totalNetChange === 0 ? "No change this month" : `${formatMoney(totalNetChange, { sign: true })} this month`}
           </p>
         </div>
-        <Button onClick={() => open({ type: "edit", account: null })}>
-          <Plus />
-          Add account
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          {items.length >= 2 ? (
+            <Button variant="outline" onClick={() => open({ type: "transfer", account: null })}>
+              <ArrowLeftRight />
+              Transfer
+            </Button>
+          ) : null}
+          <Button onClick={() => open({ type: "edit", account: null })}>
+            <Plus />
+            Add account
+          </Button>
+        </div>
       </div>
 
       {items.length === 0 ? (
@@ -129,6 +142,17 @@ export function AccountsGrid({
         <AccountDialog
           key={dialogKey}
           account={dialog.account}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog?.type === "transfer" ? (
+        <TransferDialog
+          key={dialogKey}
+          accounts={items.map(({ id, name, balance }) => ({ id, name, balance }))}
+          fromId={dialog.account?.id}
+          today={today}
           onOpenChange={(isOpen) => {
             if (!isOpen) setDialog(null);
           }}
