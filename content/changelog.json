@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.17.0",
+    "date": "2026-12-14",
+    "badge": "New",
+    "title": "Merge pull request #191 from Rajnish-J/feat/health-tracker",
+    "commit": "f9ad517"
+  },
+  {
     "version": "0.16.0",
     "date": "2026-09-14",
     "badge": "New",
