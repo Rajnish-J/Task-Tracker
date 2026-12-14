@@ -9,7 +9,7 @@ import { getHealthUserId } from "@/lib/health/session";
 import { checkActivityConsistency, describeActivity } from "@/lib/health/activity";
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
 import { HEALTH_LIMITS, type FoodImportFormat, type Sex } from "@/lib/health/constants";
-import { getHealthProfile, getLastMealOfType } from "@/lib/health/data";
+import { getFoodDetail, getHealthProfile, getLastMealOfType, type FoodDetail } from "@/lib/health/data";
 import {
   toActionFailure,
   unknownActionFailure,
@@ -32,6 +32,8 @@ import {
   addWaterCore,
   applyRecalculatedTargetsCore,
   createCustomFoodCore,
+  deleteCustomFoodCore,
+  updateFoodCore,
   createMealLogCore,
   repeatMealsCore,
   type RepeatedMeals,
@@ -62,7 +64,7 @@ import {
   waterLogSchema,
   bodyMetricSchema,
   updateFoodEntrySchema,
-  foodItemSchema,
+  parseFoodForm,
   cuidSchema,
   formDataToObject,
   mealLogSchema,
@@ -261,15 +263,61 @@ export async function applyRecalculatedTargets(): Promise<HealthActionResult<Hea
 // comma-separated field; source and owner are never taken from the form.
 export async function createCustomFood(formData: FormData): Promise<HealthActionResult<FoodSearchResult>> {
   const userId = await getHealthUserId();
-  const raw = formDataToObject(formData);
-  const aliases = typeof raw.aliases === "string" ? raw.aliases.split(/[,;|]/).map((alias) => alias.trim()).filter(Boolean) : [];
-  const parsed = foodItemSchema.safeParse({ ...raw, aliases, source: null, sourceRef: null });
+  const parsed = parseFoodForm(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
 
   try {
     const food = await createCustomFoodCore(userId, parsed.data);
-    revalidatePath("/health/settings/foods");
+    revalidateFoods();
     return { ok: true, data: food };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+function revalidateFoods() {
+  revalidatePath("/health/settings/foods", "layout");
+}
+
+// Everything the edit form prefills: all nutrients, aliases and servings.
+export async function getFoodForEdit(foodItemId: string): Promise<HealthActionResult<FoodDetail>> {
+  await getHealthUserId();
+  const id = cuidSchema("That food no longer exists.").safeParse(foodItemId);
+  if (!id.success) return invalid({}, "That food no longer exists.");
+  const food = await getFoodDetail(id.data);
+  return food ? { ok: true, data: food } : invalid({}, "That food no longer exists.");
+}
+
+// Corrects a food. A catalog food is shared, so the change is seen by every
+// user; past meals keep the values they were logged with.
+export async function updateFood(formData: FormData): Promise<HealthActionResult<FoodSearchResult>> {
+  const userId = await getHealthUserId();
+  const raw = formDataToObject(formData);
+  const id = cuidSchema("That food no longer exists.").safeParse(raw.foodItemId);
+  if (!id.success) return invalid({}, "That food no longer exists.");
+  const parsed = parseFoodForm(raw);
+  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+
+  try {
+    const food = await updateFoodCore(userId, id.data, parsed.data);
+    revalidateFoods();
+    revalidateHealth();
+    return { ok: true, data: food };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// Deletes one of the user's own foods. Logged entries keep their snapshot.
+export async function deleteCustomFood(foodItemId: string): Promise<HealthActionResult> {
+  const userId = await getHealthUserId();
+  const id = cuidSchema("That food no longer exists.").safeParse(foodItemId);
+  if (!id.success) return invalid({}, "That food no longer exists.");
+  try {
+    await deleteCustomFoodCore(userId, id.data);
+    revalidateFoods();
+    revalidateHealth();
+    return { ok: true, data: undefined };
   } catch (error) {
     return fromMutationError(error);
   }

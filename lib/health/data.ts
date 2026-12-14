@@ -25,7 +25,7 @@ import {
   type HealthProfile,
   type MealLog,
 } from "@/lib/db/schema";
-import type { FoodBaseUnit, FoodCategory, FoodEntryUnit, HealthRange, MealType } from "@/lib/health/constants";
+import type { FoodBaseUnit, FoodCategory, FoodDiet, FoodEntryUnit, FoodServing, HealthRange, MealType } from "@/lib/health/constants";
 import {
   buildDashboardData,
   dashboardLoadFrom,
@@ -33,9 +33,10 @@ import {
   type HealthDashboardData,
 } from "@/lib/health/dashboard";
 import { escapeLike, normalizeSearchQuery, type FoodSearchResult } from "@/lib/health/food-ranking";
+import { foodResultColumns, toFoodResult } from "@/lib/health/food-search";
 import { eachDayIso } from "@/lib/health/dates";
 import { HEALTH_METRICS, type HealthMetricKey } from "@/lib/health/metrics";
-import { NUTRIENT_KEYS, pickNutrients, type NutrientKey, type Nutrients } from "@/lib/health/nutrients";
+import { NUTRIENT_KEYS, pickNutrients, providedNutrientKeys, type NutrientKey, type Nutrients } from "@/lib/health/nutrients";
 import {
   summarizeNutrition,
   type MealForEdit,
@@ -194,20 +195,7 @@ export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[
 
   const rows = await db
     .select({
-      id: foodItems.id,
-      name: foodItems.name,
-      brand: foodItems.brand,
-      category: foodItems.category,
-      baseUnit: foodItems.baseUnit,
-      servingLabel: foodItems.servingLabel,
-      servingSizeG: foodItems.servingSizeG,
-      calories: foodItems.calories,
-      proteinG: foodItems.proteinG,
-      carbsG: foodItems.carbsG,
-      sugarG: foodItems.sugarG,
-      fatG: foodItems.fatG,
-      fiberG: foodItems.fiberG,
-      ownerUserId: foodItems.ownerUserId,
+      ...foodResultColumns,
       lastQuantity: recent.quantity,
       lastUnit: recent.unit,
     })
@@ -218,11 +206,8 @@ export const getRecentFoods = cache(async (limit = 5): Promise<FoodSearchResult[
     .orderBy(desc(recent.lastAt))
     .limit(limit);
 
-  return rows.map(({ ownerUserId, lastQuantity, lastUnit, ...row }) => ({
-    ...row,
-    category: row.category as FoodCategory,
-    baseUnit: row.baseUnit as FoodBaseUnit,
-    isCustom: ownerUserId !== null,
+  return rows.map(({ lastQuantity, lastUnit, ...row }) => ({
+    ...toFoodResult(row),
     lastUsed: { quantity: lastQuantity, unit: lastUnit as FoodEntryUnit },
   }));
 });
@@ -244,6 +229,7 @@ export const getFoodCatalogPage = cache(
   async (filters: {
     query: string | null;
     category: FoodCategory | null;
+    diet?: FoodDiet | null;
     scope: FoodCatalogScope;
     page: number;
     pageSize: number;
@@ -259,6 +245,7 @@ export const getFoodCatalogPage = cache(
     const where = and(
       visible,
       filters.category ? eq(foodItems.category, filters.category) : undefined,
+      filters.diet ? eq(foodItems.diet, filters.diet) : undefined,
       query ? sql`${foodItems.searchText} ilike ${`%${escapeLike(query)}%`} escape '\\'` : undefined,
     );
 
@@ -267,22 +254,7 @@ export const getFoodCatalogPage = cache(
     const page = Math.min(Math.max(1, filters.page), pageCount);
 
     const rows = await db
-      .select({
-        id: foodItems.id,
-        name: foodItems.name,
-        brand: foodItems.brand,
-        category: foodItems.category,
-        baseUnit: foodItems.baseUnit,
-        servingLabel: foodItems.servingLabel,
-        servingSizeG: foodItems.servingSizeG,
-        calories: foodItems.calories,
-        proteinG: foodItems.proteinG,
-        carbsG: foodItems.carbsG,
-        sugarG: foodItems.sugarG,
-        fatG: foodItems.fatG,
-        fiberG: foodItems.fiberG,
-        ownerUserId: foodItems.ownerUserId,
-      })
+      .select(foodResultColumns)
       .from(foodItems)
       .where(where)
       .orderBy(asc(foodItems.nameNormalized), asc(foodItems.brand), asc(foodItems.id))
@@ -290,12 +262,7 @@ export const getFoodCatalogPage = cache(
       .offset((page - 1) * filters.pageSize);
 
     return {
-      rows: rows.map(({ ownerUserId, ...row }) => ({
-        ...row,
-        category: row.category as FoodCategory,
-        baseUnit: row.baseUnit as FoodBaseUnit,
-        isCustom: ownerUserId !== null,
-      })),
+      rows: rows.map(toFoodResult),
       total,
       page,
       pageCount,
@@ -320,6 +287,13 @@ export type FoodDetail = {
   sourceRef: string | null;
   isVerified: boolean;
   isCustom: boolean;
+  aliases: string[];
+  diet: FoodDiet | null;
+  servings: FoodServing[];
+  // Nutrients with real data, in NUTRIENT_KEYS order. The rest are hidden.
+  providedNutrients: NutrientKey[];
+  // When someone last corrected the values in the app (ISO), or null.
+  editedAt: string | null;
   nutrients: Nutrients;
 };
 
@@ -347,6 +321,11 @@ export const getFoodDetail = cache(async (foodItemId: string): Promise<FoodDetai
     sourceRef: food.sourceRef,
     isVerified: food.isVerified,
     isCustom: food.ownerUserId !== null,
+    aliases: food.aliases ?? [],
+    diet: (food.diet as FoodDiet | null) ?? null,
+    servings: food.servings ?? [],
+    providedNutrients: providedNutrientKeys(food.providedNutrients),
+    editedAt: food.editedAt?.toISOString() ?? null,
     nutrients: pickNutrients(food),
   };
 });
@@ -377,6 +356,8 @@ const entryFoodColumns = {
   foodFiberG: foodItems.fiberG,
   foodName: foodItems.name,
   foodBrand: foodItems.brand,
+  foodDiet: foodItems.diet,
+  foodServings: foodItems.servings,
 };
 
 type EntryFoodColumns = { [K in keyof typeof entryFoodColumns]: unknown };
@@ -399,6 +380,8 @@ function toEntryFood(row: EntryFoodColumns, userId: string): EntryFood {
     fatG: row.foodFatG as number,
     fiberG: row.foodFiberG as number,
     isCustom: row.foodOwner !== null,
+    diet: (row.foodDiet as FoodDiet | null) ?? null,
+    servings: (row.foodServings as FoodServing[] | null) ?? null,
   };
 }
 

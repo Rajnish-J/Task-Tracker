@@ -7,7 +7,9 @@
 //                                 custom-food unique index
 //   0008_health_activity.sql      ActivityLog.caloriesBurnedManual + bounded
 //                                 range and steps-or-duration CHECKs
-// 0005–0007 are additive (0007 only relaxes a NOT NULL). 0008 tightens
+//   0009_health_food_details.sql  FoodItem aliases, diet, servings,
+//                                 providedNutrients, editedAt/editedByUserId
+// 0005–0007 and 0009 are additive (0007 only relaxes a NOT NULL). 0008 tightens
 // ActivityLog's CHECKs: it fails, changing nothing, if an existing row breaks
 // them (durationMin 0, or neither steps nor duration); fix those rows first.
 // No task-tracker table is altered, so existing users/projects/tasks are untouched.
@@ -29,6 +31,10 @@
 //   ALTER TABLE "ActivityLog" ADD CONSTRAINT "ActivityLog_values_nonnegative_check" CHECK (
 //     ("steps" is null or "steps" >= 0) and ("durationMin" is null or "durationMin" >= 0)
 //     and ("distanceKm" is null or "distanceKm" >= 0) and ("caloriesBurned" is null or "caloriesBurned" >= 0));
+// Rollback 0009 only:
+//   ALTER TABLE "FoodItem" DROP COLUMN IF EXISTS "aliases", DROP COLUMN IF EXISTS "diet",
+//     DROP COLUMN IF EXISTS "servings", DROP COLUMN IF EXISTS "providedNutrients",
+//     DROP COLUMN IF EXISTS "editedAt", DROP COLUMN IF EXISTS "editedByUserId";
 // Rollback everything (drop in dependency order; keep pg_trgm if anything else uses it):
 //   DROP TABLE IF EXISTS "FoodEntry", "MealLog", "FoodImportBatch", "FoodItem",
 //     "WaterLog", "ActivityLog", "BodyMetric", "HealthProfile";
@@ -46,6 +52,7 @@ const MIGRATIONS = [
   new URL("../drizzle/0006_health_targets_basis.sql", import.meta.url),
   new URL("../drizzle/0007_health_food_import.sql", import.meta.url),
   new URL("../drizzle/0008_health_activity.sql", import.meta.url),
+  new URL("../drizzle/0009_health_food_details.sql", import.meta.url),
 ];
 
 // Postgres SQLSTATEs meaning "this object is already there".

@@ -173,7 +173,7 @@ export function HealthSettingsView({ data }: { data: HealthSettingsData }) {
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods/all" />}>
               <Apple />
-              Browse foods
+              Manage foods
             </Button>
             <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
               <Upload />

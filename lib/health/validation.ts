@@ -31,7 +31,7 @@ import { checkActivityConsistency } from "./activity";
 import { addDaysIso, isIsoDate } from "./dates";
 import { logDateIssue } from "./rules";
 import type { FieldErrors } from "./errors";
-import { normalizeFoodName } from "./food-text";
+import { normalizeFoodName, pieceLabel } from "./food-text";
 import { NUTRIENT_KEYS, NUTRIENTS, type NutrientKey, type Nutrients } from "./nutrients";
 
 // The health schema catalog (spec 10 HT-VALID-01): every health input is
@@ -476,6 +476,7 @@ export const foodItemSchema = z
             .min(FOOD.servingSize.min, "Serving amounts must be more than 0.")
             .max(FOOD.servingSize.max, `Serving amounts can't be more than ${FOOD.servingSize.max.toLocaleString("en-US")}.`),
         }),
+        { error: "Servings must be a list." },
       )
       .max(FOOD.maxServings, `Use at most ${FOOD.maxServings} servings.`)
       .nullable()
@@ -503,6 +504,54 @@ export const foodItemSchema = z
   });
 
 export type FoodItemValues = z.output<typeof foodItemSchema>;
+
+// The food form (create or edit). Aliases arrive as one comma-separated field
+// and servings as JSON in one hidden field; the first serving becomes the
+// piece size. A blank nutrient field means "no data": it's stored as 0 but
+// left out of providedNutrients, so the food's page hides it. Source and owner
+// are never read from the form.
+export function parseFoodForm(raw: Record<string, unknown>) {
+  const aliases =
+    typeof raw.aliases === "string" ? raw.aliases.split(/[,;|]/).map((alias) => alias.trim()).filter(Boolean) : [];
+
+  let servings: unknown = null;
+  if (typeof raw.servings === "string" && raw.servings.trim() !== "") {
+    try {
+      const list: unknown = JSON.parse(raw.servings);
+      servings = Array.isArray(list)
+        ? list
+            .map((item) => {
+              const record = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+              return {
+                label: typeof record.label === "string" ? record.label : "",
+                amountG: toNumber(record.amountG),
+              };
+            })
+            // A row left completely empty is ignored, not an error.
+            .filter((item) => item.label.trim() !== "" || item.amountG !== undefined)
+        : list;
+    } catch {
+      servings = "invalid";
+    }
+  }
+  const first = Array.isArray(servings) ? (servings[0] as { label: string; amountG: unknown } | undefined) : undefined;
+
+  const providedNutrients = NUTRIENT_KEYS.filter((key) => {
+    const value = raw[key];
+    return typeof value === "string" ? value.trim() !== "" : value !== undefined && value !== null;
+  });
+
+  return foodItemSchema.safeParse({
+    ...raw,
+    aliases,
+    servings: Array.isArray(servings) && servings.length === 0 ? null : servings,
+    servingLabel: first ? pieceLabel(first.label) : null,
+    servingSizeG: first ? first.amountG : null,
+    providedNutrients,
+    source: null,
+    sourceRef: null,
+  });
+}
 
 // A food whose every nutrient is 0 is allowed but probably a data mistake.
 export function hasAllZeroNutrients(values: Partial<Record<NutrientKey, unknown>>): boolean {

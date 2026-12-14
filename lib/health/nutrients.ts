@@ -82,6 +82,13 @@ export function zeroNutrients(): Nutrients {
   return Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, 0])) as Nutrients;
 }
 
+// The nutrients a food has real data for, in NUTRIENT_KEYS order. A stored
+// list of null (rows from before providedNutrients existed) means all of them.
+export function providedNutrientKeys(stored: readonly string[] | null | undefined): NutrientKey[] {
+  if (!stored) return [...NUTRIENT_KEYS];
+  return NUTRIENT_KEYS.filter((key) => key === "calories" || stored.includes(key));
+}
+
 export function pickNutrients(source: Partial<Record<NutrientKey, number | null | undefined>>): Nutrients {
   return Object.fromEntries(NUTRIENT_KEYS.map((key) => [key, source[key] ?? 0])) as Nutrients;
 }

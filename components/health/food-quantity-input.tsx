@@ -41,6 +41,22 @@ function defaultsFor(
   return food.servingSizeG ? { quantity: "1", unit: "piece" } : { quantity: "100", unit: food.baseUnit };
 }
 
+type Chip = { label: string; quantity: string; unit: FoodEntryUnit };
+
+const COMPACT_SERVING_CHIPS = 4;
+
+// One quick pick per named serving. A serving that is a whole number of the
+// food's pieces is logged in pieces ("2 idlis" → 2 piece), others by weight.
+function servingChipsFor(food: FoodSearchResult): Chip[] {
+  return (food.servings ?? []).map((serving) => {
+    const pieces = food.servingSizeG ? serving.amountG / food.servingSizeG : Number.NaN;
+    const whole = Math.round(pieces);
+    return Number.isFinite(pieces) && whole >= 1 && Math.abs(pieces - whole) < 1e-6
+      ? { label: serving.label, quantity: String(whole), unit: "piece" as const }
+      : { label: serving.label, quantity: String(serving.amountG), unit: food.baseUnit };
+  });
+}
+
 function parseQuantity(text: string): number {
   return text.trim() === "" ? Number.NaN : Number(text);
 }
@@ -61,7 +77,8 @@ export function FoodQuantityInput({
   initial?: { quantity: number; unit: FoodEntryUnit };
   // Restrict the unit choice (e.g. an entry whose food left the catalog).
   units?: readonly FoodEntryUnit[];
-  // Hide the quick chips and shrink the preview (meal composer rows).
+  // Only the food's own servings as quick chips, and a smaller preview
+  // (meal composer rows).
   compact?: boolean;
   idPrefix?: string;
   className?: string;
@@ -89,14 +106,23 @@ export function FoodQuantityInput({
       : []),
   ].filter((item) => !units || units.includes(item.value as FoodEntryUnit));
 
-  const chips: { label: string; quantity: string; unit: FoodEntryUnit }[] = compact
-    ? []
-    : [
-        { label: `50 ${food.baseUnit}`, quantity: "50", unit: food.baseUnit },
-        { label: `100 ${food.baseUnit}`, quantity: "100", unit: food.baseUnit },
-        ...(food.servingSizeG ? [{ label: food.servingLabel || "1 piece", quantity: "1", unit: "piece" as const }] : []),
-        ...(food.servingSizeG ? [{ label: "2 pieces", quantity: "2", unit: "piece" as const }] : []),
-      ].filter((chip) => !units || units.includes(chip.unit));
+  // A food's named servings ("1 idli (40 g)", "1 bowl (150 g)") come first;
+  // compact rows show only those.
+  const servingChips = servingChipsFor(food).slice(0, compact ? COMPACT_SERVING_CHIPS : undefined);
+  const chips: Chip[] = (
+    servingChips.length > 0
+      ? compact
+        ? servingChips
+        : [...servingChips, { label: `100 ${food.baseUnit}`, quantity: "100", unit: food.baseUnit }]
+      : compact
+        ? []
+        : [
+            { label: `50 ${food.baseUnit}`, quantity: "50", unit: food.baseUnit },
+            { label: `100 ${food.baseUnit}`, quantity: "100", unit: food.baseUnit },
+            ...(food.servingSizeG ? [{ label: food.servingLabel || "1 piece", quantity: "1", unit: "piece" as const }] : []),
+            ...(food.servingSizeG ? [{ label: "2 pieces", quantity: "2", unit: "piece" as const }] : []),
+          ]
+  ).filter((chip) => !units || units.includes(chip.unit));
 
   const set = (patch: Partial<{ quantity: string; unit: FoodEntryUnit }>) => setState((prev) => ({ ...prev, ...patch }));
   const quantityId = `${idPrefix}-quantity`;
@@ -141,11 +167,11 @@ export function FoodQuantityInput({
           </Select>
         </div>
         <div className="flex flex-wrap gap-1.5 pb-0.5">
-          {chips.map((chip) => {
+          {chips.map((chip, index) => {
             const active = chip.quantity === state.quantity && chip.unit === state.unit;
             return (
               <button
-                key={chip.label}
+                key={`${index}-${chip.label}`}
                 type="button"
                 aria-pressed={active}
                 onClick={() => set({ quantity: chip.quantity, unit: chip.unit })}

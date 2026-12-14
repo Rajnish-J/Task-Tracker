@@ -8,7 +8,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { FOOD_CATEGORY_LABELS, FOOD_CATEGORY_VALUES, type FoodCategory } from "@/lib/health/constants";
+import {
+  FOOD_CATEGORY_LABELS,
+  FOOD_CATEGORY_VALUES,
+  FOOD_DIET_LABELS,
+  FOOD_DIET_VALUES,
+  type FoodCategory,
+  type FoodDiet,
+} from "@/lib/health/constants";
 import {
   getFoodCatalogPage,
   getFoodDetail,
@@ -22,8 +29,9 @@ import { getHealthToday } from "@/lib/health/today";
 import { cn } from "@/lib/utils";
 
 // Settings → Food catalog → All foods: every food the user can log (the shared
-// catalog plus their custom foods), searchable and filterable. Clicking a
-// food opens its full nutrient breakdown (?food=<id>).
+// catalog plus their custom foods), searchable and filterable by owner,
+// diet and category. Clicking a food opens its nutrient breakdown
+// (?food=<id>), where it can also be edited.
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
@@ -35,7 +43,7 @@ const SCOPES: { value: FoodCatalogScope; label: string }[] = [
   { value: "custom", label: "My foods" },
 ];
 
-type Filters = { q: string; category: FoodCategory | null; scope: FoodCatalogScope; page: number };
+type Filters = { q: string; category: FoodCategory | null; diet: FoodDiet | null; scope: FoodCatalogScope; page: number };
 
 function first(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -43,11 +51,13 @@ function first(value: string | string[] | undefined): string | undefined {
 
 function parseFilters(params: Record<string, string | string[] | undefined>): Filters {
   const category = first(params.category);
+  const diet = first(params.diet);
   const scope = first(params.scope);
   const page = Number.parseInt(first(params.page) ?? "1", 10);
   return {
     q: (first(params.q) ?? "").slice(0, 80),
     category: FOOD_CATEGORY_VALUES.includes(category as FoodCategory) ? (category as FoodCategory) : null,
+    diet: FOOD_DIET_VALUES.includes(diet as FoodDiet) ? (diet as FoodDiet) : null,
     scope: SCOPES.some((s) => s.value === scope) ? (scope as FoodCatalogScope) : "all",
     page: Number.isFinite(page) && page > 0 ? page : 1,
   };
@@ -60,6 +70,7 @@ function hrefFor(filters: Filters, patch: Partial<Filters> & { food?: string }):
   const params = new URLSearchParams();
   if (next.q) params.set("q", next.q);
   if (next.category) params.set("category", next.category);
+  if (next.diet) params.set("diet", next.diet);
   if (next.scope !== "all") params.set("scope", next.scope);
   if (next.page > 1) params.set("page", String(next.page));
   if (patch.food) params.set("food", patch.food);
@@ -76,6 +87,7 @@ export async function FoodBrowserPage({ searchParams }: { searchParams: SearchPa
     getFoodCatalogPage({
       query: filters.q || null,
       category: filters.category,
+      diet: filters.diet,
       scope: filters.scope,
       page: filters.page,
       pageSize: PAGE_SIZE,
@@ -87,19 +99,20 @@ export async function FoodBrowserPage({ searchParams }: { searchParams: SearchPa
   const shown = { ...filters, page: catalog.page };
   const firstRow = catalog.total === 0 ? 0 : (catalog.page - 1) * catalog.pageSize + 1;
   const lastRow = Math.min(catalog.total, catalog.page * catalog.pageSize);
-  const filtered = Boolean(filters.q || filters.category || filters.scope !== "all");
+  const filtered = Boolean(filters.q || filters.category || filters.diet || filters.scope !== "all");
 
   return (
     <>
       <HealthHeader
         title="All foods"
-        description="Every food you can log. Pick one to see its nutrients, vitamins and minerals."
+        description="Every food you can log. Pick one to see its nutrients, or to correct them."
         breadcrumb={{ label: "All foods", parent: { label: "Food catalog", href: "/health/settings/foods" } }}
         showRange={false}
       />
       <div className="space-y-4">
         <Form action={PATH} className="flex gap-2" role="search">
           {filters.category ? <input type="hidden" name="category" value={filters.category} /> : null}
+          {filters.diet ? <input type="hidden" name="diet" value={filters.diet} /> : null}
           {filters.scope !== "all" ? <input type="hidden" name="scope" value={filters.scope} /> : null}
           <div className="relative flex-1">
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -127,6 +140,18 @@ export async function FoodBrowserPage({ searchParams }: { searchParams: SearchPa
               href: hrefFor(filters, { scope: scope.value }),
               active: filters.scope === scope.value,
             }))}
+          />
+          <FilterChips
+            label="Diet"
+            items={[
+              { key: "any", label: "Any", href: hrefFor(filters, { diet: null }), active: !filters.diet },
+              ...FOOD_DIET_VALUES.map((diet) => ({
+                key: diet,
+                label: FOOD_DIET_LABELS[diet],
+                href: hrefFor(filters, { diet }),
+                active: filters.diet === diet,
+              })),
+            ]}
           />
           <FilterChips
             label="Category"
@@ -244,6 +269,14 @@ function FoodRow({ food, href }: { food: FoodSearchResult; href: string }) {
       >
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-2 truncate text-sm font-medium">
+            {food.diet ? (
+              <span
+                className={cn("size-2 shrink-0 rounded-full", food.diet === "veg" ? "bg-emerald-500" : "bg-rose-500")}
+                role="img"
+                aria-label={FOOD_DIET_LABELS[food.diet]}
+                title={FOOD_DIET_LABELS[food.diet]}
+              />
+            ) : null}
             <span className="truncate">{food.name}</span>
             {food.isCustom ? (
               <Badge variant="secondary" className="shrink-0">

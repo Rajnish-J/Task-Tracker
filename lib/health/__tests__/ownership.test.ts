@@ -86,7 +86,8 @@ describe("write core (lib/health/mutations.ts)", () => {
   it("scopes every UPDATE and DELETE by userId", () => {
     const statements = source.match(/\.(update|delete)\(\w+\)[\s\S]*?;/g) ?? [];
     expect(statements.length).toBeGreaterThan(10);
-    const unscoped = statements.filter((statement) => !/\.userId, userId\)/.test(statement));
+    // FoodItem's owner column is ownerUserId (null for the shared catalog).
+    const unscoped = statements.filter((statement) => !/\.(userId|ownerUserId), userId\)/.test(statement));
     expect(unscoped).toEqual([]);
   });
 

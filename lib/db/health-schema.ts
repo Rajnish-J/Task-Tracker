@@ -29,6 +29,7 @@ import {
   MEAL_TYPE_VALUES,
   SEX_VALUES,
   UNIT_SYSTEM_VALUES,
+  type FoodServing,
 } from "../health/constants";
 import { user } from "./schema";
 
@@ -227,6 +228,18 @@ export const foodItems = pgTable(
     ownerUserId: text("ownerUserId").references(() => user.id, { onDelete: "cascade" }),
     // buildFoodSearchText(name, brand, aliases) from lib/health/food-text.ts.
     searchText: text("searchText").notNull(),
+    // Migration 0009. Other names for the food (also folded into searchText).
+    aliases: text("aliases").array(),
+    diet: text("diet"), // FoodDiet (Zod only), null when unknown
+    // Named portions [{ label, amountG }]; the first mirrors servingLabel/servingSizeG.
+    servings: jsonb("servings").$type<FoodServing[]>(),
+    // NutrientKeys the source gave a value for. NULL = every nutrient is real
+    // data (rows from before 0009); the UI hides the rest instead of showing 0.
+    providedNutrients: text("providedNutrients").array(),
+    // Set when someone corrects the row in the app. Imports never overwrite
+    // an edited row, so re-running a seed keeps the correction.
+    editedAt: timestamp("editedAt", { mode: "date" }),
+    editedByUserId: text("editedByUserId").references(() => user.id, { onDelete: "set null" }),
     ...timestamps(),
   },
   (table) => [

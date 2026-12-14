@@ -2,12 +2,12 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, History, Plus, Trash2, Utensils } from "lucide-react";
+import { AlertCircle, History, Pencil, Plus, Trash2, Utensils } from "lucide-react";
 import { toast } from "sonner";
 
 import { createMeal, getLastMeal, updateMeal } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
-import { CustomFoodDialog } from "@/components/health/custom-food-dialog";
+import { CustomFoodDialog, EditFoodDialog } from "@/components/health/custom-food-dialog";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { FoodQuantityInput, type FoodQuantityValue } from "@/components/health/food-quantity-input";
 import { FoodSearchCombobox } from "@/components/health/food-search-combobox";
@@ -68,6 +68,9 @@ type Action =
   | { type: "remove"; rowId: string }
   | { type: "food"; rowId: string; food: FoodSearchResult | null }
   | { type: "value"; rowId: string; value: FoodQuantityValue }
+  // A food was edited: every row using it takes the new values and keeps its
+  // quantity (the preview recomputes).
+  | { type: "refreshFood"; food: FoodSearchResult }
   | { type: "reset"; rows: Row[] };
 
 const newRow = (): Row => ({ rowId: crypto.randomUUID(), food: null, value: null });
@@ -83,6 +86,12 @@ function rowsReducer(rows: Row[], action: Action): Row[] {
         row.rowId === action.rowId
           ? // A recent food starts at the quantity last logged (HT-ADD-04).
             { ...row, food: action.food, removed: undefined, initial: action.food?.lastUsed, value: null }
+          : row,
+      );
+    case "refreshFood":
+      return rows.map((row) =>
+        row.food?.id === action.food.id && !row.removed
+          ? { ...row, food: { ...action.food, lastUsed: row.food.lastUsed }, value: null }
           : row,
       );
     case "value":
@@ -193,6 +202,10 @@ export function MealLogDialog({
   const [confirmDiscard, setConfirmDiscard] = React.useState<"close" | "back" | null>(null);
   const [pending, startTransition] = React.useTransition();
   const [custom, setCustom] = React.useState<{ rowId: string; name: string } | null>(null);
+  // The food whose nutrients are being edited from a row. The id outlives the
+  // dialog's close animation, so its content doesn't change while closing.
+  const [editingFoodId, setEditingFoodId] = React.useState<string | null>(null);
+  const [editingOpen, setEditingOpen] = React.useState(false);
   const [recent, setRecent] = React.useState(recentFoods);
 
   // Fresh state on every open (render-time adjustment, not an effect).
@@ -484,6 +497,22 @@ export function MealLogDialog({
                             />
                           )}
                         </div>
+                        {row.food && !row.removed ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="mt-0.5 shrink-0"
+                            aria-label={`Edit nutrients of ${row.food.name}`}
+                            title="Edit nutrients"
+                            onClick={() => {
+                              setEditingFoodId(row.food?.id ?? null);
+                              setEditingOpen(true);
+                            }}
+                          >
+                            <Pencil />
+                          </Button>
+                        ) : null}
                         {count > 1 ? (
                           <Badge variant="secondary" className="mt-2 shrink-0 tabular-nums" title="Identical rows">
                             {count}×
@@ -641,6 +670,17 @@ export function MealLogDialog({
         initialName={custom?.name ?? ""}
         onCreated={(food) => {
           if (custom) selectFood(custom.rowId, food);
+        }}
+      />
+
+      <EditFoodDialog
+        open={editingOpen}
+        onOpenChange={setEditingOpen}
+        foodId={editingFoodId ?? ""}
+        onSaved={(food) => {
+          update({ type: "refreshFood", food });
+          setRecent((prev) => prev.map((item) => (item.id === food.id ? { ...food, lastUsed: item.lastUsed } : item)));
+          router.refresh();
         }}
       />
     </>

@@ -43,6 +43,7 @@ import { planStepMerge, toActivityEntryRow } from "@/lib/health/activity";
 import { toNormalizedFoodRow } from "@/lib/health/food-import";
 import { CUSTOM_FOOD_SOURCE, toFoodItemRow } from "@/lib/health/food-import-service";
 import { toSearchResult, type FoodSearchResult } from "@/lib/health/food-ranking";
+import { toFoodResult } from "@/lib/health/food-search";
 import { pickNutrients } from "@/lib/health/nutrients";
 import {
   computeEntrySnapshot,
@@ -284,12 +285,65 @@ export async function createCustomFoodCore(userId: string, values: FoodItemValue
     const message = `You already have a food called "${row.name}"${row.brand ? ` (${row.brand})` : ""}.`;
     throw fieldError("conflict", "name", message);
   }
-  return toSearchResult({
-    ...created,
-    category: row.category,
-    baseUnit: row.baseUnit,
-    isCustom: true,
-  });
+  return toSearchResult(toFoodResult(created));
+}
+
+const UNIQUE_VIOLATION = "23505";
+
+function isUniqueViolation(error: unknown): boolean {
+  const err = error as { code?: string; cause?: { code?: string } } | null;
+  return err?.code === UNIQUE_VIOLATION || err?.cause?.code === UNIQUE_VIOLATION;
+}
+
+// The food behind `foodItemId` if this user may see it: a catalog food or one
+// of their own. Another user's custom food is reported as missing.
+async function loadVisibleFood(userId: string, foodItemId: string): Promise<FoodItem> {
+  const [food] = await db
+    .select()
+    .from(foodItems)
+    .where(and(eq(foodItems.id, foodItemId), or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId))))
+    .limit(1);
+  if (!food) throw new HealthValidationError("not_found", "That food no longer exists.");
+  return food;
+}
+
+// Corrects a food's name, category, servings and nutrients. Catalog foods are
+// shared, so the change applies to every user; a custom food only to its
+// owner. Past entries keep their snapshot and don't change. The row is marked
+// edited (editedAt), so a later import never overwrites the correction.
+// id, owner, source and verified flag can't be changed here.
+export async function updateFoodCore(userId: string, foodItemId: string, values: FoodItemValues): Promise<FoodSearchResult> {
+  const existing = await loadVisibleFood(userId, foodItemId);
+  const row = toNormalizedFoodRow(0, values, existing.isVerified);
+  // Pulled out so they're never written: identity, owner and provenance.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { id, ownerUserId, source, sourceRef, isVerified, ...fields } = toFoodItemRow(row, existing.ownerUserId);
+  let updated: FoodItem | undefined;
+  try {
+    [updated] = await db
+      .update(foodItems)
+      .set({ ...fields, editedAt: new Date(), editedByUserId: userId })
+      // Re-checked in the statement: a catalog food, or this user's own.
+      .where(and(eq(foodItems.id, existing.id), or(isNull(foodItems.ownerUserId), eq(foodItems.ownerUserId, userId))))
+      .returning();
+  } catch (error) {
+    if (!isUniqueViolation(error)) throw error;
+    const message = `Another ${existing.ownerUserId ? "of your foods" : "catalog food"} is already called "${row.name}"${row.brand ? ` (${row.brand})` : ""}.`;
+    throw fieldError("conflict", "name", message);
+  }
+  if (!updated) throw new HealthValidationError("not_found", "That food no longer exists.");
+  return toSearchResult(toFoodResult(updated));
+}
+
+// Deletes one of the user's own foods. Catalog foods can't be deleted here.
+// Entries that used it keep their name and nutrient snapshot (the foreign key
+// is ON DELETE SET NULL), so past days don't change.
+export async function deleteCustomFoodCore(userId: string, foodItemId: string): Promise<void> {
+  const deleted = await db
+    .delete(foodItems)
+    .where(and(eq(foodItems.id, foodItemId), eq(foodItems.ownerUserId, userId)))
+    .returning({ id: foodItems.id });
+  if (deleted.length === 0) throw new HealthValidationError("not_found", "That food no longer exists.");
 }
 
 // ---------------------------------------------------------------------------
