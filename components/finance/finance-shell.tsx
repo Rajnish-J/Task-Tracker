@@ -1,3 +1,4 @@
+import { FinanceBottomNav } from "@/components/finance/finance-bottom-nav";
 import { FinanceRail } from "@/components/finance/finance-rail";
 import { FinanceShellProvider, type FinanceShellUser } from "@/components/finance/finance-shell-context";
 import { GlowBackdrop } from "@/components/glow-backdrop";
@@ -40,6 +41,7 @@ export function FinanceShell({
             <main className="w-full px-4 pt-6 pb-[calc(var(--dock-clearance)+0.5rem)] md:px-8 md:pt-7 md:pb-8">{children}</main>
           </ScrollArea>
         </div>
+        <FinanceBottomNav />
       </SidebarProvider>
     </FinanceShellProvider>
   );
