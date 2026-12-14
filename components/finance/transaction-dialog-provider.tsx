@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { useFinanceShell } from "@/components/finance/finance-shell-context";
+import { isTypingTarget, useFinanceAddParam } from "@/components/finance/use-finance-deep-link";
 import { useFinanceMonth } from "@/components/finance/use-finance-nav-href";
 import { TransactionDialog } from "@/components/finance/transaction-dialog";
 import { initialAddValues, type TransactionFormValues } from "@/components/finance/transaction-form";
@@ -22,6 +23,8 @@ type DialogState =
       mode: "add";
       initial: TransactionFormValues;
       key: string;
+      // Opened from ?add=, so closing removes the param.
+      fromLink: boolean;
     };
 
 type TransactionDialogContextValue = {
@@ -29,6 +32,11 @@ type TransactionDialogContextValue = {
   isOpen: boolean;
   openAdd: (prefill?: AddPrefill) => void;
 };
+
+// A modal that is already open (any dialog, sheet or menu) owns the keyboard.
+function anotherLayerIsOpen(): boolean {
+  return document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]') !== null;
+}
 
 const TransactionDialogContext = React.createContext<TransactionDialogContextValue | null>(null);
 
@@ -49,8 +57,8 @@ export function TransactionDialogProvider({
   const lastOpenAt = React.useRef(0);
   const counter = React.useRef(0);
 
-  const openAdd = React.useCallback(
-    (prefill: AddPrefill = {}) => {
+  const openDialog = React.useCallback(
+    (prefill: AddPrefill, fromLink: boolean) => {
       const now = Date.now();
       if (now - lastOpenAt.current < REOPEN_GUARD_MS) return;
       lastOpenAt.current = now;
@@ -62,6 +70,7 @@ export function TransactionDialogProvider({
           status: "open",
           mode: "add",
           key: `add-${counter.current}`,
+          fromLink,
           initial: initialAddValues(data, defaultOccurredOn(today, month), prefill),
         };
       });
@@ -69,10 +78,38 @@ export function TransactionDialogProvider({
     [data, today, month],
   );
 
-  const onOpenChange = React.useCallback((open: boolean) => {
-    if (open) return;
-    setState((current) => (current.status === "open" ? { ...current, status: "closing" } : current));
-  }, []);
+  const openAdd = React.useCallback((prefill: AddPrefill = {}) => openDialog(prefill, false), [openDialog]);
+
+  // `?add=<kind>&account=&category=&date=` (FT-TXN-03).
+  const clearAddParam = useFinanceAddParam(data, (link) =>
+    openDialog(
+      { kind: link.kind, accountId: link.accountId, categoryId: link.categoryId, occurredOn: link.occurredOn },
+      true,
+    ),
+  );
+
+  const onOpenChange = React.useCallback(
+    (open: boolean) => {
+      if (open) return;
+      setState((current) => (current.status === "open" ? { ...current, status: "closing" } : current));
+      if (state.status === "open" && state.fromLink) clearAddParam();
+    },
+    [clearAddParam, state],
+  );
+
+  // `n` adds an expense and `i` an income, when no field has the focus.
+  React.useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key !== "n" && key !== "i") return;
+      if (isTypingTarget(event.target) || anotherLayerIsOpen()) return;
+      event.preventDefault();
+      openAdd({ kind: key === "n" ? "expense" : "income" });
+    }
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openAdd]);
 
   const onOpenChangeComplete = React.useCallback((open: boolean) => {
     if (open) return;

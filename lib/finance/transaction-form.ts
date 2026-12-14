@@ -2,10 +2,10 @@
 // is allowed to offer, its defaults, and the hint and toast wording. No React
 // or database imports, so they are unit-tested.
 
-import type { TransactionKind } from "@/lib/finance/constants";
+import { FINANCE_LIMITS, type TransactionKind } from "@/lib/finance/constants";
 import { formatMoney } from "@/lib/finance/money";
 import { compareMonths, currentMonth, formatMonth, isMonthKey, type MonthKey } from "@/lib/finance/month";
-import { addDaysIso } from "@/lib/health/dates";
+import { addDaysIso, addYearsIso, isIsoDate } from "@/lib/health/dates";
 
 // The kinds a person can enter. Adjustments come from "Reconcile balance".
 export const ENTRY_KINDS = ["expense", "income", "transfer"] as const;
@@ -130,3 +130,49 @@ export function isCategoryKind(kind: TransactionKind): kind is "income" | "expen
   return kind === "income" || kind === "expense";
 }
 
+// ---------------------------------------------------------------------------
+// ?add= deep links (spec 5 FT-TXN-03)
+// ---------------------------------------------------------------------------
+
+export const ADD_PARAM_KEYS = ["add", "account", "category", "date"] as const;
+
+export type AddLink = {
+  kind: EntryKind;
+  accountId?: string;
+  categoryId?: string;
+  occurredOn?: string;
+};
+
+type ParamReader = { get(name: string): string | null };
+
+// `?add=expense|income|transfer`, with optional `account=<id>`,
+// `category=<id>` and `date=YYYY-MM-DD` prefills. Null when `add` is missing
+// or unknown (the caller then just strips it). Prefills that don't match the
+// user's data (an unknown or archived account, a category of another kind, a
+// bad or future date) are dropped rather than blocking the dialog.
+export function parseAddLink(
+  params: ParamReader,
+  data: Pick<TransactionFormData, "accounts" | "categories">,
+  today: string,
+): AddLink | null {
+  const add = params.get("add");
+  if (!isEntryKind(add)) return null;
+  const link: AddLink = { kind: add };
+
+  const accountId = params.get("account");
+  if (accountId && data.accounts.some((account) => account.id === accountId && !account.archived)) {
+    link.accountId = accountId;
+  }
+  const categoryId = params.get("category");
+  if (categoryId && add !== "transfer") {
+    const category = data.categories.find((c) => c.id === categoryId);
+    if (category && !category.archived && category.parentId === null && category.kind === add) {
+      link.categoryId = categoryId;
+    }
+  }
+  const date = params.get("date");
+  if (date && isIsoDate(date) && date <= today && date >= addYearsIso(today, -FINANCE_LIMITS.maxYearsBack)) {
+    link.occurredOn = date;
+  }
+  return link;
+}
