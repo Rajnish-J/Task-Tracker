@@ -2,7 +2,8 @@
 //   - the monthly aggregate query uses the (userId, accountId, occurredOn) index;
 //   - a 24-month ledger over ~1,200 rows returns in < 150 ms;
 //   - getLedgerForUser matches a brute-force, row-by-row computation;
-//   - getAccountBalancesForUser agrees with the last month's closing.
+//   - getAccountBalancesForUser agrees with the last month's closing;
+//   - reconcileAccountCore posts exactly the difference, and nothing at zero.
 // Works inside one temporary user (finance-ledger-<id>@example.invalid) whose
 // rows cascade away; the user is deleted in `finally` even when a check fails.
 //
@@ -25,6 +26,7 @@ import {
   monthlyAggregatesQuery,
 } from "@/lib/finance/ledger-queries";
 import { addMonths, monthBounds, type MonthKey } from "@/lib/finance/month";
+import { reconcileAccountCore } from "@/lib/finance/mutations";
 
 let failures = 0;
 
@@ -231,6 +233,52 @@ async function run(userId: string) {
   report(
     clipped.total.length === monthRange(FROM, "2025-06").length && clipped.total.at(-1)?.isInProgress === true,
     "months after the current month are not built; the current month is in progress",
+  );
+
+  // --- Reconcile (FT-LEDGER-04) -----------------------------------------------
+  const onDate = "2026-02-14";
+  const today = monthBounds(TO).to;
+  const balanceOn = async () => (await getAccountBalancesForUser(db, userId, onDate, [bank.id]))[bank.id];
+  const monthOf = async () =>
+    (await getLedgerForUser(db, userId, { from: "2026-02", to: "2026-02", accountIds: [bank.id] })).byAccount[bank.id][0];
+  const computed = await balanceOn();
+  const before = await monthOf();
+  const same = await reconcileAccountCore(userId, { accountId: bank.id, onDate, actualBalanceMinor: computed }, today);
+  report(same.transactionId === null && same.differenceMinor === 0, "reconciling to the computed value creates nothing");
+  const target = 60_000_00;
+  const posted = await reconcileAccountCore(
+    userId,
+    { accountId: bank.id, onDate, actualBalanceMinor: target, note: "check" },
+    today,
+  );
+  report(
+    posted.transactionId !== null && (await balanceOn()) === target,
+    "after reconciling, the balance on that date equals the entered value exactly",
+    `difference ${posted.differenceMinor}`,
+  );
+  const after = await monthOf();
+  report(
+    after.income === before.income && after.expense === before.expense &&
+      after.adjustments === before.adjustments + posted.differenceMinor,
+    "income and spent are unchanged by the adjustment; only adjustments and closing move",
+  );
+  await db.update(financeAccounts).set({ archivedAt: new Date() }).where(eq(financeAccounts.id, wallet.id));
+  const rejects = async (fn: () => Promise<unknown>) => fn().then(() => false, () => true);
+  report(
+    await rejects(() => reconcileAccountCore(userId, { accountId: wallet.id, onDate, actualBalanceMinor: 0 }, today)),
+    "reconciling an archived account is rejected",
+  );
+  report(
+    await rejects(() =>
+      reconcileAccountCore(userId, { accountId: bank.id, onDate: "2026-11-01", actualBalanceMinor: 0 }, today),
+    ),
+    "a future date is rejected",
+  );
+  report(
+    await rejects(() =>
+      reconcileAccountCore(`finance-ledger-nobody-${createId()}`, { accountId: bank.id, onDate, actualBalanceMinor: 0 }, today),
+    ),
+    "another user can't reconcile this account",
   );
 
   // --- Ownership ---------------------------------------------------------------
