@@ -28,6 +28,8 @@ export default defineConfig({
         "lib/finance/ledger.ts",
         "lib/finance/money.ts",
         "lib/finance/reconcile.ts",
+        "lib/finance/overview.ts",
+        "lib/finance/budgets.ts",
       ],
       reporter: ["text-summary", "text"],
       thresholds: {

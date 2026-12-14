@@ -92,6 +92,19 @@ export const IMPORT_STATUS_LABELS: Record<ImportStatus, string> = {
 };
 
 // ---------------------------------------------------------------------------
+// Budgets
+// ---------------------------------------------------------------------------
+
+// Budget meter thresholds, in % of the budget used (spec 8 FT-BUDGET-03):
+// below WARNING is neutral, WARNING to OVER is a warning, above OVER is over
+// budget. Every page that colours a budget reads these.
+export const BUDGET_WARNING_PCT = 80;
+export const BUDGET_OVER_PCT = 100;
+
+export const BUDGET_LEVEL_VALUES = ["neutral", "warning", "over"] as const;
+export type BudgetLevel = (typeof BUDGET_LEVEL_VALUES)[number];
+
+// ---------------------------------------------------------------------------
 // Reports
 // ---------------------------------------------------------------------------
 

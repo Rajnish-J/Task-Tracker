@@ -8,7 +8,8 @@
 
 import { unstable_rethrow } from "next/navigation";
 
-import { getFinanceAccounts, getLedgerStart, getMonthSummary } from "@/lib/finance/data";
+import { topBudgetsByUse, type ResolvedBudget } from "@/lib/finance/budgets";
+import { getBudgets, getFinanceAccounts, getLedgerStart, getMonthSummary } from "@/lib/finance/data";
 import type { MonthSummary } from "@/lib/finance/ledger";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
 import {
@@ -48,6 +49,14 @@ export type OverviewData = {
   state: OverviewMonthState;
   hero: Section<OverviewHero | null>;
   accounts: Section<AccountStrip | null>;
+  budgets: Section<OverviewBudgets | null>;
+};
+
+export type OverviewBudgets = {
+  // The top budgets by % used (at most 5).
+  top: ResolvedBudget[];
+  // How many categories have a budget this month.
+  count: number;
 };
 
 async function loadHero(month: MonthKey, today: string): Promise<OverviewHero | null> {
@@ -63,6 +72,11 @@ async function loadAccounts(month: MonthKey, today: string): Promise<AccountStri
   return buildAccountStrip(accounts, summaries.byAccount);
 }
 
+async function loadBudgets(month: MonthKey): Promise<OverviewBudgets> {
+  const { budgets } = await getBudgets(month);
+  return { top: topBudgetsByUse(budgets, 5), count: budgets.length };
+}
+
 export async function getOverviewData(month: MonthKey, today: string): Promise<OverviewData> {
   // The history start decides between the empty, before-start and normal
   // page; it is cache()d, so the widgets that also need it share the query.
@@ -72,12 +86,13 @@ export async function getOverviewData(month: MonthKey, today: string): Promise<O
 
   if (state !== "ok") {
     const none = { ok: true, data: null } as const;
-    return { ...base, hero: none, accounts: none };
+    return { ...base, hero: none, accounts: none, budgets: none };
   }
 
-  const [hero, accounts] = await Promise.all([
+  const [hero, accounts, budgets] = await Promise.all([
     settle("hero", () => loadHero(month, today)),
     settle("accounts", () => loadAccounts(month, today)),
+    settle("budgets", () => loadBudgets(month)),
   ]);
-  return { ...base, hero, accounts };
+  return { ...base, hero, accounts, budgets };
 }

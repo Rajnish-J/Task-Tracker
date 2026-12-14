@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { FinanceHeader } from "@/components/finance/finance-header";
 import { FinancePagePlaceholder } from "@/components/finance/finance-page-placeholder";
 import { AccountStripCard } from "@/components/finance/overview/account-strip";
+import { BudgetProgressCard } from "@/components/finance/overview/budget-progress-card";
 import { MonthHero, MonthHeroBeforeStart } from "@/components/finance/overview/month-hero";
 import { OverviewSectionError } from "@/components/finance/overview/section-error";
 import { parseFinanceMonth } from "@/lib/finance/month";
@@ -50,6 +51,11 @@ export default async function FinanceOverviewPage({
               <div className={data.accounts.data.items.length === 1 ? "lg:col-span-3" : undefined}>
                 <AccountStripCard strip={data.accounts.data} today={today} isCurrentMonth={data.isCurrentMonth} />
               </div>
+            ) : null}
+            {!data.budgets.ok ? (
+              <OverviewSectionError title="Budgets" />
+            ) : data.budgets.data ? (
+              <BudgetProgressCard budgets={data.budgets.data} month={month} isCurrentMonth={data.isCurrentMonth} />
             ) : null}
           </div>
         ) : null}

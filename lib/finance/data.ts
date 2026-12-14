@@ -3,6 +3,8 @@ import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { financeAccounts, financeSettings } from "@/lib/db/finance-schema";
+import { getBudgetsForUser } from "@/lib/finance/budget-queries";
+import type { ResolvedBudgets } from "@/lib/finance/budgets";
 import { clampLedgerRange, summarise, type Ledger, type MonthSummary } from "@/lib/finance/ledger";
 import {
   getAccountBalancesForUser,
@@ -121,4 +123,12 @@ export const getMonthSummary = cache(async (month: MonthKey, today: string): Pro
 export const getAccountBalances = cache(async (asOf: string): Promise<Record<string, number>> => {
   const userId = await getFinanceUserId();
   return getAccountBalancesForUser(db, userId, asOf);
+});
+
+// The month's effective budget per top-level expense category (the month's
+// override, else the default) with its spend, plus spend that has no budget.
+// Shared by Overview and Budgets (spec 8).
+export const getBudgets = cache(async (month: MonthKey): Promise<ResolvedBudgets> => {
+  const userId = await getFinanceUserId();
+  return getBudgetsForUser(db, userId, month);
 });
