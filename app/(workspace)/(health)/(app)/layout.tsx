@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { HealthAddProvider } from "@/components/health/health-add-provider";
@@ -39,9 +40,10 @@ export default async function HealthLayout({
   children: React.ReactNode;
 }>) {
   const session = await requireHealthSession();
-  const [profile, unreadCount] = await Promise.all([
+  const [profile, unreadCount, cookieStore] = await Promise.all([
     getHealthProfile(),
     getUnreadNotificationCount(),
+    cookies(),
   ]);
 
   // The onboarding redirect wins over any `?add=`.
@@ -64,6 +66,8 @@ export default async function HealthLayout({
         image: session.user.image ?? null,
       }}
       unreadCount={unreadCount}
+      // The sidebar's own cookie: open unless it was last closed.
+      defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
     >
       <HealthAddProvider data={{ today, burnWeight, recentFoods, latestWeighIn: toPrefill(latest) }}>
         {children}

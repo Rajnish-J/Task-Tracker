@@ -87,7 +87,7 @@ export function GoalProgressCard({
               Weight
               <ArrowRight />
             </Button>
-            <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/health/settings#targets" />}>
+            <Button variant="ghost" size="sm" nativeButton={false} render={<Link href="/health/settings?tab=targets" />}>
               <Settings2 />
               Targets
             </Button>
@@ -108,7 +108,7 @@ function ChangeBody({ progress }: { progress: WeightProgress }) {
         <p className="text-2xl font-semibold tabular-nums">{kg(currentWeightKg)}</p>
         <p className="text-sm text-muted-foreground">
           Set a target weight in{" "}
-          <Link href="/health/settings" className="underline underline-offset-4">
+          <Link href="/health/settings?tab=goal" className="underline underline-offset-4">
             settings
           </Link>{" "}
           to see progress toward it.

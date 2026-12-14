@@ -16,6 +16,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb";
+import { SidebarTrigger } from "@/components/ui/sidebar";
 import type { HealthTabGroup } from "@/lib/health/metrics";
 
 // Shared header for every health page: breadcrumb, the page's single <h1>, a
@@ -49,27 +50,32 @@ export function HealthHeader({
       <HealthRangeCanonicalizer />
       <div className="flex flex-wrap items-start gap-x-4 gap-y-3">
         <div className="min-w-0 flex-1">
-          <Breadcrumb>
-            <BreadcrumbList>
-              <BreadcrumbItem>
-                <BreadcrumbLink render={<Link href={homeHref} />}>Health</BreadcrumbLink>
-              </BreadcrumbItem>
-              {breadcrumb?.parent ? (
-                <>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem>
-                    <BreadcrumbLink render={<Link href={breadcrumb.parent.href} />}>
-                      {breadcrumb.parent.label}
-                    </BreadcrumbLink>
-                  </BreadcrumbItem>
-                </>
-              ) : null}
-              <BreadcrumbSeparator />
-              <BreadcrumbItem>
-                <BreadcrumbPage>{breadcrumb?.label ?? title}</BreadcrumbPage>
-              </BreadcrumbItem>
-            </BreadcrumbList>
-          </Breadcrumb>
+          <div className="flex items-center gap-2">
+            {/* Opens and closes the rail, like the task tracker's header
+                toggle (Ctrl/⌘+B works too). Phones use the dock instead. */}
+            <SidebarTrigger className="-ml-1 hidden text-foreground md:inline-flex" />
+            <Breadcrumb>
+              <BreadcrumbList>
+                <BreadcrumbItem>
+                  <BreadcrumbLink render={<Link href={homeHref} />}>Health</BreadcrumbLink>
+                </BreadcrumbItem>
+                {breadcrumb?.parent ? (
+                  <>
+                    <BreadcrumbSeparator />
+                    <BreadcrumbItem>
+                      <BreadcrumbLink render={<Link href={breadcrumb.parent.href} />}>
+                        {breadcrumb.parent.label}
+                      </BreadcrumbLink>
+                    </BreadcrumbItem>
+                  </>
+                ) : null}
+                <BreadcrumbSeparator />
+                <BreadcrumbItem>
+                  <BreadcrumbPage>{breadcrumb?.label ?? title}</BreadcrumbPage>
+                </BreadcrumbItem>
+              </BreadcrumbList>
+            </Breadcrumb>
+          </div>
           <h1 className="mt-1.5 truncate text-2xl font-semibold tracking-tight md:text-3xl">{title}</h1>
           {description ? (
             <p className="mt-1 text-sm text-muted-foreground">{description}</p>
