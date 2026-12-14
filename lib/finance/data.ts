@@ -3,14 +3,33 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { financeAccounts, financeSettings } from "@/lib/db/finance-schema";
+import { clampLedgerRange, summarise, type Ledger, type MonthSummary } from "@/lib/finance/ledger";
+import {
+  getAccountBalancesForUser,
+  getLedgerAccounts,
+  getLedgerForUser,
+  historyStartOf,
+} from "@/lib/finance/ledger-queries";
+import { currentMonth, type MonthKey } from "@/lib/finance/month";
 import { getFinanceUserId } from "@/lib/finance/session";
 
 export type FinanceSettings = typeof financeSettings.$inferSelect;
 export type FinanceAccount = typeof financeAccounts.$inferSelect;
 
 // Finance read layer. Every loader is scoped to the signed-in user and
-// cache()d per request, so a layout and its page share one query. Spec 3
-// adds the ledger loaders.
+// cache()d per request, so a layout and its page share one query.
+//
+// Balances (spec 3): every page — Overview, Months, Accounts, Reports — reads
+// carried-forward, closing and balance values through getLedger /
+// getVisibleLedger / getMonthSummary / getAccountBalances, which all go
+// through the one pure builder in lib/finance/ledger.ts. Nothing is stored, so
+// an edit to an old month shows up in every later month on the next render.
+//
+// Edge rules (FT-LEDGER-03): history starts at the earliest opening or
+// transaction month; gap months carry the balance through; a negative closing
+// carries forward negative ("Overspent"); an opening date inside a month
+// applies from that month's opening; months after today's are never built,
+// and today's month is "in progress".
 
 // The user's settings row, or null before first-run setup (spec 11).
 export const getFinanceSettings = cache(async (): Promise<FinanceSettings | null> => {
@@ -29,4 +48,68 @@ export const getFinanceAccount = cache(async (accountId: string): Promise<Financ
     where: and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)),
   });
   return account ?? null;
+});
+
+// cache() keys on argument identity, so the ledger loader takes primitives:
+// the account filter is a sorted, comma-joined string, "*" for every account.
+const ALL_ACCOUNTS = "*";
+
+const getLedgerCached = cache(
+  async (from: MonthKey, to: MonthKey, accountKey: string, thisMonth: MonthKey): Promise<Ledger> => {
+    const userId = await getFinanceUserId();
+    const accountIds =
+      accountKey === ALL_ACCOUNTS ? undefined : accountKey === "" ? [] : accountKey.split(",");
+    return getLedgerForUser(db, userId, { from, to, accountIds, currentMonth: thisMonth });
+  },
+);
+
+export type LedgerRequest = { from: MonthKey; to: MonthKey; accountIds?: readonly string[] };
+
+// The carry-forward ledger for [from, to], per account and in total. Months
+// after today's month are dropped and today's month is flagged in progress.
+// Archived accounts are included unless accountIds leaves them out.
+export function getLedger(range: LedgerRequest, today: string): Promise<Ledger> {
+  const accountKey = range.accountIds ? [...new Set(range.accountIds)].sort().join(",") : ALL_ACCOUNTS;
+  return getLedgerCached(range.from, range.to, accountKey, currentMonth(today));
+}
+
+// The first month of the user's history (earliest opening or transaction), or
+// null before there is any.
+export const getLedgerStart = cache(async (): Promise<MonthKey | null> => {
+  const userId = await getFinanceUserId();
+  return historyStartOf(await getLedgerAccounts(db, userId));
+});
+
+// The ledger clamped to what a page may show: from the start of history to
+// the current month. Null when the user has no history in the range.
+export async function getVisibleLedger(
+  range: LedgerRequest,
+  today: string,
+): Promise<{ from: MonthKey; to: MonthKey; ledger: Ledger } | null> {
+  const clamped = clampLedgerRange(range, { start: await getLedgerStart(), currentMonth: currentMonth(today) });
+  if (!clamped) return null;
+  const ledger = await getLedger({ ...clamped, accountIds: range.accountIds }, today);
+  return { ...clamped, ledger };
+}
+
+export type MonthSummaries = { total: MonthSummary; byAccount: Record<string, MonthSummary> };
+
+// One month in the UI's words (Carried forward, Available, Spent, Remaining),
+// in total and per account. Used by Overview and Months. Null for a month
+// after the current one.
+export const getMonthSummary = cache(async (month: MonthKey, today: string): Promise<MonthSummaries | null> => {
+  const ledger = await getLedger({ from: month, to: month }, today);
+  if (ledger.total.length === 0) return null;
+  const byAccount: Record<string, MonthSummary> = {};
+  for (const [accountId, months] of Object.entries(ledger.byAccount)) {
+    byAccount[accountId] = summarise(months[0]);
+  }
+  return { total: summarise(ledger.total[0]), byAccount };
+});
+
+// Each account's balance at the end of `asOf` (YYYY-MM-DD; pages pass the
+// user's today).
+export const getAccountBalances = cache(async (asOf: string): Promise<Record<string, number>> => {
+  const userId = await getFinanceUserId();
+  return getAccountBalancesForUser(db, userId, asOf);
 });

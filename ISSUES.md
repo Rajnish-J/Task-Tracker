@@ -12,7 +12,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | --- | --- | --- | --- |
 | Task Tracker | – | – | Shipped on `main` (PRs #1–#4); no spec issues yet |
 | Health Tracker | 10 of 10 closed | 26 of 61 | Merged to `main` in [#191](https://github.com/Rajnish-J/Task-Tracker/pull/191) |
-| Finance Tracker | 0 of 13 closed | 0 of 76 | Spec 1 merged into `feat/financial-tracker`; spec 2 built on `feat/finance-navigation-and-shell` (not merged); 6 decisions still open |
+| Finance Tracker | 0 of 13 closed | 0 of 76 | Specs 1 and 2 merged into `feat/financial-tracker`; spec 3 built on `feat/finance-ledger-and-carry-forward` (not merged); 6 decisions still open |
 
 ## Task Tracker
 
@@ -238,7 +238,7 @@ Spec document: [`spec/finance/spec 2 - finance-navigation-and-shell.md`](spec/fi
 | [#124](https://github.com/Rajnish-J/Task-Tracker/issues/124) | FT-NAV-08 · FinanceHeader, month picker and URL state | P0 | ⬜ Open |
 | [#125](https://github.com/Rajnish-J/Task-Tracker/issues/125) | FT-NAV-09 · Responsive, accessibility and cross-module regression pass | P1 | ⬜ Open |
 
-**Built** on `feat/finance-navigation-and-shell`, not merged yet. The module registry (`lib/modules.ts`) drives every switcher. All 13 `/finance` routes exist with placeholders inside `FinanceShell`. The build, lint and tests pass; the signed-in and browser checks are still to do (see the spec's verification log).
+**Merged** into `feat/financial-tracker` in [#193](https://github.com/Rajnish-J/Task-Tracker/pull/193). The module registry (`lib/modules.ts`) drives every switcher. All 13 `/finance` routes exist with placeholders inside `FinanceShell`. The build, lint and tests pass; the signed-in and browser checks are still to do (see the spec's verification log).
 
 **Gaps (do later):**
 
@@ -258,6 +258,21 @@ Spec document: [`spec/finance/spec 3 - finance-ledger-and-carry-forward.md`](spe
 | [#129](https://github.com/Rajnish-J/Task-Tracker/issues/129) | FT-LEDGER-03 · Opening balances, gap months and deficits | P0 | ⬜ Open |
 | [#130](https://github.com/Rajnish-J/Task-Tracker/issues/130) | FT-LEDGER-04 · Balance adjustments and reconcile-to-actual | P1 | ⬜ Open |
 | [#131](https://github.com/Rajnish-J/Task-Tracker/issues/131) | FT-LEDGER-05 · Ledger unit tests | P0 | ⬜ Open |
+
+**Built** on `feat/finance-ledger-and-carry-forward`, not merged yet.
+- The pure builder is `lib/finance/ledger.ts`, with money helpers in `lib/finance/money.ts`.
+- The SQL is in `lib/finance/ledger-queries.ts`, and the cache()d loaders are in `lib/finance/data.ts`.
+- Reconcile is `reconcileAccountCore` with its dialog on the account detail page.
+- The unit tests cover the ledger, money and reconcile files at 100% of lines, against a 95% gate.
+- `npm run db:finance:ledger` passes on the dev DB: index use, a 1.7 ms server time, a brute-force match, and the reconcile acceptance checks.
+
+**Gaps (do later):**
+
+- [ ] [#92](https://github.com/Rajnish-J/Task-Tracker/issues/92): reconcile posts a plain `adjustment`. If the ticket decides on a Savings account, switch `reconcileAccountCore` to post a transfer instead.
+- [ ] FT-OVER-02 (spec 4): mount `ReconcileBalanceDialog` on the account strip.
+- [ ] Specs 5 and 6: an "Adjustment" badge in transaction lists, and a "Balance adjustments" line in month statements (`MonthSummary.adjustments`).
+- [ ] Specs 4, 6, 7 and 10: read balances only through `getLedger` / `getVisibleLedger` / `getMonthSummary` / `getAccountBalances`, and show `isDeficit` as "Overspent" and `isInProgress` as "so far".
+- [ ] Spec 5 (the transactions UI): see the 10k / 8k example live in the UI.
 
 ### [Finance Spec 4 · Overview Page](https://github.com/Rajnish-J/Task-Tracker/issues/100) · #100 · ⬜ Open
 
