@@ -30,18 +30,27 @@ type Preview = { status: "loading" } | { status: "ready"; computedMinor: number 
 // holds on a date; the dialog shows the computed balance, the entered one and
 // the difference, and on confirm posts that difference as one adjustment.
 // Adjustments change the balance only, never income or spent.
+//
+// `trigger: null` renders no trigger: the caller mounts the dialog with
+// `defaultOpen` when it should show (e.g. from a dropdown item, which can't
+// host a trigger because the menu unmounts on select) and unmounts it from
+// `onOpenChange(false)`.
 export function ReconcileBalanceDialog({
   accountId,
   accountName,
   today,
   trigger,
+  defaultOpen = false,
+  onOpenChange,
 }: {
   accountId: string;
   accountName: string;
   today: string;
-  trigger?: React.ReactElement;
+  trigger?: React.ReactElement | null;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = React.useState(defaultOpen);
   const [onDate, setOnDate] = React.useState(today);
   const [amount, setAmount] = React.useState("");
   const [note, setNote] = React.useState("");
@@ -52,26 +61,43 @@ export function ReconcileBalanceDialog({
   const request = React.useRef(0);
   const ids = React.useId();
 
+  // Asks for the computed balance on `date`; callers set "loading" first.
+  const fetchPreview = React.useCallback(
+    (date: string) => {
+      const current = ++request.current;
+      void previewReconcile({ accountId, onDate: date }).then(
+        (result) => {
+          if (current !== request.current) return;
+          setPreview(
+            result.ok
+              ? { status: "ready", computedMinor: result.data.computedMinor }
+              : { status: "error", message: result.fieldErrors.onDate ?? result.message },
+          );
+        },
+        () => {
+          if (current === request.current) setPreview({ status: "error", message: "Couldn't load the balance." });
+        },
+      );
+    },
+    [accountId],
+  );
+
   function loadPreview(date: string) {
-    const current = ++request.current;
     setPreview({ status: "loading" });
-    void previewReconcile({ accountId, onDate: date }).then(
-      (result) => {
-        if (current !== request.current) return;
-        setPreview(
-          result.ok
-            ? { status: "ready", computedMinor: result.data.computedMinor }
-            : { status: "error", message: result.fieldErrors.onDate ?? result.message },
-        );
-      },
-      () => {
-        if (current === request.current) setPreview({ status: "error", message: "Couldn't load the balance." });
-      },
-    );
+    fetchPreview(date);
   }
+
+  // Opened on mount: the state already starts empty and "loading".
+  const openedOnMount = React.useRef(defaultOpen);
+  React.useEffect(() => {
+    if (!openedOnMount.current) return;
+    openedOnMount.current = false;
+    fetchPreview(today);
+  }, [fetchPreview, today]);
 
   function handleOpenChange(next: boolean) {
     setOpen(next);
+    onOpenChange?.(next);
     if (next) {
       setOnDate(today);
       setAmount("");
@@ -118,7 +144,7 @@ export function ReconcileBalanceDialog({
             : "Nothing was posted.",
         },
       );
-      setOpen(false);
+      handleOpenChange(false);
     });
   }
 
@@ -128,16 +154,18 @@ export function ReconcileBalanceDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger
-        render={
-          trigger ?? (
-            <Button size="sm" variant="outline">
-              <Scale />
-              Reconcile balance
-            </Button>
-          )
-        }
-      />
+      {trigger === null ? null : (
+        <DialogTrigger
+          render={
+            trigger ?? (
+              <Button size="sm" variant="outline">
+                <Scale />
+                Reconcile balance
+              </Button>
+            )
+          }
+        />
+      )}
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">

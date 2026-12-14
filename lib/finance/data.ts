@@ -1,8 +1,10 @@
 import { cache } from "react";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { financeAccounts, financeSettings } from "@/lib/db/finance-schema";
+import { getBudgetsForUser } from "@/lib/finance/budget-queries";
+import type { ResolvedBudgets } from "@/lib/finance/budgets";
 import { clampLedgerRange, summarise, type Ledger, type MonthSummary } from "@/lib/finance/ledger";
 import {
   getAccountBalancesForUser,
@@ -11,6 +13,8 @@ import {
   historyStartOf,
 } from "@/lib/finance/ledger-queries";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
+import { getDueRecurringForUser, type DueRecurring } from "@/lib/finance/recurring-queries";
+import { getRecentTransactionsForUser, type TransactionListItem } from "@/lib/finance/transaction-queries";
 import { getFinanceUserId } from "@/lib/finance/session";
 
 export type FinanceSettings = typeof financeSettings.$inferSelect;
@@ -48,6 +52,15 @@ export const getFinanceAccount = cache(async (accountId: string): Promise<Financ
     where: and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)),
   });
   return account ?? null;
+});
+
+// Every account of the user, archived ones included, in the user's order.
+export const getFinanceAccounts = cache(async (): Promise<FinanceAccount[]> => {
+  const userId = await getFinanceUserId();
+  return db.query.financeAccounts.findMany({
+    where: eq(financeAccounts.userId, userId),
+    orderBy: [asc(financeAccounts.sortOrder), asc(financeAccounts.name)],
+  });
 });
 
 // cache() keys on argument identity, so the ledger loader takes primitives:
@@ -112,4 +125,25 @@ export const getMonthSummary = cache(async (month: MonthKey, today: string): Pro
 export const getAccountBalances = cache(async (asOf: string): Promise<Record<string, number>> => {
   const userId = await getFinanceUserId();
   return getAccountBalancesForUser(db, userId, asOf);
+});
+
+// The month's effective budget per top-level expense category (the month's
+// override, else the default) with its spend, plus spend that has no budget.
+// Shared by Overview and Budgets (spec 8).
+export const getBudgets = cache(async (month: MonthKey): Promise<ResolvedBudgets> => {
+  const userId = await getFinanceUserId();
+  return getBudgetsForUser(db, userId, month);
+});
+
+// Confirm-mode recurring items due as of `today` (missed months included),
+// and how many rules the user has.
+export const getDueRecurring = cache(async (today: string): Promise<DueRecurring> => {
+  const userId = await getFinanceUserId();
+  return getDueRecurringForUser(db, userId, today);
+});
+
+// The month's latest `limit` transactions, newest first.
+export const getRecentTransactions = cache(async (month: MonthKey, limit: number): Promise<TransactionListItem[]> => {
+  const userId = await getFinanceUserId();
+  return getRecentTransactionsForUser(db, userId, month, limit);
 });

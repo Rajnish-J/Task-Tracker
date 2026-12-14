@@ -59,6 +59,11 @@ export function formatMonth(month: MonthKey): string {
   return `${MONTH_NAMES[monthNumber - 1]} ${year}`;
 }
 
+// "2026-11-28" → "28 Nov".
+export function formatDayMonth(isoDate: string): string {
+  return `${Number(isoDate.slice(8, 10))} ${MONTH_NAMES[Number(isoDate.slice(5, 7)) - 1]}`;
+}
+
 export function monthName(monthNumber: number): string {
   return MONTH_NAMES[monthNumber - 1];
 }
