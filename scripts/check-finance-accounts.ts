@@ -6,6 +6,8 @@
 //   - the total across accounts equals the ledger's total closing;
 //   - a transfer moves both accounts by the amount and leaves the total, income
 //     and spent alone, and archived accounts can't take part in one;
+//   - an account's own chain (the detail page / Months ?account=) carries the
+//     same values as that account's slice of the all-accounts ledger;
 //   - an opening balance of ₹4,750 on 2026-08-01 makes August's carried
 //     forward ₹4,750, and the opening date can't pass the first transaction.
 // Works inside one temporary user (finance-accounts-<id>@example.invalid) whose
@@ -124,6 +126,15 @@ async function run(userId: string) {
   report(afterTransfer.byAccount[bank.id][0].closing === beforeTransfer.byAccount[bank.id][0].closing - 500_00, "the From account falls by the amount");
   report(afterTransfer.byAccount[cash.id][0].closing === beforeTransfer.byAccount[cash.id][0].closing + 500_00, "the To account rises by the amount");
   report(t1.income === t0.income && t1.expense === t0.expense, "the month's income and spent are unchanged");
+
+  // --- Account detail chain (FT-ACCT-04) ---------------------------------------------------
+  const whole = await getLedgerForUser(db, userId, { from: "2026-08", to: CURRENT, currentMonth: CURRENT });
+  const own = await getLedgerForUser(db, userId, { from: "2026-08", to: CURRENT, accountIds: [cash.id], currentMonth: CURRENT });
+  report(
+    own.total.length === whole.byAccount[cash.id].length &&
+      own.total.every((m, i) => m.opening === whole.byAccount[cash.id][i].opening && m.closing === whole.byAccount[cash.id][i].closing),
+    "an account's own chain equals its slice of the all-accounts ledger",
+  );
 
   await db.update(financeAccounts).set({ archivedAt: new Date() }).where(eq(financeAccounts.id, savings.id));
   const toArchived = await rejects(createTransactionCore(userId, { kind: "transfer", accountId: bank.id, toAccountId: savings.id, amountMinor: 1_00, occurredOn: "2026-12-06" }));
