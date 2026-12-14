@@ -33,6 +33,7 @@ export default defineConfig({
         "lib/finance/recurring.ts",
         "lib/finance/undo-token.ts",
         "lib/finance/transaction-form.ts",
+        "lib/finance/transaction-filters.ts",
       ],
       reporter: ["text-summary", "text"],
       thresholds: {

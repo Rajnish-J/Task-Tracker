@@ -40,6 +40,9 @@ import {
   updateTransactionSchema,
 } from "@/lib/finance/schemas";
 import { getFinanceUserId } from "@/lib/finance/session";
+import { getTransactionsPage } from "@/lib/finance/data";
+import { decodeCursor, paramsFromSearch, parseTransactionFilters } from "@/lib/finance/transaction-filters";
+import type { TransactionPage } from "@/lib/finance/transaction-queries";
 import { createFinanceUndoToken, verifyFinanceUndoToken } from "@/lib/finance/undo-token";
 import { getHealthToday } from "@/lib/health/today";
 import { undoSecret } from "@/lib/health/undo-token";
@@ -242,6 +245,24 @@ export async function bulkUpdateTransactions(input: {
     const result = await bulkUpdateTransactionsCore(userId, parsed.data);
     revalidateFinance();
     return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// The next page of the Transactions list ("Load more"). `search` is the
+// page's query string, so the filters are parsed by the same code as the page.
+export async function loadMoreTransactions(input: {
+  search: string;
+  cursor: string;
+}): Promise<FinanceActionResult<TransactionPage>> {
+  await getFinanceUserId();
+  const cursor = decodeCursor(input.cursor);
+  if (!cursor) return { ok: false, code: "invalid", fieldErrors: {}, message: "Couldn't load more. Refresh the page." };
+  try {
+    const today = await getHealthToday();
+    const filters = parseTransactionFilters(paramsFromSearch(String(input.search ?? "")), today);
+    return { ok: true, data: await getTransactionsPage(filters, cursor) };
   } catch (error) {
     return fromMutationError(error);
   }

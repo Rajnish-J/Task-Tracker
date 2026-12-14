@@ -36,6 +36,8 @@ import {
   restoreTransactionsCore,
   updateTransactionCore,
 } from "@/lib/finance/mutations";
+import { decodeCursor, parseTransactionFilters } from "@/lib/finance/transaction-filters";
+import { getTransactionsForUser, getTransactionTotalsForUser } from "@/lib/finance/transaction-queries";
 import { createFinanceUndoToken, verifyFinanceUndoToken } from "@/lib/finance/undo-token";
 
 let failures = 0;
@@ -244,7 +246,57 @@ async function run(userId: string, strangerId: string) {
   err = await failure(() => deleteTransactionsCore(strangerId, bulkIds.slice(0, 5)));
   report(err?.code === "not_found", "another user can't delete these rows");
 
-  void TODAY;
+  // --- the Transactions page's list ---------------------------------------
+  const page = (params: Record<string, string>) => parseTransactionFilters(params, TODAY);
+  await db.delete(financeTransactions).where(eq(financeTransactions.userId, userId));
+  const many = Array.from({ length: 230 }, (_, i) => ({
+    userId,
+    kind: (i % 5 === 0 ? "income" : "expense") as "income" | "expense",
+    accountId: i % 2 === 0 ? bank.id : cash.id,
+    categoryId: i % 5 === 0 ? salary.id : food.id,
+    amountMinor: 100 + i,
+    occurredOn: `2026-12-${String((i % 9) + 1).padStart(2, "0")}`,
+    // Same-day rows share a timestamp for some, to exercise the tie-breaks.
+    occurredAt: i % 3 === 0 ? new Date(`2026-12-0${(i % 9) + 1}T10:00:00Z`) : null,
+    description: i === 7 ? "100% sure_thing" : i === 8 ? "100 sure thing" : `Item ${i}`,
+  }));
+  await db.insert(financeTransactions).values(many);
+  const month = page({ month: "2026-12" });
+  const seen = new Set<string>();
+  let cursor: string | null = null;
+  let pages = 0;
+  let sorted = true;
+  let previous: { on: string } | null = null;
+  do {
+    const result = await getTransactionsForUser(db, userId, month, decodeCursor(cursor));
+    pages += 1;
+    for (const row of result.rows) {
+      seen.add(row.id);
+      if (previous && row.occurredOn > previous.on) sorted = false;
+      previous = { on: row.occurredOn };
+    }
+    cursor = result.nextCursor;
+  } while (cursor && pages < 10);
+  report(pages === 3 && seen.size === 230, "cursor paging walks 230 rows in 3 pages without repeats or gaps", `${pages} pages, ${seen.size} rows`);
+  report(sorted, "rows come newest day first");
+  const totals = await getTransactionTotalsForUser(db, userId, month);
+  report(totals.count === 230, "totals count every matching row, not one page", String(totals.count));
+  const kindOnly = await getTransactionTotalsForUser(db, userId, page({ month: "2026-12", kind: "income" }));
+  report(kindOnly.count === 46 && kindOnly.spentMinor === 0, "the kind filter narrows the rows", String(kindOnly.count));
+  const byAccount = await getTransactionsForUser(db, userId, page({ month: "2026-12", account: cash.id }));
+  report(byAccount.rows.every((row) => row.accountId === cash.id) && byAccount.rows.length === 100, "the account filter keeps one account");
+  const percent = await getTransactionsForUser(db, userId, page({ month: "2026-12", q: "100%" }));
+  report(percent.rows.length === 1 && percent.rows[0].description === "100% sure_thing", "% in a search matches itself, not everything");
+  const underscore = await getTransactionsForUser(db, userId, page({ month: "2026-12", q: "sure_thing" }));
+  report(underscore.rows.length === 1, "_ in a search matches itself, not any character");
+  const caseless = await getTransactionsForUser(db, userId, page({ month: "2026-12", q: "ITEM 20" }));
+  report(caseless.rows.length >= 1, "search ignores case");
+  const noSlice = await getTransactionsForUser(db, userId, page({ month: "2026-11" }));
+  report(noSlice.rows.length === 0 && noSlice.nextCursor === null, "another month is empty");
+  const custom = await getTransactionsForUser(db, userId, page({ from: "2026-12-01", to: "2026-12-01" }));
+  report(custom.rows.length > 0 && custom.rows.every((row) => row.occurredOn === "2026-12-01"), "a custom range replaces the month");
+  const theirs = await getTransactionsForUser(db, strangerId, month);
+  report(theirs.rows.length === 0, "another user sees none of these rows");
 }
 
 async function main() {

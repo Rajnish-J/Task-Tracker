@@ -15,11 +15,16 @@ import {
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
 import { getDueRecurringForUser, type DueRecurring } from "@/lib/finance/recurring-queries";
 import type { TransactionFormData } from "@/lib/finance/transaction-form";
+import type { TransactionCursor, TransactionFilters } from "@/lib/finance/transaction-filters";
 import {
   getCategoryUsageForUser,
   getRecentDescriptionsForUser,
   getRecentTransactionsForUser,
+  getTransactionsForUser,
+  getTransactionTotalsForUser,
   type TransactionListItem,
+  type TransactionPage,
+  type TransactionTotals,
 } from "@/lib/finance/transaction-queries";
 import { addDaysIso } from "@/lib/health/dates";
 import { getFinanceUserId } from "@/lib/finance/session";
@@ -189,3 +194,18 @@ export const getTransactionFormData = cache(async (today: string): Promise<Trans
     defaultAccountId: settings?.defaultAccountId ?? null,
   };
 });
+
+// The Transactions page: the first page of rows matching the filters, and the
+// totals over all of them.
+export async function getTransactionsPage(
+  filters: TransactionFilters,
+  cursor?: TransactionCursor | null,
+): Promise<TransactionPage> {
+  const userId = await getFinanceUserId();
+  return getTransactionsForUser(db, userId, filters, cursor);
+}
+
+export async function getTransactionTotals(filters: TransactionFilters): Promise<TransactionTotals> {
+  const userId = await getFinanceUserId();
+  return getTransactionTotalsForUser(db, userId, filters);
+}
