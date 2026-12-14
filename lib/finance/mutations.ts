@@ -7,6 +7,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   financeAccounts,
+  financeCategories,
+  financeImportBatches,
   financeRecurringOccurrences,
   financeRecurringRules,
   financeTransactions,
@@ -16,7 +18,16 @@ import { getAccountBalancesForUser, type LedgerExecutor } from "@/lib/finance/le
 import { formatMoney } from "@/lib/finance/money";
 import { isPostableDifference, reconcileDifference } from "@/lib/finance/reconcile";
 import { dueDateIn, isDueMonth } from "@/lib/finance/recurring";
-import type { OccurrenceValues, PostOccurrenceValues, ReconcilePreviewValues, ReconcileValues } from "@/lib/finance/schemas";
+import type {
+  BulkUpdateValues,
+  OccurrenceValues,
+  PostOccurrenceValues,
+  ReconcilePreviewValues,
+  ReconcileValues,
+  TransactionInput,
+  UpdateTransactionInput,
+} from "@/lib/finance/schemas";
+import type { DeletedTransaction } from "@/lib/finance/undo-token";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -205,5 +216,393 @@ export async function skipOccurrenceCore(userId: string, values: OccurrenceValue
   await db.transaction(async (tx) => {
     await loadDueRule(tx, userId, values, today);
     await claimOccurrence(tx, userId, values, "skipped");
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Transactions (spec 5 FT-TXN-01)
+// ---------------------------------------------------------------------------
+
+const TXN_GONE = "This transaction no longer exists.";
+
+type TransactionRow = typeof financeTransactions.$inferSelect;
+
+// The accounts and categories a write points at, checked in one place so add,
+// edit and bulk edit share the rules: everything belongs to `userId`, nothing
+// is archived (unless the row being edited already uses it), the category's
+// kind is the transaction's kind and the subcategory sits under the category.
+// Another user's id reads exactly like a missing one ("not found").
+async function assertReferences(
+  executor: LedgerExecutor,
+  userId: string,
+  refs: {
+    kind: "income" | "expense" | "transfer" | "adjustment";
+    accountId?: string;
+    toAccountId?: string;
+    categoryId?: string;
+    subcategoryId?: string;
+  },
+  existing?: Pick<TransactionRow, "accountId" | "toAccountId" | "categoryId" | "subcategoryId">,
+): Promise<void> {
+  const accountIds = [refs.accountId, refs.toAccountId].filter((id): id is string => !!id);
+  if (accountIds.length > 0) {
+    const found = await executor
+      .select({ id: financeAccounts.id, archivedAt: financeAccounts.archivedAt })
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, accountIds)));
+    const byId = new Map(found.map((account) => [account.id, account]));
+    for (const [field, id] of [
+      ["accountId", refs.accountId],
+      ["toAccountId", refs.toAccountId],
+    ] as const) {
+      if (!id) continue;
+      const account = byId.get(id);
+      if (!account) throw financeFieldError("not_found", field, "Account not found.");
+      const alreadyUsed = id === existing?.accountId || id === existing?.toAccountId;
+      if (account.archivedAt && !alreadyUsed) {
+        throw financeFieldError("invalid", field, "That account is archived. Choose another or restore it first.");
+      }
+    }
+  }
+
+  if (refs.kind !== "income" && refs.kind !== "expense") return;
+  const categoryIds = [refs.categoryId, refs.subcategoryId].filter((id): id is string => !!id);
+  if (categoryIds.length === 0) return;
+  const found = await executor
+    .select({
+      id: financeCategories.id,
+      kind: financeCategories.kind,
+      parentId: financeCategories.parentId,
+      archivedAt: financeCategories.archivedAt,
+    })
+    .from(financeCategories)
+    .where(and(eq(financeCategories.userId, userId), inArray(financeCategories.id, categoryIds)));
+  const byId = new Map(found.map((category) => [category.id, category]));
+  const label = refs.kind === "income" ? "an income" : "an expense";
+  for (const [field, id] of [
+    ["categoryId", refs.categoryId],
+    ["subcategoryId", refs.subcategoryId],
+  ] as const) {
+    if (!id) continue;
+    const category = byId.get(id);
+    if (!category) throw financeFieldError("not_found", field, "Category not found.");
+    if (category.kind !== refs.kind) throw financeFieldError("invalid", field, `Choose ${label} category.`);
+    const alreadyUsed = id === existing?.categoryId || id === existing?.subcategoryId;
+    if (category.archivedAt && !alreadyUsed) {
+      throw financeFieldError("invalid", field, "That category is archived. Choose another or restore it first.");
+    }
+    if (field === "categoryId" && category.parentId) {
+      throw financeFieldError("invalid", field, "Choose a top-level category, then its subcategory.");
+    }
+    if (field === "subcategoryId" && category.parentId !== refs.categoryId) {
+      throw financeFieldError("invalid", field, "That subcategory doesn't belong to the chosen category.");
+    }
+  }
+}
+
+function insertValues(userId: string, input: TransactionInput) {
+  return {
+    userId,
+    kind: input.kind,
+    accountId: input.accountId,
+    amountMinor: input.amountMinor,
+    occurredOn: input.occurredOn,
+    description: input.description ?? null,
+    toAccountId: input.kind === "transfer" ? input.toAccountId : null,
+    categoryId: input.kind === "transfer" ? null : input.categoryId,
+    subcategoryId: input.kind === "transfer" ? null : (input.subcategoryId ?? null),
+  };
+}
+
+// Adds an expense, income or transfer. Returns the new id.
+export async function createTransactionCore(userId: string, input: TransactionInput): Promise<{ id: string }> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    await assertReferences(tx, userId, input);
+    const [inserted] = await tx
+      .insert(financeTransactions)
+      .values(insertValues(userId, input))
+      .returning({ id: financeTransactions.id });
+    return { id: inserted.id };
+  });
+}
+
+export type UpdateTransactionResult = { id: string; changed: boolean };
+
+// Edits every field of one transaction, including its kind (expense ↔ income
+// ↔ transfer). An adjustment keeps its kind and edits amount, date and note
+// only. Imported rows stay in their batch but lose their fingerprint, so a
+// re-import doesn't treat them as the same row. A save that changes nothing
+// writes nothing.
+export async function updateTransactionCore(
+  userId: string,
+  input: UpdateTransactionInput,
+): Promise<UpdateTransactionResult> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const [existing] = await tx
+      .select()
+      .from(financeTransactions)
+      .where(and(eq(financeTransactions.id, input.id), eq(financeTransactions.userId, userId)));
+    if (!existing) throw new FinanceValidationError("not_found", TXN_GONE);
+    if ((existing.kind === "adjustment") !== (input.kind === "adjustment")) {
+      throw new FinanceValidationError("invalid", "A balance adjustment can't be changed into another kind.");
+    }
+
+    if (input.kind === "adjustment") {
+      const next = { amountMinor: input.amountMinor, occurredOn: input.occurredOn, description: input.description ?? null };
+      if (
+        next.amountMinor === existing.amountMinor &&
+        next.occurredOn === existing.occurredOn &&
+        next.description === existing.description
+      ) {
+        return { id: existing.id, changed: false };
+      }
+      await tx
+        .update(financeTransactions)
+        .set({ ...next, importFingerprint: null })
+        .where(eq(financeTransactions.id, existing.id));
+      return { id: existing.id, changed: true };
+    }
+
+    await assertReferences(tx, userId, input, existing);
+    const next = insertValues(userId, input);
+    const unchanged =
+      next.kind === existing.kind &&
+      next.accountId === existing.accountId &&
+      next.toAccountId === existing.toAccountId &&
+      next.categoryId === existing.categoryId &&
+      next.subcategoryId === existing.subcategoryId &&
+      next.amountMinor === existing.amountMinor &&
+      next.occurredOn === existing.occurredOn &&
+      next.description === existing.description;
+    if (unchanged) return { id: existing.id, changed: false };
+    await tx
+      .update(financeTransactions)
+      .set({ ...next, importFingerprint: null })
+      .where(eq(financeTransactions.id, existing.id));
+    return { id: existing.id, changed: true };
+  });
+}
+
+function toSnapshot(row: TransactionRow, occurrenceId: string | null): DeletedTransaction {
+  return {
+    id: row.id,
+    kind: row.kind as DeletedTransaction["kind"],
+    accountId: row.accountId,
+    toAccountId: row.toAccountId,
+    categoryId: row.categoryId,
+    subcategoryId: row.subcategoryId,
+    amountMinor: row.amountMinor,
+    occurredOn: row.occurredOn,
+    occurredAt: row.occurredAt ? row.occurredAt.toISOString() : null,
+    description: row.description,
+    recurringRuleId: row.recurringRuleId,
+    importBatchId: row.importBatchId,
+    importFingerprint: row.importFingerprint,
+    createdAt: row.createdAt.toISOString(),
+    occurrenceId,
+  };
+}
+
+// Hard-deletes the user's transactions among `ids`, in one DB transaction, and
+// returns what was deleted so the caller can seal an undo token. A recurring
+// item's occurrence is marked `skipped` rather than left pointing at nothing.
+// Ids that are already gone are ignored; none found at all is "not found".
+export async function deleteTransactionsCore(userId: string, ids: string[]): Promise<DeletedTransaction[]> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const unique = [...new Set(ids)];
+    const rows = await tx
+      .select()
+      .from(financeTransactions)
+      .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, unique)));
+    if (rows.length === 0) throw new FinanceValidationError("not_found", TXN_GONE);
+    const occurrences = await tx
+      .select({ id: financeRecurringOccurrences.id, transactionId: financeRecurringOccurrences.transactionId })
+      .from(financeRecurringOccurrences)
+      .where(
+        and(
+          eq(financeRecurringOccurrences.userId, userId),
+          inArray(
+            financeRecurringOccurrences.transactionId,
+            rows.map((row) => row.id),
+          ),
+        ),
+      );
+    const occurrenceByTransaction = new Map(occurrences.map((o) => [o.transactionId, o.id]));
+    if (occurrences.length > 0) {
+      await tx
+        .update(financeRecurringOccurrences)
+        .set({ status: "skipped" })
+        .where(
+          and(
+            eq(financeRecurringOccurrences.userId, userId),
+            inArray(
+              financeRecurringOccurrences.id,
+              occurrences.map((o) => o.id),
+            ),
+          ),
+        );
+    }
+    await tx.delete(financeTransactions).where(
+      and(
+        eq(financeTransactions.userId, userId),
+        inArray(
+          financeTransactions.id,
+          rows.map((row) => row.id),
+        ),
+      ),
+    );
+    return rows.map((row) => toSnapshot(row, occurrenceByTransaction.get(row.id) ?? null));
+  });
+}
+
+export type RestoreResult = { restored: number; skipped: number };
+
+// Puts deleted rows back with their original ids (ON CONFLICT (id) DO NOTHING,
+// so a repeated undo restores nothing twice). A row whose account or category
+// was deleted in the meantime is skipped and counted; a recurring rule or
+// import batch that is gone just drops that link.
+export async function restoreTransactionsCore(userId: string, rows: DeletedTransaction[]): Promise<RestoreResult> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const pick = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => v !== null))];
+    const exists = async (table: typeof financeAccounts | typeof financeCategories, ids: string[]) => {
+      if (ids.length === 0) return new Set<string>();
+      const found = await tx
+        .select({ id: table.id })
+        .from(table)
+        .where(and(eq(table.userId, userId), inArray(table.id, ids)));
+      return new Set(found.map((row) => row.id));
+    };
+    const accounts = await exists(financeAccounts, pick(rows.flatMap((r) => [r.accountId, r.toAccountId])));
+    const categories = await exists(financeCategories, pick(rows.flatMap((r) => [r.categoryId, r.subcategoryId])));
+    const ruleIds = pick(rows.map((r) => r.recurringRuleId));
+    const rules = new Set(
+      ruleIds.length === 0
+        ? []
+        : (
+            await tx
+              .select({ id: financeRecurringRules.id })
+              .from(financeRecurringRules)
+              .where(and(eq(financeRecurringRules.userId, userId), inArray(financeRecurringRules.id, ruleIds)))
+          ).map((row) => row.id),
+    );
+    const batchIds = pick(rows.map((r) => r.importBatchId));
+    const batches = new Set(
+      batchIds.length === 0
+        ? []
+        : (
+            await tx
+              .select({ id: financeImportBatches.id })
+              .from(financeImportBatches)
+              .where(and(eq(financeImportBatches.userId, userId), inArray(financeImportBatches.id, batchIds)))
+          ).map((row) => row.id),
+    );
+
+    const restorable = rows.filter(
+      (row) =>
+        accounts.has(row.accountId) &&
+        (row.toAccountId === null || accounts.has(row.toAccountId)) &&
+        (row.categoryId === null || categories.has(row.categoryId)) &&
+        (row.subcategoryId === null || categories.has(row.subcategoryId)),
+    );
+    let restored = 0;
+    if (restorable.length > 0) {
+      const inserted = await tx
+        .insert(financeTransactions)
+        .values(
+          restorable.map((row) => ({
+            id: row.id,
+            userId,
+            kind: row.kind,
+            accountId: row.accountId,
+            toAccountId: row.toAccountId,
+            categoryId: row.categoryId,
+            subcategoryId: row.subcategoryId,
+            amountMinor: row.amountMinor,
+            occurredOn: row.occurredOn,
+            occurredAt: row.occurredAt ? new Date(row.occurredAt) : null,
+            description: row.description,
+            recurringRuleId: row.recurringRuleId && rules.has(row.recurringRuleId) ? row.recurringRuleId : null,
+            importBatchId: row.importBatchId && batches.has(row.importBatchId) ? row.importBatchId : null,
+            importFingerprint: row.importFingerprint,
+            createdAt: new Date(row.createdAt),
+          })),
+        )
+        .onConflictDoNothing({ target: financeTransactions.id })
+        .returning({ id: financeTransactions.id });
+      restored = inserted.length;
+      for (const row of restorable) {
+        if (!row.occurrenceId) continue;
+        await tx
+          .update(financeRecurringOccurrences)
+          .set({ status: "posted", transactionId: row.id })
+          .where(
+            and(
+              eq(financeRecurringOccurrences.id, row.occurrenceId),
+              eq(financeRecurringOccurrences.userId, userId),
+              eq(financeRecurringOccurrences.status, "skipped"),
+            ),
+          );
+      }
+    }
+    return { restored, skipped: rows.length - restorable.length };
+  });
+}
+
+// Changes the category and/or account of several transactions at once, with
+// the same ownership and kind checks as a single edit. A category change
+// needs every selected row to be an expense/income of the category's kind.
+export async function bulkUpdateTransactionsCore(userId: string, patch: BulkUpdateValues): Promise<{ updated: number }> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const ids = [...new Set(patch.ids)];
+    const rows = await tx
+      .select()
+      .from(financeTransactions)
+      .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, ids)));
+    if (rows.length === 0) throw new FinanceValidationError("not_found", TXN_GONE);
+
+    const set: Partial<typeof financeTransactions.$inferInsert> = {};
+    if (patch.categoryId) {
+      const [category] = await tx
+        .select({ kind: financeCategories.kind })
+        .from(financeCategories)
+        .where(and(eq(financeCategories.id, patch.categoryId), eq(financeCategories.userId, userId)));
+      if (!category) throw financeFieldError("not_found", "categoryId", "Category not found.");
+      const kind = category.kind as "income" | "expense";
+      if (rows.some((row) => row.kind !== kind)) {
+        throw financeFieldError(
+          "invalid",
+          "categoryId",
+          `That is ${kind === "income" ? "an income" : "an expense"} category. Select only ${kind} transactions to use it.`,
+        );
+      }
+      await assertReferences(tx, userId, { kind, categoryId: patch.categoryId, subcategoryId: patch.subcategoryId });
+      set.categoryId = patch.categoryId;
+      set.subcategoryId = patch.subcategoryId ?? null;
+    }
+    if (patch.accountId) {
+      await assertReferences(tx, userId, { kind: "adjustment", accountId: patch.accountId });
+      if (rows.some((row) => row.toAccountId === patch.accountId)) {
+        throw financeFieldError("invalid", "accountId", "A transfer can't start and end in the same account.");
+      }
+      set.accountId = patch.accountId;
+    }
+    await tx
+      .update(financeTransactions)
+      .set(set)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          inArray(
+            financeTransactions.id,
+            rows.map((row) => row.id),
+          ),
+        ),
+      );
+    return { updated: rows.length };
   });
 }

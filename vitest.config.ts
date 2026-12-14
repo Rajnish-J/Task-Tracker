@@ -31,6 +31,7 @@ export default defineConfig({
         "lib/finance/overview.ts",
         "lib/finance/budgets.ts",
         "lib/finance/recurring.ts",
+        "lib/finance/undo-token.ts",
       ],
       reporter: ["text-summary", "text"],
       thresholds: {
