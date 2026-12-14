@@ -1,9 +1,11 @@
 import { FinanceBottomNav } from "@/components/finance/finance-bottom-nav";
 import { FinanceRail } from "@/components/finance/finance-rail";
 import { FinanceShellProvider, type FinanceShellUser } from "@/components/finance/finance-shell-context";
+import { TransactionDialogProvider } from "@/components/finance/transaction-dialog-provider";
 import { GlowBackdrop } from "@/components/glow-backdrop";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { SidebarProvider } from "@/components/ui/sidebar";
+import type { TransactionFormData } from "@/lib/finance/transaction-form";
 
 // The finance module's frame, one-to-one with HealthShell: floating rail
 // (md+), a full-width floating content card (md+) and the floating dock on
@@ -15,18 +17,22 @@ export function FinanceShell({
   user,
   unreadCount,
   today,
+  formData,
   defaultRailOpen = true,
   children,
 }: {
   user: FinanceShellUser;
   unreadCount: number;
   today: string;
+  // What the add / edit transaction dialog offers (accounts, categories, …).
+  formData: TransactionFormData;
   // The saved sidebar state (the `sidebar_state` cookie), so a reload keeps it.
   defaultRailOpen?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <FinanceShellProvider user={user} unreadCount={unreadCount} today={today}>
+      <TransactionDialogProvider data={formData}>
       <SidebarProvider defaultOpen={defaultRailOpen} className="relative isolate flex-col bg-background">
         <GlowBackdrop tone="finance" />
         <FinanceRail className="peer fixed left-4 top-4 z-40 hidden h-[calc(100svh-2rem)] md:flex" />
@@ -43,6 +49,7 @@ export function FinanceShell({
         </div>
         <FinanceBottomNav />
       </SidebarProvider>
+      </TransactionDialogProvider>
     </FinanceShellProvider>
   );
 }

@@ -2,7 +2,7 @@ import { cache } from "react";
 import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { financeAccounts, financeSettings } from "@/lib/db/finance-schema";
+import { financeAccounts, financeCategories, financeSettings } from "@/lib/db/finance-schema";
 import { getBudgetsForUser } from "@/lib/finance/budget-queries";
 import type { ResolvedBudgets } from "@/lib/finance/budgets";
 import { clampLedgerRange, summarise, type Ledger, type MonthSummary } from "@/lib/finance/ledger";
@@ -14,7 +14,20 @@ import {
 } from "@/lib/finance/ledger-queries";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
 import { getDueRecurringForUser, type DueRecurring } from "@/lib/finance/recurring-queries";
-import { getRecentTransactionsForUser, type TransactionListItem } from "@/lib/finance/transaction-queries";
+import { RECENT_DAYS, RECENT_LIMIT, usableRecent, type TransactionFormData } from "@/lib/finance/transaction-form";
+import type { TransactionCursor, TransactionFilters } from "@/lib/finance/transaction-filters";
+import {
+  getCategoryUsageForUser,
+  getRecentCombosForUser,
+  getRecentDescriptionsForUser,
+  getRecentTransactionsForUser,
+  getTransactionsForUser,
+  getTransactionTotalsForUser,
+  type TransactionListItem,
+  type TransactionPage,
+  type TransactionTotals,
+} from "@/lib/finance/transaction-queries";
+import { addDaysIso } from "@/lib/health/dates";
 import { getFinanceUserId } from "@/lib/finance/session";
 
 export type FinanceSettings = typeof financeSettings.$inferSelect;
@@ -147,3 +160,57 @@ export const getRecentTransactions = cache(async (month: MonthKey, limit: number
   const userId = await getFinanceUserId();
   return getRecentTransactionsForUser(db, userId, month, limit);
 });
+
+const USAGE_DAYS = 90;
+const DESCRIPTION_SUGGESTIONS = 300;
+
+// Everything the add / edit transaction dialog offers, loaded once per request
+// for the whole finance layout: the user's accounts and categories (archived
+// ones flagged), how often each category was used in the last 90 days, and
+// recent descriptions for the autocomplete.
+export const getTransactionFormData = cache(async (today: string): Promise<TransactionFormData> => {
+  const userId = await getFinanceUserId();
+  const [accounts, categories, settings, usage, descriptions, recent] = await Promise.all([
+    getFinanceAccounts(),
+    db.query.financeCategories.findMany({
+      where: eq(financeCategories.userId, userId),
+      orderBy: [asc(financeCategories.sortOrder), asc(financeCategories.name)],
+    }),
+    getFinanceSettings(),
+    getCategoryUsageForUser(db, userId, addDaysIso(today, -USAGE_DAYS)),
+    getRecentDescriptionsForUser(db, userId, DESCRIPTION_SUGGESTIONS),
+    // A few extra so archived categories can be dropped and 6 still remain.
+    getRecentCombosForUser(db, userId, addDaysIso(today, -RECENT_DAYS), RECENT_LIMIT * 3),
+  ]);
+  const formCategories = categories.map((category) => ({
+    id: category.id,
+    kind: category.kind as "income" | "expense",
+    parentId: category.parentId,
+    name: category.name,
+    icon: category.icon,
+    archived: category.archivedAt !== null,
+  }));
+  return {
+    accounts: accounts.map((account) => ({ id: account.id, name: account.name, archived: account.archivedAt !== null })),
+    categories: formCategories,
+    usage,
+    descriptions,
+    recent: usableRecent(recent, formCategories).slice(0, RECENT_LIMIT),
+    defaultAccountId: settings?.defaultAccountId ?? null,
+  };
+});
+
+// The Transactions page: the first page of rows matching the filters, and the
+// totals over all of them.
+export async function getTransactionsPage(
+  filters: TransactionFilters,
+  cursor?: TransactionCursor | null,
+): Promise<TransactionPage> {
+  const userId = await getFinanceUserId();
+  return getTransactionsForUser(db, userId, filters, cursor);
+}
+
+export async function getTransactionTotals(filters: TransactionFilters): Promise<TransactionTotals> {
+  const userId = await getFinanceUserId();
+  return getTransactionTotalsForUser(db, userId, filters);
+}

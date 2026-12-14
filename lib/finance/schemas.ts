@@ -5,7 +5,8 @@ import { z } from "zod";
 
 import { FINANCE_LIMITS } from "@/lib/finance/constants";
 import { isMonthKey, type MonthKey } from "@/lib/finance/month";
-import { isIsoDate } from "@/lib/health/dates";
+import { parseMoneyInput } from "@/lib/finance/money";
+import { addYearsIso, isIsoDate } from "@/lib/health/dates";
 
 // A row id: cuid2 (lowercase letters and digits). The shape check keeps
 // arbitrary strings out of queries; the user-scoped lookup is the real check.
@@ -86,6 +87,207 @@ export const postOccurrenceSchema = occurrenceSchema.extend({
 
 export type OccurrenceValues = z.infer<typeof occurrenceSchema>;
 export type PostOccurrenceValues = z.infer<typeof postOccurrenceSchema>;
+
+// ---------------------------------------------------------------------------
+// Transactions (spec 5 FT-TXN-01)
+// ---------------------------------------------------------------------------
+
+function refSchema(message: string) {
+  return z
+    .string({ error: message })
+    .trim()
+    .min(1, message)
+    .max(64, message)
+    .regex(/^[a-z0-9]+$/, message);
+}
+
+const transactionIdSchema = refSchema("This transaction no longer exists.");
+const accountRef = refSchema("Choose an account.");
+const toAccountRef = refSchema("Choose the account the money goes to.");
+const categoryRef = refSchema("Choose a category.");
+const subcategoryRef = refSchema("Choose a valid subcategory.");
+
+// What the person typed ("1,00,000", "₹250.5") → integer paise, 1 … ₹1 crore.
+const amountSchema = z.string({ error: "Enter the amount." }).transform((value, ctx) => {
+  const minor = parseMoneyInput(value);
+  if (minor === null) {
+    ctx.addIssue({ code: "custom", message: "Enter the amount in rupees and paise, like 250 or 99.50." });
+    return z.NEVER;
+  }
+  if (minor < FINANCE_LIMITS.minAmountMinor) {
+    ctx.addIssue({ code: "custom", message: "Enter an amount above zero." });
+    return z.NEVER;
+  }
+  if (minor > FINANCE_LIMITS.maxAmountMinor) {
+    ctx.addIssue({ code: "custom", message: "That amount is above ₹1 crore." });
+    return z.NEVER;
+  }
+  return minor;
+});
+
+// Not in the future, and at most ten years back.
+function occurredOnSchema(today: string) {
+  const earliest = addYearsIso(today, -FINANCE_LIMITS.maxYearsBack);
+  return pastOrTodaySchema(today).refine(
+    (value) => value >= earliest,
+    `The date can't be more than ${FINANCE_LIMITS.maxYearsBack} years back.`,
+  );
+}
+
+const descriptionSchema = z
+  .string()
+  .trim()
+  .max(FINANCE_LIMITS.maxDescription, `Keep the description under ${FINANCE_LIMITS.maxDescription} characters.`)
+  .nullish()
+  .transform((value) => (value ? value : undefined));
+
+const optionalRef = (schema: z.ZodString) =>
+  z
+    .union([schema, z.literal(""), z.null()])
+    .optional()
+    .transform((value) => (value ? value : undefined));
+
+// An expense or an income: a top-level category and an optional subcategory.
+function categorised(kind: "expense" | "income", today: string) {
+  return z.object({
+    kind: z.literal(kind),
+    amount: amountSchema,
+    occurredOn: occurredOnSchema(today),
+    accountId: accountRef,
+    categoryId: categoryRef,
+    subcategoryId: optionalRef(subcategoryRef),
+    description: descriptionSchema,
+  });
+}
+
+// `amount` is paise once parsed. Adjustments aren't entered here: they come
+// from reconcile (spec 3) and are edited through `adjustmentFields`.
+export function transactionSchema(today: string) {
+  return z.discriminatedUnion("kind", [
+    categorised("expense", today),
+    categorised("income", today),
+    z
+      .object({
+        kind: z.literal("transfer"),
+        amount: amountSchema,
+        occurredOn: occurredOnSchema(today),
+        accountId: accountRef,
+        toAccountId: toAccountRef,
+        description: descriptionSchema,
+      })
+      .refine((value) => value.accountId !== value.toAccountId, {
+        message: "Choose two different accounts.",
+        path: ["toAccountId"],
+      }),
+  ]);
+}
+
+// An adjustment's reduced form: a signed amount, a date and a note.
+const adjustmentFields = (today: string) =>
+  z.object({
+    kind: z.literal("adjustment"),
+    amount: z.string({ error: "Enter the amount." }).transform((value, ctx) => {
+      const minor = parseMoneyInput(value, { allowNegative: true });
+      if (minor === null || minor === 0) {
+        ctx.addIssue({ code: "custom", message: "Enter a non-zero amount, negative for a decrease." });
+        return z.NEVER;
+      }
+      if (Math.abs(minor) > FINANCE_LIMITS.maxAmountMinor) {
+        ctx.addIssue({ code: "custom", message: "That amount is above ₹1 crore." });
+        return z.NEVER;
+      }
+      return minor;
+    }),
+    occurredOn: occurredOnSchema(today),
+    description: descriptionSchema,
+  });
+
+export function updateTransactionSchema(today: string) {
+  return z.discriminatedUnion("kind", [
+    categorised("expense", today).extend({ id: transactionIdSchema }),
+    categorised("income", today).extend({ id: transactionIdSchema }),
+    z
+      .object({
+        id: transactionIdSchema,
+        kind: z.literal("transfer"),
+        amount: amountSchema,
+        occurredOn: occurredOnSchema(today),
+        accountId: accountRef,
+        toAccountId: toAccountRef,
+        description: descriptionSchema,
+      })
+      .refine((value) => value.accountId !== value.toAccountId, {
+        message: "Choose two different accounts.",
+        path: ["toAccountId"],
+      }),
+    adjustmentFields(today).extend({ id: transactionIdSchema }),
+  ]);
+}
+
+const idListSchema = z
+  .array(transactionIdSchema, { error: "Select at least one transaction." })
+  .min(1, "Select at least one transaction.")
+  .max(200, "Select at most 200 transactions at a time.");
+
+export const deleteTransactionsSchema = z.object({ ids: idListSchema });
+
+// Bulk edit: a new category (with an optional subcategory) and/or account.
+export const bulkUpdateTransactionsSchema = z
+  .object({
+    ids: idListSchema,
+    categoryId: optionalRef(categoryRef),
+    subcategoryId: optionalRef(subcategoryRef),
+    accountId: optionalRef(accountRef),
+  })
+  .refine((value) => value.categoryId || value.accountId, { message: "Choose a category or an account to change." })
+  .refine((value) => !value.subcategoryId || value.categoryId, {
+    message: "Choose the category first.",
+    path: ["subcategoryId"],
+  });
+
+export const undoDeleteSchema = z.object({
+  token: z.string({ error: "Undo is no longer available." }).min(1, "Undo is no longer available."),
+});
+
+type WithMinor<T> = T extends unknown ? Omit<T, "amount"> & { amountMinor: number } : never;
+
+// A parsed create or edit, ready for the mutation cores. `amountMinor` is
+// paise (positive; signed for adjustments). Optional fields may be omitted by
+// callers other than the actions (scripts, tests).
+type Categorised = {
+  kind: "expense" | "income";
+  amountMinor: number;
+  occurredOn: string;
+  accountId: string;
+  categoryId: string;
+  subcategoryId?: string;
+  description?: string;
+};
+type Transfer = {
+  kind: "transfer";
+  amountMinor: number;
+  occurredOn: string;
+  accountId: string;
+  toAccountId: string;
+  description?: string;
+};
+type Adjustment = { kind: "adjustment"; amountMinor: number; occurredOn: string; description?: string };
+
+export type TransactionInput = Categorised | Transfer;
+export type UpdateTransactionInput = (Categorised | Transfer | Adjustment) & { id: string };
+
+// The schemas' output (`amount` in paise) → the cores' input.
+export function toTransactionInput<T extends { amount: number }>(parsed: T): WithMinor<T> {
+  const { amount, ...rest } = parsed;
+  return { ...rest, amountMinor: amount } as WithMinor<T>;
+}
+
+export type BulkUpdateValues = {
+  ids: string[];
+  categoryId?: string;
+  subcategoryId?: string;
+  accountId?: string;
+};
 
 export function toFinanceFieldErrors(error: z.ZodError): Record<string, string> {
   const out: Record<string, string> = {};

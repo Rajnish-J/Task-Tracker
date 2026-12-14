@@ -11,23 +11,41 @@ import {
   type FinanceFieldErrors,
 } from "@/lib/finance/errors";
 import {
+  bulkUpdateTransactionsCore,
+  createTransactionCore,
+  deleteTransactionsCore,
   postOccurrenceCore,
   previewReconcileCore,
   reconcileAccountCore,
+  restoreTransactionsCore,
   skipOccurrenceCore,
+  updateTransactionCore,
   type PostOccurrenceResult,
   type ReconcilePreview,
   type ReconcileResult,
+  type RestoreResult,
+  type UpdateTransactionResult,
 } from "@/lib/finance/mutations";
 import {
+  bulkUpdateTransactionsSchema,
+  deleteTransactionsSchema,
   occurrenceSchema,
   postOccurrenceSchema,
   reconcilePreviewSchema,
   reconcileSchema,
   toFinanceFieldErrors,
+  toTransactionInput,
+  transactionSchema,
+  undoDeleteSchema,
+  updateTransactionSchema,
 } from "@/lib/finance/schemas";
 import { getFinanceUserId } from "@/lib/finance/session";
+import { getTransactionsPage } from "@/lib/finance/data";
+import { decodeCursor, paramsFromSearch, parseTransactionFilters } from "@/lib/finance/transaction-filters";
+import type { TransactionPage } from "@/lib/finance/transaction-queries";
+import { createFinanceUndoToken, verifyFinanceUndoToken } from "@/lib/finance/undo-token";
 import { getHealthToday } from "@/lib/health/today";
+import { undoSecret } from "@/lib/health/undo-token";
 
 // Server actions for the finance module. Thin wrappers over
 // lib/finance/mutations.ts: parse with the shared Zod schemas, take the user
@@ -120,6 +138,131 @@ export async function skipOccurrence(input: { ruleId: string; month: string }): 
     await skipOccurrenceCore(userId, parsed.data, today);
     revalidateFinance();
     return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Transactions (spec 5 FT-TXN-01)
+// ---------------------------------------------------------------------------
+
+// Raw form values: the amount is the text the person typed.
+export type TransactionFormInput = {
+  kind: string;
+  amount: string;
+  occurredOn: string;
+  accountId?: string;
+  toAccountId?: string;
+  categoryId?: string;
+  subcategoryId?: string;
+  description?: string;
+};
+
+export async function addTransaction(input: TransactionFormInput): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const today = await getHealthToday();
+  const parsed = transactionSchema(today).safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await createTransactionCore(userId, toTransactionInput(parsed.data));
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function updateTransaction(
+  input: TransactionFormInput & { id: string },
+): Promise<FinanceActionResult<UpdateTransactionResult>> {
+  const userId = await getFinanceUserId();
+  const today = await getHealthToday();
+  const parsed = updateTransactionSchema(today).safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await updateTransactionCore(userId, toTransactionInput(parsed.data));
+    if (result.changed) revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export type DeleteTransactionsResult = {
+  count: number;
+  totalMinor: number;
+  // Seals the deleted rows for undoDeleteTransactions; valid for two minutes.
+  undoToken: string;
+};
+
+export async function deleteTransactions(input: { ids: string[] }): Promise<FinanceActionResult<DeleteTransactionsResult>> {
+  const userId = await getFinanceUserId();
+  const parsed = deleteTransactionsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const rows = await deleteTransactionsCore(userId, parsed.data.ids);
+    revalidateFinance();
+    return {
+      ok: true,
+      data: {
+        count: rows.length,
+        totalMinor: rows.reduce((sum, row) => sum + Math.abs(row.amountMinor), 0),
+        undoToken: createFinanceUndoToken({ userId, rows }, undoSecret()),
+      },
+    };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function undoDeleteTransactions(input: { token: string }): Promise<FinanceActionResult<RestoreResult>> {
+  const userId = await getFinanceUserId();
+  const parsed = undoDeleteSchema.safeParse(input);
+  const payload = parsed.success ? verifyFinanceUndoToken(parsed.data.token, userId, undoSecret()) : null;
+  if (!payload) {
+    return { ok: false, code: "invalid", fieldErrors: {}, message: "Undo is no longer available." };
+  }
+  try {
+    const result = await restoreTransactionsCore(userId, payload.rows);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function bulkUpdateTransactions(input: {
+  ids: string[];
+  categoryId?: string;
+  subcategoryId?: string;
+  accountId?: string;
+}): Promise<FinanceActionResult<{ updated: number }>> {
+  const userId = await getFinanceUserId();
+  const parsed = bulkUpdateTransactionsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await bulkUpdateTransactionsCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// The next page of the Transactions list ("Load more"). `search` is the
+// page's query string, so the filters are parsed by the same code as the page.
+export async function loadMoreTransactions(input: {
+  search: string;
+  cursor: string;
+}): Promise<FinanceActionResult<TransactionPage>> {
+  await getFinanceUserId();
+  const cursor = decodeCursor(input.cursor);
+  if (!cursor) return { ok: false, code: "invalid", fieldErrors: {}, message: "Couldn't load more. Refresh the page." };
+  try {
+    const today = await getHealthToday();
+    const filters = parseTransactionFilters(paramsFromSearch(String(input.search ?? "")), today);
+    return { ok: true, data: await getTransactionsPage(filters, cursor) };
   } catch (error) {
     return fromMutationError(error);
   }

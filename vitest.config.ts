@@ -31,6 +31,10 @@ export default defineConfig({
         "lib/finance/overview.ts",
         "lib/finance/budgets.ts",
         "lib/finance/recurring.ts",
+        "lib/finance/undo-token.ts",
+        "lib/finance/transaction-form.ts",
+        "lib/finance/transaction-filters.ts",
+        "lib/finance/bulk-selection.ts",
       ],
       reporter: ["text-summary", "text"],
       thresholds: {
