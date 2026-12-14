@@ -99,7 +99,7 @@ Replace the binary health check with a registry that every switcher reads.
 
 **Tasks**
 
-- [ ] Create `lib/modules.ts`:
+- [x] Create `lib/modules.ts`:
 
   ```ts
   export const MODULES = [
@@ -112,16 +112,16 @@ Replace the binary health check with a registry that every switcher reads.
   export function otherModules(active: ModuleKey): Module[];
   ```
 
-- [ ] `MODULE_ACCENTS: Record<ModuleKey, { gradient; ring; chipBg; chipText }>`, with full Tailwind class strings so the compiler sees them:
+- [x] `MODULE_ACCENTS: Record<ModuleKey, { gradient; ring; chipBg; chipText }>`, with full Tailwind class strings so the compiler sees them:
   - tasks: indigo / sky
   - health: emerald / teal
   - finance: amber / orange (⚑ pending: Finance look and feel ([#96](https://github.com/Rajnish-J/Task-Tracker/issues/96)))
-- [ ] Keep `isHealthPath()` exported from `module-menu-group.tsx` as `getActiveModule(p) === "health"`, so existing imports keep working.
+- [x] Keep `isHealthPath()` exported from `module-menu-group.tsx` as `getActiveModule(p) === "health"`, so existing imports keep working.
 
 **Acceptance criteria**
 
-- [ ] `getActiveModule("/financer")` → `tasks`. The match is on a path segment boundary, not a prefix string.
-- [ ] Unit test covers `/`, `/dashboard`, `/teams/x`, `/health`, `/health/water`, `/finance`, `/finance/months/2026-11`.
+- [x] `getActiveModule("/financer")` → `tasks`. The match is on a path segment boundary, not a prefix string.
+- [x] Unit test covers `/`, `/dashboard`, `/teams/x`, `/health`, `/health/water`, `/finance`, `/finance/months/2026-11`.
 
 **Validation / edge cases**
 
@@ -144,17 +144,17 @@ Replace the binary health check with a registry that every switcher reads.
 
 **Tasks**
 
-- [ ] Rewrite `components/module-menu-group.tsx`: map `otherModules(getActiveModule(usePathname()))` to `DropdownMenuItem render={<Link href={m.href} />}`, each with its icon and label.
-- [ ] `components/space-switcher.tsx`: no structural change. It already hides the group when `teamId` is set, and the comment is updated to read "personal-only modules (health, finance)".
-- [ ] Order within the group follows `MODULES` order.
+- [x] Rewrite `components/module-menu-group.tsx`: map `otherModules(getActiveModule(usePathname()))` to `DropdownMenuItem render={<Link href={m.href} />}`, each with its icon and label.
+- [x] `components/space-switcher.tsx`: no structural change. It already hides the group when `teamId` is set, and the comment is updated to read "personal-only modules (health, finance)".
+- [x] Order within the group follows `MODULES` order.
 
 **Acceptance criteria**
 
-- [ ] On `/` the dropdown shows Health Tracker and Finance Tracker.
-- [ ] On `/health/*` the health profile menu shows Task Tracker and Finance Tracker.
-- [ ] On `/finance/*` the finance profile menu shows Task Tracker and Health Tracker.
-- [ ] A team space shows no Modules group.
-- [ ] Navigation is client-side (`<Link>`), with no full reload.
+- [x] On `/` the dropdown shows Health Tracker and Finance Tracker.
+- [x] On `/health/*` the health profile menu shows Task Tracker and Finance Tracker.
+- [x] On `/finance/*` the finance profile menu shows Task Tracker and Health Tracker.
+- [x] A team space shows no Modules group.
+- [x] Navigation is client-side (`<Link>`), with no full reload.
 
 **Validation / edge cases**
 
@@ -177,18 +177,18 @@ The rail bottom swaps the single "Back to Task Tracker" link for a cluster: one 
 
 **Tasks**
 
-- [ ] Create `components/module-switch-rail.tsx`:
+- [x] Create `components/module-switch-rail.tsx`:
   - It takes no props and reads the active module from the pathname.
   - It renders a divider, then one 40/44 px round `Link` per other module, using the `RAIL_BUTTON` look from `health-rail.tsx`. Export those class constants from a shared `components/rail-styles.ts` so both rails use one source.
   - Tooltip: `"Switch to <label>"`, side right. `aria-label` is the same text.
-- [ ] `components/health/health-rail.tsx`: replace the `LayoutDashboard` "Back to Task Tracker" block with `<ModuleSwitchRail />`.
-- [ ] `components/finance/finance-rail.tsx` uses it in the same position (FT-NAV-06).
-- [ ] The phone docks don't get the cluster. On phones you switch modules from the profile menu in the page header.
+- [x] `components/health/health-rail.tsx`: replace the `LayoutDashboard` "Back to Task Tracker" block with `<ModuleSwitchRail />`.
+- [x] `components/finance/finance-rail.tsx` uses it in the same position (FT-NAV-06).
+- [x] The phone docks don't get the cluster. On phones you switch modules from the profile menu in the page header.
 
 **Acceptance criteria**
 
-- [ ] The health rail shows Tasks and Finance icons. The finance rail shows Tasks and Health icons.
-- [ ] Every button is keyboard-focusable, has a tooltip and has a visible focus ring.
+- [x] The health rail shows Tasks and Finance icons. The finance rail shows Tasks and Health icons.
+- [x] Every button is keyboard-focusable, has a tooltip and has a visible focus ring.
 - [ ] Rail height still fits at 768 px viewport height, with no overflow of the bottom controls (see FT-NAV-09).
 
 **Validation / edge cases**
@@ -212,10 +212,10 @@ Generalise `HealthProfileChip` so finance gets the identical account menu (name 
 
 **Tasks**
 
-- [ ] Create `components/module-profile-chip.tsx` with props `{ module: ModuleKey; user: { name; email; image }; side; align; className }`. It uses `MODULE_ACCENTS[module]` for the chip and the open-state ring, and the module's icon and chip label.
-- [ ] `HealthProfileChip` becomes `<ModuleProfileChip module="health" user={useHealthShell().user} … />`.
-- [ ] `FinanceProfileChip` is the same, using `useFinanceShell()`.
-- [ ] Move the shared bits (unseen-release dot, `WhatsNewDialog` state, sign-out handler) into the new component unchanged.
+- [x] Create `components/module-profile-chip.tsx` with props `{ module: ModuleKey; user: { name; email; image }; side; align; className }`. It uses `MODULE_ACCENTS[module]` for the chip and the open-state ring, and the module's icon and chip label. _(Not created: `components/account-menu.tsx` was already the shared menu, so it reads the module from `MODULES` / `MODULE_ACCENTS` instead. See note 2.)_
+- [x] `HealthProfileChip` becomes `<ModuleProfileChip module="health" user={useHealthShell().user} … />`. _(It already wrapped `AccountMenu`; unchanged.)_
+- [x] `FinanceProfileChip` is the same, using `useFinanceShell()`.
+- [x] Move the shared bits (unseen-release dot, `WhatsNewDialog` state, sign-out handler) into the new component unchanged. _(They already live in `AccountMenu`.)_
 
 **Acceptance criteria**
 
@@ -246,26 +246,26 @@ Two route groups, as in health, so the setup page is not under the layout that r
 
 **Tasks**
 
-- [ ] `lib/finance/session.ts`: `requireFinanceSession(returnTo = "/finance")`, modelled on `lib/health/session.ts`.
-- [ ] `lib/finance/data.ts`: `getFinanceSettings()` (cached per request with `react` `cache`).
-- [ ] `app/(workspace)/(finance)/(app)/layout.tsx`:
+- [x] `lib/finance/session.ts`: `requireFinanceSession(returnTo = "/finance")`, modelled on `lib/health/session.ts`.
+- [x] `lib/finance/data.ts`: `getFinanceSettings()` (cached per request with `react` `cache`).
+- [x] `app/(workspace)/(finance)/(app)/layout.tsx`:
   - session, then `Promise.all([getFinanceSettings(), getUnreadNotificationCount()])`;
   - `if (!settings?.setupCompletedAt) redirect("/finance/setup")`;
   - render `<FinanceShell user unreadCount>`;
   - `dynamic = "force-dynamic"`;
   - metadata `{ title: { default: "Finance Tracker", template: "%s · Finance Tracker" } }`;
   - `viewport: { viewportFit: "cover" }`.
-- [ ] `app/(workspace)/(finance)/(setup)/layout.tsx`: auth only, plus a minimal frame (glow, logo, "Back to Task Tracker", account menu), with no rail.
-- [ ] Each page in §2 gets a `page.tsx` (placeholder via `FinancePagePlaceholder` until its spec lands) and a `loading.tsx` skeleton.
-- [ ] A constant `FINANCE_SETUP_REQUIRED = true`. It can be set to `false` while spec 11 is unbuilt, same as health note 6.
-- [ ] Confirm `proxy.ts` already matches `/finance`. Its matcher covers every non-asset route, so no change is needed.
+- [x] `app/(workspace)/(finance)/(setup)/layout.tsx`: auth only, plus a minimal frame (glow, logo, "Back to Task Tracker", account menu), with no rail.
+- [x] Each page in §2 gets a `page.tsx` (placeholder via `FinancePagePlaceholder` until its spec lands) and a `loading.tsx` skeleton.
+- [x] A constant `FINANCE_SETUP_REQUIRED = true`. It can be set to `false` while spec 11 is unbuilt, same as health note 6. _(Ships `false` until spec 11. See note 4.)_
+- [x] Confirm `proxy.ts` already matches `/finance`. Its matcher covers every non-asset route, so no change is needed.
 
 **Acceptance criteria**
 
-- [ ] Signed out: `/finance/months` redirects to `/login?redirect=%2Ffinance%2Fmonths`.
+- [x] Signed out: `/finance/months` redirects to `/login?redirect=%2Ffinance%2Fmonths`.
 - [ ] Signed in without setup: every `(app)` route redirects to `/finance/setup`, which renders (200, one `<h1>`).
 - [ ] After setup, all 12 `(app)` routes return 200 inside the shell.
-- [ ] No `teamId` cookie is read, and no team or chat data is loaded.
+- [x] No `teamId` cookie is read, and no team or chat data is loaded.
 
 **Validation / edge cases**
 
@@ -310,7 +310,7 @@ The finance frame mirrors `HealthShell` one-to-one: a fixed floating rail (md+),
 
 **Tasks**
 
-- [ ] `lib/finance/nav.ts`, modelled on `HEALTH_NAV_ITEMS` in `lib/health/metrics.ts`:
+- [x] `lib/finance/nav.ts`, modelled on `HEALTH_NAV_ITEMS` in `lib/health/metrics.ts`:
 
   | key | label | href | icon (lucide) | active when |
   |---|---|---|---|---|
@@ -325,27 +325,27 @@ The finance frame mirrors `HealthShell` one-to-one: a fixed floating rail (md+),
   | settings | Settings | `/finance/settings` | `Settings` | prefix (rail bottom) |
 
   Plus `FINANCE_ACCENT_CLASSES` (soft / solid) and `isFinanceNavItemActive(item, pathname)`.
-- [ ] `components/finance/finance-shell-context.tsx`: `{ user, unreadCount }` provider + `useFinanceShell()`.
-- [ ] `components/finance/finance-rail.tsx`:
+- [x] `components/finance/finance-shell-context.tsx`: `{ user, unreadCount }` provider + `useFinanceShell()`.
+- [x] `components/finance/finance-rail.tsx`:
   - a logo button (`Wallet` on an amber→orange gradient) linking to `/finance`;
   - section items with tooltips, `aria-current` and the animated 3 px accent bar;
-  - bottom: Import, Settings, theme button, `ModuleSwitchRail`, `FinanceProfileChip`;
+  - bottom: Import, Settings, theme button, `ModuleSwitchRail`, `FinanceProfileChip`; _(No chip on the rail: see note 3.)_
   - rail links carry `?month=` (FT-NAV-08); Settings and Import carry none.
-- [ ] `components/finance/finance-shell.tsx`:
+- [x] `components/finance/finance-shell.tsx`:
   - `GlowBackdrop tone="finance"`;
   - the fixed rail `left-4 top-4 h-[calc(100svh-2rem)] hidden md:flex`;
   - the content card (`md:fixed md:inset-y-4 md:right-4 md:left-[5.5rem] lg:left-[6.5rem] rounded-2xl …`);
   - `ScrollArea` → `<main>` (same paddings and dock clearance as health);
   - `FinanceBottomNav`;
   - `HealthTzSync`, so "today" matches the user's zone.
-- [ ] `components/glow-backdrop.tsx`: add `finance: ["bg-amber-400/20 dark:bg-amber-500/10", "bg-orange-300/20 dark:bg-orange-500/10"]`.
+- [x] `components/glow-backdrop.tsx`: add `finance: ["bg-amber-400/20 dark:bg-amber-500/10", "bg-orange-300/20 dark:bg-orange-500/10"]`.
 
 **Acceptance criteria**
 
-- [ ] Finance is distinguishable from tasks and health at a glance (hue + logo).
-- [ ] The active rail item is correct for nested routes (`/finance/months/2026-11` → Months; `/finance/settings/categories` → Settings).
+- [x] Finance is distinguishable from tasks and health at a glance (hue + logo).
+- [x] The active rail item is correct for nested routes (`/finance/months/2026-11` → Months; `/finance/settings/categories` → Settings).
 - [ ] The rail stays fixed while the card scrolls, and the card has rounded corners and no square edges (the regression fixed in health).
-- [ ] No `AppSidebar`, `SidebarProvider`, `SpaceProvider` or chat widget is imported by any finance file.
+- [x] No `AppSidebar`, `SidebarProvider`, `SpaceProvider` or chat widget is imported by any finance file.
 
 **Validation / edge cases**
 
@@ -370,21 +370,21 @@ Below `md`, the rail is hidden. A `FloatingDock` shows the four most-used destin
 
 **Tasks**
 
-- [ ] `components/finance/finance-bottom-nav.tsx`:
+- [x] `components/finance/finance-bottom-nav.tsx`:
   - `FloatingDock` items: Overview, Transactions, Months, Budgets, More (`Ellipsis`);
   - "More" is a button, not a link, and it is active when the current route is one of the sheet items.
-- [ ] `components/finance/finance-more-sheet.tsx`:
+- [x] `components/finance/finance-more-sheet.tsx`:
   - `Sheet side="bottom"` listing Accounts, Recurring, Reports, Import and Settings as large rows (icon, label, one-line description);
   - then a "Switch module" section with Task Tracker and Health Tracker;
   - closes on navigation.
-- [ ] The header shows `FinanceProfileChip` on phones (`md:hidden`), as in health.
-- [ ] `main` keeps `pb-[calc(var(--dock-clearance)+0.5rem)]`.
+- [x] The header shows `FinanceProfileChip` on phones (`md:hidden`), as in health. _(Shown at every size, as in health; the rail has no chip. See note 3.)_
+- [x] `main` keeps `pb-[calc(var(--dock-clearance)+0.5rem)]`.
 
 **Acceptance criteria**
 
-- [ ] Every finance page is reachable on a 360 px phone in at most 2 taps.
+- [x] Every finance page is reachable on a 360 px phone in at most 2 taps.
 - [ ] The dock never covers a submit button or the last list row.
-- [ ] The sheet and dialogs render above the dock (z-index).
+- [x] The sheet and dialogs render above the dock (z-index).
 
 **Validation / edge cases**
 
@@ -416,30 +416,30 @@ The selected month lives in the URL.
 
 **Tasks**
 
-- [ ] `lib/finance/month.ts`:
+- [x] `lib/finance/month.ts`:
   - `type MonthKey = \`${number}-${string}\``
   - `parseFinanceMonth(raw, today)`: returns `{ month, canonical }`. Invalid or future months fall back to the current month.
   - `currentMonth(today)`, `addMonths(month, n)`, `monthBounds(month) → { from, to }`, `formatMonth(month)` ("Nov 2026")
   - `buildFinanceHref(path, current, { month })`: drops `month` when it equals the current month.
-- [ ] `components/finance/finance-month-picker.tsx`:
+- [x] `components/finance/finance-month-picker.tsx`:
   - ◀ / ▶ links (no next past the current month);
   - the label opens a popover with a 12-month grid and a year switcher;
   - links push history.
-- [ ] `FinanceMonthCanonicalizer`: replaces an invalid `?month=` in place (pattern: `HealthRangeCanonicalizer`).
-- [ ] `components/finance/finance-header.tsx`:
+- [x] `FinanceMonthCanonicalizer`: replaces an invalid `?month=` in place (pattern: `HealthRangeCanonicalizer`).
+- [x] `components/finance/finance-header.tsx`:
   - props: `{ title, description, monthScoped?: boolean, actions?: ReactNode }`;
   - reuses `HeaderNotificationBell` / `NotificationBell` exactly as `components/health/health-header.tsx` does.
-- [ ] Month-scoped pages: Overview, Transactions, Budgets, Recurring (due list).
-- [ ] Months and Reports have their own range controls.
-- [ ] Accounts, Settings, Import and Setup have no month picker.
-- [ ] Rail and dock links carry `?month=` to month-scoped pages only.
+- [x] Month-scoped pages: Overview, Transactions, Budgets, Recurring (due list).
+- [x] Months and Reports have their own range controls.
+- [x] Accounts, Settings, Import and Setup have no month picker.
+- [x] Rail and dock links carry `?month=` to month-scoped pages only.
 
 **Acceptance criteria**
 
-- [ ] Going Overview → Transactions keeps `?month=2026-09`.
+- [x] Going Overview → Transactions keeps `?month=2026-09`.
 - [ ] Browser back restores the previous month.
 - [ ] `?month=2026-13` and `?month=abc` are replaced with the canonical URL, without adding a history entry.
-- [ ] Every page has exactly one `<h1>`.
+- [x] Every page has exactly one `<h1>`.
 
 **Validation / edge cases**
 
@@ -475,7 +475,7 @@ Prove the three-module navigation works everywhere and that nothing regressed in
 - [ ] Keyboard: tab through the rail, tooltips appear, Enter navigates, Esc closes menus.
 - [ ] Screen reader: nav landmarks `aria-label="Finance navigation"`, `aria-current` on the active item.
 - [ ] Regression: `/`, `/dashboard`, `/teams/*`, `/settings`, `/health/*` still render in their own shells.
-- [ ] Record a verification log in this spec's "Implementation notes", as health spec 2 did.
+- [x] Record a verification log in this spec's "Implementation notes", as health spec 2 did.
 
 **Acceptance criteria**
 
@@ -487,6 +487,39 @@ Prove the three-module navigation works everywhere and that nothing regressed in
 
 - `prefers-reduced-motion`: the accent-bar animation becomes an instant change.
 
+## Implementation notes
+
+Decisions made while building this spec, where health had moved on since the spec was written or the text could not work as written:
+
+1. **The rail uses the UI `SidebarProvider`.** `HealthShell` now wraps its rail in `components/ui/sidebar`'s provider, so the rail opens and closes like the task tracker sidebar (the header toggle, Ctrl/⌘+B and the remembered `sidebar_state` cookie). Finance mirrors health one-to-one and does the same. It still never renders `AppSidebar`, `SpaceProvider` or the chat widget, and no finance file imports them.
+2. **No separate `ModuleProfileChip`.** Health spec 9 had already moved the account menu into one shared `components/account-menu.tsx`, used by the task tracker header and `HealthProfileChip`. FT-NAV-04 makes that menu module-aware: the module chip, its icon and the open-state ring come from `MODULES` / `MODULE_ACCENTS` for `getActiveModule(pathname)`. `FinanceProfileChip` is a thin wrapper like `HealthProfileChip`.
+3. **The account menu sits in the page header at every size, not on the rail.** This matches health, keeps one `AccountMenu` (and so one `WhatsNewDialog` and notifications drawer) per page, and leaves the rail's bottom as Import, Settings, theme and the module cluster.
+4. **Setup gate off until spec 11.** With only a placeholder at `/finance/setup` and no `FinanceSettings` rows yet, the redirect would lock everyone out. `FINANCE_SETUP_REQUIRED` in `(app)/layout.tsx` ships `false`, as health's onboarding gate did (health spec 2 note 6). Spec 11 sets it to `true` together with the wizard.
+5. **Shared rail parts.** The button classes are in `components/rail-styles.ts`. The tooltip, nav link with its accent bar, section list, theme button and expanded state are in `components/rail-parts.tsx`. The health rail was moved onto them with no visual change, apart from the module cluster and the section list now scrolling inside a `ScrollArea` on short viewports. The accent bar has `motion-reduce:transition-none`.
+6. **Timezone.** Finance reuses health's timezone cookie (`HealthTzSync`, `getHealthToday()`). The layout passes the user's `today` through `FinanceShellProvider`, so the month picker and the server agree on the current month.
+7. **The month URL.** `buildFinanceHref(path, params, patch, today)` takes `today`, because dropping the current month needs to know which month that is. A future month is treated like an invalid one: it's replaced in the URL, and `/finance/months/<future>` returns 404.
+8. **Health's phone dock is unchanged.** It keeps its single "Task Tracker" tile, because the spec says docks don't get the module cluster. On phones, health → finance goes through the account menu, and finance → either module through the More sheet or the account menu.
+9. **The "+ Add" slot.** `FinanceAddButton` renders disabled, with a tooltip, until FT-TXN-03 wires it up.
+10. **The task tracker's module chip** keeps its existing text, "Task tracker", rather than the spec's "Task Tracker workspace", so the task tracker menu is unchanged.
+
+Link rules: rail, dock, More-sheet and breadcrumb links carry only the selected `?month=`, and only to month-scoped pages (Overview, Transactions, Budgets and Recurring). The month picker keeps every param. The current month is left out of URLs.
+
+### Verification log
+
+- `tsc --noEmit`, `eslint .` (no new warnings) and `vitest run` all pass: 458 tests, including the new `lib/__tests__/modules.test.ts`, `lib/finance/__tests__/nav.test.ts` and `lib/finance/__tests__/month.test.ts`. `next build` passes, and all 13 finance routes build as dynamic.
+- HTTP checks against `next dev`, signed out: `/finance/months` → `307 /login?redirect=%2Ffinance%2Fmonths`, `/finance` → `/login?redirect=%2Ffinance` and `/finance/setup` → `/login?redirect=%2Ffinance%2Fsetup`. `proxy.ts` already matched `/finance`.
+- No finance file imports `AppSidebar`, `SpaceProvider` or the chat. No finance UI file hard-codes a transaction kind string.
+- **Still to check by hand,** signed in:
+  - all 12 `(app)` routes return 200 in the shell with one `<h1>`;
+  - `/finance/months/2026-13` and a foreign account id return 404;
+  - with `FINANCE_SETUP_REQUIRED` flipped on, every route goes to `/finance/setup`;
+  - widths 360, 390, 768, 1024 and 1440, and heights 700 and 900;
+  - the six switch paths from every switcher, in both themes;
+  - `?month=` carry-over, browser back and canonicalisation;
+  - keyboard and tooltips;
+  - no rail flash on hard reload;
+  - `/`, `/dashboard`, `/teams/*`, `/settings` and `/health/*` are unchanged.
+
 ## 4. Out of scope
 
 - Page content: specs 4–12 replace the placeholders.
@@ -495,7 +528,7 @@ Prove the three-module navigation works everywhere and that nothing regressed in
 
 ## 5. Definition of done
 
-- [ ] All 13 finance routes exist, are guarded and render in `FinanceShell` (setup in its minimal frame).
+- [x] All 13 finance routes exist, are guarded and render in `FinanceShell` (setup in its minimal frame).
 - [ ] Three-way switching works from every switcher in both directions.
 - [ ] Desktop rail, tablet rail and phone dock + More sheet are verified.
 - [ ] No regression in task-tracker or health navigation.

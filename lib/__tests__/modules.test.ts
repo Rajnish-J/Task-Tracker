@@ -37,12 +37,12 @@ describe("otherModules", () => {
   });
 
   it("links are absolute", () => {
-    for (const module of MODULES) expect(module.href.startsWith("/")).toBe(true);
+    for (const m of MODULES) expect(m.href.startsWith("/")).toBe(true);
   });
 });
 
 describe("MODULE_ACCENTS", () => {
   it("has an accent for every module", () => {
-    for (const module of MODULES) expect(MODULE_ACCENTS[module.key]).toBeDefined();
+    for (const m of MODULES) expect(MODULE_ACCENTS[m.key]).toBeDefined();
   });
 });

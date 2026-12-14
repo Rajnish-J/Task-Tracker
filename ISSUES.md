@@ -12,7 +12,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | --- | --- | --- | --- |
 | Task Tracker | – | – | Shipped on `main` (PRs #1–#4); no spec issues yet |
 | Health Tracker | 10 of 10 closed | 26 of 61 | Merged to `main` in [#191](https://github.com/Rajnish-J/Task-Tracker/pull/191) |
-| Finance Tracker | 0 of 13 closed | 0 of 76 | Spec 1 built on `feat/finance-database-and-data-model` (not merged); 6 decisions still open |
+| Finance Tracker | 0 of 13 closed | 0 of 76 | Spec 1 merged into `feat/financial-tracker`; spec 2 built on `feat/finance-navigation-and-shell` (not merged); 6 decisions still open |
 
 ## Task Tracker
 
@@ -237,6 +237,15 @@ Spec document: [`spec/finance/spec 2 - finance-navigation-and-shell.md`](spec/fi
 | [#123](https://github.com/Rajnish-J/Task-Tracker/issues/123) | FT-NAV-07 · Phone dock and More sheet | P0 | ⬜ Open |
 | [#124](https://github.com/Rajnish-J/Task-Tracker/issues/124) | FT-NAV-08 · FinanceHeader, month picker and URL state | P0 | ⬜ Open |
 | [#125](https://github.com/Rajnish-J/Task-Tracker/issues/125) | FT-NAV-09 · Responsive, accessibility and cross-module regression pass | P1 | ⬜ Open |
+
+**Built** on `feat/finance-navigation-and-shell`, not merged yet. The module registry (`lib/modules.ts`) drives every switcher. All 13 `/finance` routes exist with placeholders inside `FinanceShell`. The build, lint and tests pass; the signed-in and browser checks are still to do (see the spec's verification log).
+
+**Gaps (do later):**
+
+- [ ] Spec 11: set `FINANCE_SETUP_REQUIRED = true` in `app/(workspace)/(finance)/(app)/layout.tsx` together with the setup wizard.
+- [ ] FT-TXN-03 (spec 5): wire `FinanceAddButton`, which is disabled for now, and `?add=` deep links.
+- [ ] FT-NAV-09: the manual pass in a browser, signed in. That covers widths and heights, the six switch paths in both themes, `?month=` and back navigation, keyboard use, no rail flash, and no regressions in tasks or health.
+- [ ] #96 (look and feel): the amber / orange hue, the nav icons and the item accents are defaults; revisit them when it's decided.
 
 ### [Finance Spec 3 · Ledger & Carry-Forward Engine](https://github.com/Rajnish-J/Task-Tracker/issues/99) · #99 · ⬜ Open
 
