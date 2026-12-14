@@ -41,6 +41,8 @@ type TransactionDialogContextValue = {
   openAdd: (prefill?: AddPrefill) => void;
   // Edit any row: its fields prefilled, with a Delete button.
   openEdit: (row: TransactionRow) => void;
+  // The accounts and categories the dialog offers, for other pickers.
+  data: TransactionFormData;
 };
 
 // A modal that is already open (any dialog, sheet or menu) owns the keyboard.
@@ -167,8 +169,8 @@ export function TransactionDialogProvider({
   }, []);
 
   const value = React.useMemo(
-    () => ({ isOpen: state.status === "open", openAdd, openEdit }),
-    [state.status, openAdd, openEdit],
+    () => ({ isOpen: state.status === "open", openAdd, openEdit, data }),
+    [state.status, openAdd, openEdit, data],
   );
 
   return (

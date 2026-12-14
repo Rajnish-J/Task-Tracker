@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
-import { MoreHorizontal, Pencil, Trash2, X } from "lucide-react";
+import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { loadMoreTransactions } from "@/app/finance-actions";
@@ -15,11 +15,13 @@ import {
   rowLabel,
 } from "@/components/finance/transaction-row-parts";
 import { useTransactionDialog } from "@/components/finance/transaction-dialog-provider";
+import { TransactionsBulkBar } from "@/components/finance/transactions-bulk-bar";
 import { useDeleteTransactions } from "@/components/finance/use-delete-transactions";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import { selectionRange } from "@/lib/finance/bulk-selection";
 import { formatMoney } from "@/lib/finance/money";
 import { formatDayMonth } from "@/lib/finance/month";
 import { groupByDay, type DayGroup } from "@/lib/finance/transaction-filters";
@@ -84,14 +86,30 @@ export function TransactionsTable({
     });
   }, [initialRows, initialCursor]);
 
-  const toggle = React.useCallback((id: string, on: boolean) => {
-    setSelected((current) => {
-      const next = new Set(current);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
+  // Shift-click selects (or clears) everything between the last clicked row
+  // and this one. The key is read on mouse down, before the checkbox toggles.
+  const shiftHeld = React.useRef(false);
+  const anchor = React.useRef<string | null>(null);
+  const rememberShift = React.useCallback((event: React.MouseEvent) => {
+    shiftHeld.current = event.shiftKey;
   }, []);
+
+  const toggle = React.useCallback(
+    (id: string, on: boolean) => {
+      const range = shiftHeld.current ? selectionRange(rows.map((row) => row.id), anchor.current, id) : [id];
+      shiftHeld.current = false;
+      anchor.current = id;
+      setSelected((current) => {
+        const next = new Set(current);
+        for (const rangeId of range) {
+          if (on) next.add(rangeId);
+          else next.delete(rangeId);
+        }
+        return next;
+      });
+    },
+    [rows],
+  );
 
   const removeRow = React.useCallback(
     (row: TransactionRow) => {
@@ -117,6 +135,7 @@ export function TransactionsTable({
         ),
         cell: ({ row }) => (
           <Checkbox
+            onMouseDownCapture={rememberShift}
             aria-label={`Select ${rowLabel(row.original)}`}
             checked={selected.has(row.original.id)}
             onCheckedChange={(checked) => toggle(row.original.id, checked)}
@@ -150,7 +169,7 @@ export function TransactionsTable({
         cell: ({ row }) => <RowMenu row={row.original} onEdit={openEdit} onDelete={removeRow} />,
       }),
     ],
-    [allSelected, someSelected, rows, selected, toggle, openEdit, removeRow],
+    [allSelected, someSelected, rows, selected, toggle, rememberShift, openEdit, removeRow],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's hook can't be memoised by the compiler; its results aren't passed to memoised children.
@@ -159,7 +178,6 @@ export function TransactionsTable({
   const rowById = new Map(tableRows.map((row) => [row.id, row]));
   const groups = groupByDay(rows);
   const selectedRows = rows.filter((row) => selected.has(row.id));
-  const selectedTotal = selectedRows.reduce((sum, row) => sum + Math.abs(row.amountMinor), 0);
 
   function loadMore() {
     if (!cursor) return;
@@ -193,21 +211,7 @@ export function TransactionsTable({
 
   return (
     <div className="flex flex-col gap-3">
-      {selected.size > 0 ? (
-        <div
-          role="region"
-          aria-label="Selection"
-          className="sticky top-0 z-20 flex items-center gap-3 rounded-lg border bg-popover px-3 py-2 text-sm shadow-sm"
-        >
-          <span className="font-medium">
-            {selected.size} selected · {formatMoney(selectedTotal)}
-          </span>
-          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => setSelected(new Set())}>
-            <X />
-            Clear
-          </Button>
-        </div>
-      ) : null}
+      {selected.size > 0 ? <TransactionsBulkBar rows={selectedRows} onClear={() => setSelected(new Set())} /> : null}
 
       {/* md and up: the table, in its own scroll area so day headers stick. */}
       <ScrollArea className="hidden rounded-xl border md:block" viewportClassName="max-h-[calc(100svh-24rem)] min-h-64">
@@ -286,6 +290,7 @@ export function TransactionsTable({
                 >
                   <span onClick={stopRowClick} className="flex">
                     <Checkbox
+                      onMouseDownCapture={rememberShift}
                       aria-label={`Select ${rowLabel(row)}`}
                       checked={selected.has(row.id)}
                       onCheckedChange={(checked) => toggle(row.id, checked)}

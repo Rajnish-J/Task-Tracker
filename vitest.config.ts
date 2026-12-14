@@ -34,6 +34,7 @@ export default defineConfig({
         "lib/finance/undo-token.ts",
         "lib/finance/transaction-form.ts",
         "lib/finance/transaction-filters.ts",
+        "lib/finance/bulk-selection.ts",
       ],
       reporter: ["text-summary", "text"],
       thresholds: {
