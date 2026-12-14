@@ -12,7 +12,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | --- | --- | --- | --- |
 | Task Tracker | – | – | Shipped on `main` (PRs #1–#4); no spec issues yet |
 | Health Tracker | 10 of 10 closed | 26 of 61 | Merged to `main` in [#191](https://github.com/Rajnish-J/Task-Tracker/pull/191) |
-| Finance Tracker | 0 of 13 closed | 0 of 76 | Specs 1 to 3 merged into `feat/financial-tracker`; spec 4 built on `feat/finance-overview-page` (not merged); 6 decisions still open |
+| Finance Tracker | 0 of 13 closed | 0 of 76 | Specs 1 to 4 merged into `feat/financial-tracker`; spec 5 built on `feat/finance-transactions` (PR open); 6 decisions still open |
 
 ## Task Tracker
 
@@ -243,7 +243,7 @@ Spec document: [`spec/finance/spec 2 - finance-navigation-and-shell.md`](spec/fi
 **Gaps (do later):**
 
 - [ ] Spec 11: set `FINANCE_SETUP_REQUIRED = true` in `app/(workspace)/(finance)/(app)/layout.tsx` together with the setup wizard.
-- [ ] FT-TXN-03 (spec 5): wire `FinanceAddButton`, which is disabled for now, and `?add=` deep links.
+- [x] FT-TXN-03 (spec 5): `FinanceAddButton` and `?add=` deep links are wired.
 - [ ] FT-NAV-09: the manual pass in a browser, signed in. That covers widths and heights, the six switch paths in both themes, `?month=` and back navigation, keyboard use, no rail flash, and no regressions in tasks or health.
 - [ ] #96 (look and feel): the amber / orange hue, the nav icons and the item accents are defaults; revisit them when it's decided.
 
@@ -286,7 +286,7 @@ Spec document: [`spec/finance/spec 4 - finance-overview-page.md`](spec/finance/s
 | [#135](https://github.com/Rajnish-J/Task-Tracker/issues/135) | FT-OVER-04 · Due recurring and recent transactions panels | P1 | ⬜ Open |
 | [#136](https://github.com/Rajnish-J/Task-Tracker/issues/136) | FT-OVER-05 · Six-month mini trend and page states | P1 | ⬜ Open |
 
-**Built** on `feat/finance-overview-page`, not merged yet.
+**Merged** into `feat/financial-tracker` in [#195](https://github.com/Rajnish-J/Task-Tracker/pull/195).
 - `/finance` shows the carry-forward hero, the account strip, budgets, due recurring, recent transactions and a 6-month trend for any `?month=`. Each widget loads on its own (`lib/finance/view-data.ts`), so a failing one shows an error card with Retry and the page still renders.
 - The pure logic is in `lib/finance/overview.ts`, `budgets.ts` and `recurring.ts`, at 100% of lines in the coverage gate. The SQL is in `budget-queries.ts`, `recurring-queries.ts` and `transaction-queries.ts`.
 - `npm run db:finance:overview` passes on the dev DB. It covers the default vs override budget, the roll-up, the recent list, Σ strip = Remaining, three concurrent posts creating one transaction, skip, and ownership.
@@ -297,8 +297,10 @@ Spec document: [`spec/finance/spec 4 - finance-overview-page.md`](spec/finance/s
 
 **Gaps (do later):**
 
-- [ ] FT-TXN-02 / FT-TXN-05 (spec 5): "Add transaction" and "Transfer" in the account menu are disabled, and a recent row opens the Transactions page for the month. Make them open the add and edit dialogs.
-- [ ] Spec 9: auto-mode rules are never posted yet, and deleting a posted transaction doesn't mark its occurrence skipped.
+- [x] FT-TXN-02 (spec 5): "Add transaction" and "Transfer" in the account menu open the add dialog with that account chosen.
+- [ ] FT-TXN-05 (spec 5): a recent row on the Overview still opens the Transactions page for the month instead of the edit dialog. `TransactionListItem` has no ids yet.
+- [x] Spec 9: deleting a posted transaction marks its occurrence `skipped` (spec 5), and undo marks it posted again.
+- [ ] Spec 9: auto-mode rules are never posted yet.
 - [ ] Spec 8: the Budgets page and set/clear budget actions. The Overview's "Set monthly budgets" link goes to a placeholder until then.
 - [ ] Browser check, signed in: the hero against the Months row, month switching without a reload, Post / Skip refreshing every widget, the empty state, a bar click on the trend, and a phone width.
 
@@ -315,6 +317,20 @@ Spec document: [`spec/finance/spec 5 - finance-transactions.md`](spec/finance/sp
 | [#141](https://github.com/Rajnish-J/Task-Tracker/issues/141) | FT-TXN-05 · Edit transaction dialog | P0 | ⬜ Open |
 | [#142](https://github.com/Rajnish-J/Task-Tracker/issues/142) | FT-TXN-06 · Delete with undo and multi-select delete | P0 | ⬜ Open |
 | [#143](https://github.com/Rajnish-J/Task-Tracker/issues/143) | FT-TXN-07 · Repeat transaction | P1 | ⬜ Open |
+
+**Built** on `feat/finance-transactions`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+- Write path: `transactionSchema`, `updateTransactionSchema` and the bulk and delete schemas (`lib/finance/schemas.ts`), the cores in `lib/finance/mutations.ts` (create, update, delete, restore, bulk update) and the actions in `app/finance-actions.ts`. Every core checks ownership, archived state, category kind and subcategory parent, and answers "not found" for another user's id.
+- Undo: `lib/finance/undo-token.ts`, an HMAC token holding up to 200 row snapshots for two minutes. Deleting a recurring-posted row marks its occurrence `skipped`; undo marks it posted again.
+- UI: one add / edit dialog mounted once in `FinanceShell` (a Sheet on phones), the header split "+ Add" with `n` / `i` shortcuts, `?add=` deep links with prefills, the filtered Transactions list (table on desktop, cards on phones) with cursor paging, and a bulk bar.
+- The pure logic is in `lib/finance/transaction-form.ts`, `transaction-filters.ts` and `bulk-selection.ts`, with unit tests.
+- `npm run db:finance:transactions` passes on the dev DB: ownership, kind rules, the 10k / 8k carry-forward example after an edit, delete + undo with identical balances for 200 rows, partial restore, paging over 230 rows, the escaped search and the recent combinations.
+
+**Gaps (do later):**
+
+- [ ] FT-SET-03 (spec 11): the "+ New category" chip in the add dialog needs the categories core. Categories come from the default seed until then.
+- [ ] FT-RECUR-01 (spec 9): the row menu's "Make recurring".
+- [ ] Browser check, signed in: add in four interactions, `/finance/budgets?add=expense&category=<id>` and Back, an edit moving Feb's carry-forward, delete + Undo, shift-click, filters across reload, and the phone layout (card list, the dialog footer above the dock).
+- [ ] Spec 8: budget rows should link to `?add=expense&category=<id>`; the deep link is ready.
 
 ### [Finance Spec 6 · Months Page & Month Statement](https://github.com/Rajnish-J/Task-Tracker/issues/102) · #102 · ⬜ Open
 

@@ -9,6 +9,7 @@ import type { TransactionKind } from "@/lib/finance/constants";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { toMinor } from "@/lib/finance/money";
 import { monthBounds, type MonthKey } from "@/lib/finance/month";
+import type { RecentCombo } from "@/lib/finance/transaction-form";
 import {
   encodeCursor,
   escapeLike,
@@ -248,4 +249,53 @@ export async function getTransactionTotalsForUser(
     .from(t)
     .where(filterWhere(userId, filters));
   return { count: row.count, incomeMinor: toMinor(row.income), spentMinor: toMinor(row.spent) };
+}
+
+// The most frequent description + category + amount combinations of income
+// and expense rows since `since` (transfers and adjustments are left out),
+// with the account the latest one used. Backs the add dialog's "Recent" chips.
+export async function getRecentCombosForUser(
+  executor: LedgerExecutor,
+  userId: string,
+  since: string,
+  limit: number,
+): Promise<RecentCombo[]> {
+  const rows = await executor
+    .select({
+      kind: t.kind,
+      amountMinor: t.amountMinor,
+      categoryId: t.categoryId,
+      subcategoryId: t.subcategoryId,
+      description: t.description,
+      accountId: sql<string>`(array_agg(${t.accountId} order by ${t.occurredOn} desc, ${t.createdAt} desc))[1]`,
+      count: sql<number>`count(*)::int`,
+      lastOn: sql<string>`max(${t.occurredOn})`,
+    })
+    .from(t)
+    .where(
+      and(
+        eq(t.userId, userId),
+        gte(t.occurredOn, since),
+        inArray(t.kind, ["income", "expense"]),
+        isNotNull(t.categoryId),
+      ),
+    )
+    .groupBy(t.kind, t.amountMinor, t.categoryId, t.subcategoryId, t.description)
+    .orderBy(sql`count(*) desc`, sql`max(${t.occurredOn}) desc`)
+    .limit(limit);
+  return rows.flatMap((row) =>
+    row.categoryId
+      ? [
+          {
+            kind: row.kind as "income" | "expense",
+            amountMinor: toMinor(row.amountMinor),
+            categoryId: row.categoryId,
+            subcategoryId: row.subcategoryId,
+            description: row.description && row.description !== "" ? row.description : null,
+            accountId: row.accountId,
+            count: row.count,
+          },
+        ]
+      : [],
+  );
 }

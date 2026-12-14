@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
-import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { loadMoreTransactions } from "@/app/finance-actions";
@@ -14,6 +14,7 @@ import {
   RowIcon,
   rowLabel,
 } from "@/components/finance/transaction-row-parts";
+import { useFinanceShell } from "@/components/finance/finance-shell-context";
 import { useTransactionDialog } from "@/components/finance/transaction-dialog-provider";
 import { TransactionsBulkBar } from "@/components/finance/transactions-bulk-bar";
 import { useDeleteTransactions } from "@/components/finance/use-delete-transactions";
@@ -24,6 +25,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { selectionRange } from "@/lib/finance/bulk-selection";
 import { formatMoney } from "@/lib/finance/money";
 import { formatDayMonth } from "@/lib/finance/month";
+import { minorToInput } from "@/lib/finance/transaction-form";
 import { groupByDay, type DayGroup } from "@/lib/finance/transaction-filters";
 import type { TransactionRow } from "@/lib/finance/transaction-queries";
 import { cn } from "@/lib/utils";
@@ -69,6 +71,7 @@ export function TransactionsTable({
   hasFilters: boolean;
 }) {
   const { openAdd, openEdit } = useTransactionDialog();
+  const { today } = useFinanceShell();
   const { remove } = useDeleteTransactions();
   const [rows, setRows] = React.useState(initialRows);
   const [cursor, setCursor] = React.useState(initialCursor);
@@ -109,6 +112,23 @@ export function TransactionsTable({
       });
     },
     [rows],
+  );
+
+  // Duplicate: the add dialog with everything but the date, which is today.
+  const duplicateRow = React.useCallback(
+    (row: TransactionRow) => {
+      openAdd({
+        kind: row.kind === "income" || row.kind === "transfer" ? row.kind : "expense",
+        amount: minorToInput(row.amountMinor),
+        accountId: row.accountId,
+        toAccountId: row.toAccountId ?? "",
+        categoryId: row.categoryId ?? "",
+        subcategoryId: row.subcategoryId ?? "",
+        description: row.description ?? "",
+        occurredOn: today,
+      });
+    },
+    [openAdd, today],
   );
 
   const removeRow = React.useCallback(
@@ -166,10 +186,10 @@ export function TransactionsTable({
       column.display({
         id: "actions",
         header: () => <span className="sr-only">Actions</span>,
-        cell: ({ row }) => <RowMenu row={row.original} onEdit={openEdit} onDelete={removeRow} />,
+        cell: ({ row }) => <RowMenu row={row.original} onEdit={openEdit} onDuplicate={duplicateRow} onDelete={removeRow} />,
       }),
     ],
-    [allSelected, someSelected, rows, selected, toggle, rememberShift, openEdit, removeRow],
+    [allSelected, someSelected, rows, selected, toggle, rememberShift, openEdit, duplicateRow, removeRow],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's hook can't be memoised by the compiler; its results aren't passed to memoised children.
@@ -306,7 +326,7 @@ export function TransactionsTable({
                   </span>
                   <Amount row={row} className="text-sm" />
                   <span onClick={stopRowClick} className="flex">
-                    <RowMenu row={row} onEdit={openEdit} onDelete={removeRow} />
+                    <RowMenu row={row} onEdit={openEdit} onDuplicate={duplicateRow} onDelete={removeRow} />
                   </span>
                 </li>
               ))}
@@ -324,14 +344,17 @@ export function TransactionsTable({
   );
 }
 
-// The row's ⋯ menu: Edit and Delete here; Duplicate comes with FT-TXN-07.
+// The row's ⋯ menu: Edit, Duplicate and Delete. ("Make recurring" arrives with
+// the recurring rules, FT-RECUR-01.) Balance adjustments can't be duplicated.
 function RowMenu({
   row,
   onEdit,
+  onDuplicate,
   onDelete,
 }: {
   row: TransactionRow;
   onEdit: (row: TransactionRow) => void;
+  onDuplicate: (row: TransactionRow) => void;
   onDelete: (row: TransactionRow) => void;
 }) {
   return (
@@ -347,6 +370,12 @@ function RowMenu({
           <Pencil />
           Edit
         </DropdownMenuItem>
+        {row.kind === "adjustment" ? null : (
+          <DropdownMenuItem onClick={() => onDuplicate(row)}>
+            <Copy />
+            Duplicate
+          </DropdownMenuItem>
+        )}
         <DropdownMenuItem variant="destructive" onClick={() => onDelete(row)}>
           <Trash2 />
           Delete

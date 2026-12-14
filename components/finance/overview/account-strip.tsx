@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeftRight, Banknote, CreditCard, Landmark, MoreHorizontal, Plus, Scale, Wallet, CircleDollarSign } from "lucide-react";
 
 import { ReconcileBalanceDialog } from "@/components/finance/reconcile-balance-dialog";
+import { useTransactionDialog } from "@/components/finance/transaction-dialog-provider";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   DropdownMenu,
@@ -53,9 +54,11 @@ function NetChange({ value }: { value: number }) {
   );
 }
 
-// The ⋯ menu. Add transaction and Transfer need the spec 5 dialogs, so they
-// are disabled until then. Reconcile mounts its dialog after the menu closes.
+// The ⋯ menu. Add transaction and Transfer open the add dialog with this
+// account chosen (an archived account can't take new rows). Reconcile mounts
+// its dialog after the menu closes.
 function AccountActions({ item, onReconcile }: { item: AccountStripItem; onReconcile: () => void }) {
+  const { openAdd } = useTransactionDialog();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -67,19 +70,13 @@ function AccountActions({ item, onReconcile }: { item: AccountStripItem; onRecon
       <DropdownMenuContent align="end" className="w-56">
         <DropdownMenuGroup>
           <DropdownMenuLabel>{item.name}</DropdownMenuLabel>
-          <DropdownMenuItem disabled>
+          <DropdownMenuItem disabled={item.archived} onClick={() => openAdd({ kind: "expense", accountId: item.id })}>
             <Plus />
-            <span className="flex flex-col">
-              Add transaction
-              <span className="text-xs text-muted-foreground">Arrives with the Transactions page</span>
-            </span>
+            Add transaction
           </DropdownMenuItem>
-          <DropdownMenuItem disabled>
+          <DropdownMenuItem disabled={item.archived} onClick={() => openAdd({ kind: "transfer", accountId: item.id })}>
             <ArrowLeftRight />
-            <span className="flex flex-col">
-              Transfer
-              <span className="text-xs text-muted-foreground">Arrives with the Transactions page</span>
-            </span>
+            Transfer
           </DropdownMenuItem>
           <DropdownMenuItem disabled={item.archived} onClick={onReconcile}>
             <Scale />

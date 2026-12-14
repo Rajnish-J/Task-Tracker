@@ -20,11 +20,14 @@ import {
   ENTRY_KINDS,
   impactMessage,
   isEntryKind,
+  minorToInput,
   pastMonthHint,
+  recentLabel,
   savedToast,
   subcategoryChips,
   suggestDescriptions,
   yesterdayOf,
+  type RecentCombo,
   type EntryKind,
   type TransactionFormData,
 } from "@/lib/finance/transaction-form";
@@ -206,6 +209,25 @@ export function TransactionForm({
     if (!editing) writeStored(KIND_STORAGE_KEY, next);
   }
 
+  // One tap fills the form from a combination logged often lately. The date
+  // stays; so does the account unless that one is gone or archived.
+  function applyRecent(combo: RecentCombo) {
+    const accountOpen = openAccounts.some((account) => account.id === combo.accountId && !account.archived);
+    patch(
+      {
+        kind: combo.kind,
+        amount: minorToInput(combo.amountMinor),
+        categoryId: combo.categoryId,
+        subcategoryId: combo.subcategoryId ?? "",
+        description: combo.description ?? "",
+        toAccountId: "",
+        ...(accountOpen ? { accountId: combo.accountId } : {}),
+      },
+      ["amount", "categoryId", "subcategoryId", "description", "accountId", "toAccountId"],
+    );
+    amountRef.current?.focus();
+  }
+
   function chooseCategory(id: string) {
     patch({ categoryId: id === values.categoryId ? "" : id, subcategoryId: "" }, ["categoryId", "subcategoryId"]);
     // Back to the amount, so Enter saves ("type 50, pick a category, Enter").
@@ -298,6 +320,28 @@ export function TransactionForm({
     >
       <ScrollArea className="min-h-0 flex-1" viewportClassName="max-h-[70svh] md:max-h-[60svh]">
         <div className="flex flex-col gap-4 px-4 pb-4">
+          {editing || data.recent.length === 0 ? null : (
+            <div className="flex flex-col gap-1.5">
+              <span id={id("recent-label")} className="text-xs font-medium text-muted-foreground">
+                Recent
+              </span>
+              <div role="group" aria-labelledby={id("recent-label")} className="flex flex-wrap gap-1.5">
+                {data.recent.map((combo) => (
+                  <Chip
+                    key={`${combo.kind}-${combo.categoryId}-${combo.subcategoryId}-${combo.amountMinor}-${combo.description}`}
+                    size="sm"
+                    onClick={() => applyRecent(combo)}
+                  >
+                    <span aria-hidden="true">
+                      {data.categories.find((c) => c.id === combo.categoryId)?.icon ?? "🏷️"}
+                    </span>
+                    {recentLabel(combo, data.categories)}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          )}
+
           {isAdjustment ? (
             <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
               A balance adjustment from reconciling. A negative amount lowers the balance.

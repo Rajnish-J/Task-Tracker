@@ -8,10 +8,12 @@ import {
   minorToInput,
   parseAddLink,
   pastMonthHint,
+  recentLabel,
   savedToast,
   subcategoryChips,
   suggestDescriptions,
   totalEffectMinor,
+  usableRecent,
   yesterdayOf,
   type FormCategory,
 } from "@/lib/finance/transaction-form";
@@ -216,5 +218,42 @@ describe("carryForwardImpact", () => {
 
   it("ignores malformed dates", () => {
     expect(carryForwardImpact(spend("nope", 1), spend("2026-01-01", 1), today)).toBeNull();
+  });
+});
+
+describe("recent combinations", () => {
+  const categories = [
+    cat("food", { name: "Food" }),
+    cat("snacks", { parentId: "food", name: "Snacks" }),
+    cat("old", { archived: true }),
+    cat("salary", { kind: "income" }),
+  ];
+  const combo = (extra = {}) => ({
+    kind: "expense" as const,
+    amountMinor: 20_600,
+    categoryId: "food",
+    subcategoryId: null,
+    description: "Egg",
+    accountId: "bank",
+    count: 4,
+    ...extra,
+  });
+
+  it("keeps combinations that can still be saved", () => {
+    const list = [
+      combo(),
+      combo({ categoryId: "old" }),
+      combo({ categoryId: "gone" }),
+      combo({ categoryId: "salary" }),
+      combo({ subcategoryId: "snacks" }),
+      combo({ subcategoryId: "salary" }),
+    ];
+    expect(usableRecent(list, categories)).toEqual([combo(), combo({ subcategoryId: "snacks" })]);
+  });
+
+  it("labels with the description, else the (sub)category, and the amount", () => {
+    expect(recentLabel(combo(), categories)).toBe("Egg ₹206");
+    expect(recentLabel(combo({ description: null }), categories)).toBe("Food ₹206");
+    expect(recentLabel(combo({ description: null, subcategoryId: "snacks" }), categories)).toBe("Snacks ₹206");
   });
 });

@@ -14,10 +14,11 @@ import {
 } from "@/lib/finance/ledger-queries";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
 import { getDueRecurringForUser, type DueRecurring } from "@/lib/finance/recurring-queries";
-import type { TransactionFormData } from "@/lib/finance/transaction-form";
+import { RECENT_DAYS, RECENT_LIMIT, usableRecent, type TransactionFormData } from "@/lib/finance/transaction-form";
 import type { TransactionCursor, TransactionFilters } from "@/lib/finance/transaction-filters";
 import {
   getCategoryUsageForUser,
+  getRecentCombosForUser,
   getRecentDescriptionsForUser,
   getRecentTransactionsForUser,
   getTransactionsForUser,
@@ -169,7 +170,7 @@ const DESCRIPTION_SUGGESTIONS = 300;
 // recent descriptions for the autocomplete.
 export const getTransactionFormData = cache(async (today: string): Promise<TransactionFormData> => {
   const userId = await getFinanceUserId();
-  const [accounts, categories, settings, usage, descriptions] = await Promise.all([
+  const [accounts, categories, settings, usage, descriptions, recent] = await Promise.all([
     getFinanceAccounts(),
     db.query.financeCategories.findMany({
       where: eq(financeCategories.userId, userId),
@@ -178,19 +179,23 @@ export const getTransactionFormData = cache(async (today: string): Promise<Trans
     getFinanceSettings(),
     getCategoryUsageForUser(db, userId, addDaysIso(today, -USAGE_DAYS)),
     getRecentDescriptionsForUser(db, userId, DESCRIPTION_SUGGESTIONS),
+    // A few extra so archived categories can be dropped and 6 still remain.
+    getRecentCombosForUser(db, userId, addDaysIso(today, -RECENT_DAYS), RECENT_LIMIT * 3),
   ]);
+  const formCategories = categories.map((category) => ({
+    id: category.id,
+    kind: category.kind as "income" | "expense",
+    parentId: category.parentId,
+    name: category.name,
+    icon: category.icon,
+    archived: category.archivedAt !== null,
+  }));
   return {
     accounts: accounts.map((account) => ({ id: account.id, name: account.name, archived: account.archivedAt !== null })),
-    categories: categories.map((category) => ({
-      id: category.id,
-      kind: category.kind as "income" | "expense",
-      parentId: category.parentId,
-      name: category.name,
-      icon: category.icon,
-      archived: category.archivedAt !== null,
-    })),
+    categories: formCategories,
     usage,
     descriptions,
+    recent: usableRecent(recent, formCategories).slice(0, RECENT_LIMIT),
     defaultAccountId: settings?.defaultAccountId ?? null,
   };
 });

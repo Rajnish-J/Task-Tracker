@@ -27,12 +27,26 @@ export type FormAccount = { id: string; name: string; archived: boolean };
 // A past description with its category, newest first, for autocomplete.
 export type FormDescription = { categoryId: string | null; description: string };
 
+// A description + category + amount the user logs again and again.
+export type RecentCombo = {
+  kind: "income" | "expense";
+  amountMinor: number;
+  categoryId: string;
+  subcategoryId: string | null;
+  description: string | null;
+  // The account the latest of these used.
+  accountId: string;
+  count: number;
+};
+
 export type TransactionFormData = {
   accounts: FormAccount[];
   categories: FormCategory[];
   // Rows per category in the last 90 days.
   usage: Record<string, number>;
   descriptions: FormDescription[];
+  // Up to 6 most frequent combinations of the last 60 days.
+  recent: RecentCombo[];
   defaultAccountId: string | null;
 };
 
@@ -250,4 +264,35 @@ export function impactMessage(impact: CarryForwardImpact): string {
   return `Carried forward into ${formatMonth(impact.month)} will change by ${change}${
     impact.laterMonths ? ", and every month after it" : ""
   }.`;
+}
+
+// ---------------------------------------------------------------------------
+// Repeating (spec 5 FT-TXN-07)
+// ---------------------------------------------------------------------------
+
+export const RECENT_DAYS = 60;
+export const RECENT_LIMIT = 6;
+
+// The chips offered at the top of the add dialog: combinations whose category
+// still exists and isn't archived, so one tap always makes a savable form.
+export function usableRecent(
+  recent: readonly RecentCombo[],
+  categories: readonly FormCategory[],
+): RecentCombo[] {
+  return recent.filter((combo) => {
+    const category = categories.find((c) => c.id === combo.categoryId);
+    if (!category || category.archived || category.kind !== combo.kind) return false;
+    if (combo.subcategoryId === null) return true;
+    const sub = categories.find((c) => c.id === combo.subcategoryId);
+    return !!sub && !sub.archived && sub.parentId === combo.categoryId;
+  });
+}
+
+// "Egg ₹206", or the category's name when there's no description.
+export function recentLabel(combo: RecentCombo, categories: readonly FormCategory[]): string {
+  const name =
+    combo.description ??
+    categories.find((c) => c.id === (combo.subcategoryId ?? combo.categoryId))?.name ??
+    "Transaction";
+  return `${name} ${formatMoney(combo.amountMinor)}`;
 }

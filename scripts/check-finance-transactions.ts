@@ -37,7 +37,7 @@ import {
   updateTransactionCore,
 } from "@/lib/finance/mutations";
 import { decodeCursor, parseTransactionFilters } from "@/lib/finance/transaction-filters";
-import { getTransactionsForUser, getTransactionTotalsForUser } from "@/lib/finance/transaction-queries";
+import { getRecentCombosForUser, getTransactionsForUser, getTransactionTotalsForUser } from "@/lib/finance/transaction-queries";
 import { createFinanceUndoToken, verifyFinanceUndoToken } from "@/lib/finance/undo-token";
 
 let failures = 0;
@@ -310,6 +310,30 @@ async function run(userId: string, strangerId: string) {
   report(noSlice.rows.length === 0 && noSlice.nextCursor === null, "another month is empty");
   const custom = await getTransactionsForUser(db, userId, page({ from: "2026-12-01", to: "2026-12-01" }));
   report(custom.rows.length > 0 && custom.rows.every((row) => row.occurredOn === "2026-12-01"), "a custom range replaces the month");
+  // --- recent combinations ------------------------------------------------
+  await db.delete(financeTransactions).where(eq(financeTransactions.userId, userId));
+  const logged = (description: string, amountMinor: number, occurredOn: string, accountId = bank.id, kind: "expense" | "income" = "expense") =>
+    ({ userId, kind, accountId, categoryId: kind === "income" ? salary.id : food.id, amountMinor, occurredOn, description });
+  await db.insert(financeTransactions).values([
+    logged("Egg", 206_00, "2026-12-01"),
+    logged("Egg", 206_00, "2026-12-05", cash.id),
+    logged("Egg", 206_00, "2026-12-09", cash.id),
+    logged("Metro", 700_00, "2026-12-02"),
+    logged("Metro", 700_00, "2026-12-08"),
+    logged("Old habit", 50_00, "2026-09-01"),
+    logged("Old habit", 50_00, "2026-09-02"),
+    logged("Salary", 50_000_00, "2026-12-03", bank.id, "income"),
+  ]);
+  await db.insert(financeTransactions).values({ userId, kind: "transfer", accountId: bank.id, toAccountId: cash.id, amountMinor: 900_00, occurredOn: "2026-12-04", description: "Egg" });
+  await db.insert(financeTransactions).values({ userId, kind: "transfer", accountId: bank.id, toAccountId: cash.id, amountMinor: 900_00, occurredOn: "2026-12-06", description: "Egg" });
+  await db.insert(financeTransactions).values({ userId, kind: "adjustment", accountId: bank.id, amountMinor: 1_00, occurredOn: "2026-12-07", description: "Egg" });
+  const recent = await getRecentCombosForUser(db, userId, "2026-10-15", 6);
+  report(recent[0]?.description === "Egg" && recent[0].count === 3 && recent[0].accountId === cash.id, "the most frequent combination comes first, with its latest account");
+  report(recent[1]?.description === "Metro" && recent[1].count === 2, "then the next most frequent");
+  report(!recent.some((combo) => combo.description === "Old habit"), "combinations older than the window are left out");
+  report(recent.every((combo) => combo.kind === "expense" || combo.kind === "income") && !recent.some((combo) => combo.amountMinor === 900_00 || combo.amountMinor === 1_00), "transfers and adjustments are never suggested");
+  report((await getRecentCombosForUser(db, strangerId, "2026-10-15", 6)).length === 0, "another user's history isn't suggested");
+
   const theirs = await getTransactionsForUser(db, strangerId, month);
   report(theirs.rows.length === 0, "another user sees none of these rows");
 }
