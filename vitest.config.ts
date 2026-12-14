@@ -30,6 +30,7 @@ export default defineConfig({
         "lib/finance/reconcile.ts",
         "lib/finance/overview.ts",
         "lib/finance/budgets.ts",
+        "lib/finance/recurring.ts",
       ],
       reporter: ["text-summary", "text"],
       thresholds: {

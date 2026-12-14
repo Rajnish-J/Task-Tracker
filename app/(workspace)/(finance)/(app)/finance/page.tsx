@@ -4,7 +4,9 @@ import { FinanceHeader } from "@/components/finance/finance-header";
 import { FinancePagePlaceholder } from "@/components/finance/finance-page-placeholder";
 import { AccountStripCard } from "@/components/finance/overview/account-strip";
 import { BudgetProgressCard } from "@/components/finance/overview/budget-progress-card";
+import { DueRecurringCard } from "@/components/finance/overview/due-recurring-card";
 import { MonthHero, MonthHeroBeforeStart } from "@/components/finance/overview/month-hero";
+import { RecentTransactionsCard } from "@/components/finance/overview/recent-transactions-card";
 import { OverviewSectionError } from "@/components/finance/overview/section-error";
 import { parseFinanceMonth } from "@/lib/finance/month";
 import { getOverviewData } from "@/lib/finance/view-data";
@@ -56,6 +58,20 @@ export default async function FinanceOverviewPage({
               <OverviewSectionError title="Budgets" />
             ) : data.budgets.data ? (
               <BudgetProgressCard budgets={data.budgets.data} month={month} isCurrentMonth={data.isCurrentMonth} />
+            ) : null}
+            {/* Only the current month has due items, and only with rules. */}
+            {!data.due.ok ? (
+              <OverviewSectionError title="Due this month" />
+            ) : data.due.data && data.due.data.ruleCount > 0 ? (
+              <DueRecurringCard due={data.due.data} today={today} />
+            ) : null}
+
+            {!data.recent.ok ? (
+              <OverviewSectionError title="Recent transactions" className="lg:col-span-2" />
+            ) : data.recent.data ? (
+              <div className="min-w-0 lg:col-span-2">
+                <RecentTransactionsCard items={data.recent.data} month={month} isCurrentMonth={data.isCurrentMonth} />
+              </div>
             ) : null}
           </div>
         ) : null}

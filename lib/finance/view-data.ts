@@ -9,7 +9,14 @@
 import { unstable_rethrow } from "next/navigation";
 
 import { topBudgetsByUse, type ResolvedBudget } from "@/lib/finance/budgets";
-import { getBudgets, getFinanceAccounts, getLedgerStart, getMonthSummary } from "@/lib/finance/data";
+import {
+  getBudgets,
+  getDueRecurring,
+  getFinanceAccounts,
+  getLedgerStart,
+  getMonthSummary,
+  getRecentTransactions,
+} from "@/lib/finance/data";
 import type { MonthSummary } from "@/lib/finance/ledger";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
 import {
@@ -19,6 +26,8 @@ import {
   type AccountStrip,
   type OverviewMonthState,
 } from "@/lib/finance/overview";
+import type { DueRecurring } from "@/lib/finance/recurring-queries";
+import type { TransactionListItem } from "@/lib/finance/transaction-queries";
 
 export type Section<T> = { ok: true; data: T } | { ok: false };
 
@@ -50,7 +59,12 @@ export type OverviewData = {
   hero: Section<OverviewHero | null>;
   accounts: Section<AccountStrip | null>;
   budgets: Section<OverviewBudgets | null>;
+  // Only the current month has due items; null for past months.
+  due: Section<DueRecurring | null>;
+  recent: Section<TransactionListItem[] | null>;
 };
+
+export const OVERVIEW_RECENT_LIMIT = 8;
 
 export type OverviewBudgets = {
   // The top budgets by % used (at most 5).
@@ -86,13 +100,15 @@ export async function getOverviewData(month: MonthKey, today: string): Promise<O
 
   if (state !== "ok") {
     const none = { ok: true, data: null } as const;
-    return { ...base, hero: none, accounts: none, budgets: none };
+    return { ...base, hero: none, accounts: none, budgets: none, due: none, recent: none };
   }
 
-  const [hero, accounts, budgets] = await Promise.all([
+  const [hero, accounts, budgets, due, recent] = await Promise.all([
     settle("hero", () => loadHero(month, today)),
     settle("accounts", () => loadAccounts(month, today)),
     settle("budgets", () => loadBudgets(month)),
+    settle("due", async () => (base.isCurrentMonth ? getDueRecurring(today) : null)),
+    settle("recent", () => getRecentTransactions(month, OVERVIEW_RECENT_LIMIT)),
   ]);
-  return { ...base, hero, accounts, budgets };
+  return { ...base, hero, accounts, budgets, due, recent };
 }

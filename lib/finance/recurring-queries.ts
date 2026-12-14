@@ -1,0 +1,111 @@
+// SQL for recurring rules and their due items (spec 9 FT-RECUR-02, read
+// side). User-scoped and explicit about the user id, like ledger-queries.
+
+import { and, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+
+import {
+  financeAccounts,
+  financeCategories,
+  financeRecurringOccurrences,
+  financeRecurringRules,
+} from "@/lib/db/finance-schema";
+import type { RecurringKind } from "@/lib/finance/constants";
+import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
+import { toMinor } from "@/lib/finance/money";
+import type { MonthKey } from "@/lib/finance/month";
+import { dueOccurrences } from "@/lib/finance/recurring";
+
+const r = financeRecurringRules;
+const toAccount = alias(financeAccounts, "toAccount");
+
+export type RecurringRuleView = {
+  id: string;
+  kind: RecurringKind;
+  mode: string;
+  paused: boolean;
+  amountMinor: number;
+  description: string | null;
+  dayOfMonth: number;
+  startMonth: string;
+  endMonth: string | null;
+  accountId: string;
+  accountName: string;
+  toAccountName: string | null;
+  categoryName: string | null;
+  categoryIcon: string | null;
+};
+
+export async function getRecurringRules(executor: LedgerExecutor, userId: string): Promise<RecurringRuleView[]> {
+  const rows = await executor
+    .select({
+      id: r.id,
+      kind: r.kind,
+      mode: r.mode,
+      pausedAt: r.pausedAt,
+      amountMinor: r.amountMinor,
+      description: r.description,
+      dayOfMonth: r.dayOfMonth,
+      startMonth: r.startMonth,
+      endMonth: r.endMonth,
+      accountId: r.accountId,
+      accountName: financeAccounts.name,
+      toAccountName: toAccount.name,
+      categoryName: financeCategories.name,
+      categoryIcon: financeCategories.icon,
+    })
+    .from(r)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, r.accountId))
+    .leftJoin(toAccount, eq(toAccount.id, r.toAccountId))
+    .leftJoin(financeCategories, eq(financeCategories.id, r.categoryId))
+    .where(eq(r.userId, userId));
+  return rows.map(({ pausedAt, ...row }) => ({
+    ...row,
+    kind: row.kind as RecurringKind,
+    paused: pausedAt !== null,
+    amountMinor: toMinor(row.amountMinor),
+  }));
+}
+
+export async function getRecurringOccurrences(
+  executor: LedgerExecutor,
+  userId: string,
+): Promise<{ ruleId: string; month: string }[]> {
+  return executor
+    .select({ ruleId: financeRecurringOccurrences.ruleId, month: financeRecurringOccurrences.month })
+    .from(financeRecurringOccurrences)
+    .where(eq(financeRecurringOccurrences.userId, userId));
+}
+
+export type DueRecurringItem = {
+  ruleId: string;
+  month: MonthKey;
+  dueOn: string;
+  rule: RecurringRuleView;
+};
+
+export type DueRecurring = { ruleCount: number; items: DueRecurringItem[] };
+
+// Confirm-mode items due as of `today`, with what the card shows.
+export async function getDueRecurringForUser(
+  executor: LedgerExecutor,
+  userId: string,
+  today: string,
+): Promise<DueRecurring> {
+  const [rules, occurrences] = await Promise.all([
+    getRecurringRules(executor, userId),
+    getRecurringOccurrences(executor, userId),
+  ]);
+  const byId = new Map(rules.map((rule) => [rule.id, rule]));
+  const items = dueOccurrences(rules, occurrences, today).map((item) => ({ ...item, rule: byId.get(item.ruleId)! }));
+  return { ruleCount: rules.length, items };
+}
+
+// One rule of the user, or undefined.
+export async function getRecurringRule(executor: LedgerExecutor, userId: string, ruleId: string) {
+  const [rule] = await executor
+    .select()
+    .from(r)
+    .where(and(eq(r.id, ruleId), eq(r.userId, userId)));
+  return rule;
+}

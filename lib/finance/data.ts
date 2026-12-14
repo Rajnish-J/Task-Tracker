@@ -13,6 +13,8 @@ import {
   historyStartOf,
 } from "@/lib/finance/ledger-queries";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
+import { getDueRecurringForUser, type DueRecurring } from "@/lib/finance/recurring-queries";
+import { getRecentTransactionsForUser, type TransactionListItem } from "@/lib/finance/transaction-queries";
 import { getFinanceUserId } from "@/lib/finance/session";
 
 export type FinanceSettings = typeof financeSettings.$inferSelect;
@@ -131,4 +133,17 @@ export const getAccountBalances = cache(async (asOf: string): Promise<Record<str
 export const getBudgets = cache(async (month: MonthKey): Promise<ResolvedBudgets> => {
   const userId = await getFinanceUserId();
   return getBudgetsForUser(db, userId, month);
+});
+
+// Confirm-mode recurring items due as of `today` (missed months included),
+// and how many rules the user has.
+export const getDueRecurring = cache(async (today: string): Promise<DueRecurring> => {
+  const userId = await getFinanceUserId();
+  return getDueRecurringForUser(db, userId, today);
+});
+
+// The month's latest `limit` transactions, newest first.
+export const getRecentTransactions = cache(async (month: MonthKey, limit: number): Promise<TransactionListItem[]> => {
+  const userId = await getFinanceUserId();
+  return getRecentTransactionsForUser(db, userId, month, limit);
 });

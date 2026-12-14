@@ -4,6 +4,7 @@
 import { z } from "zod";
 
 import { FINANCE_LIMITS } from "@/lib/finance/constants";
+import { isMonthKey, type MonthKey } from "@/lib/finance/month";
 import { isIsoDate } from "@/lib/health/dates";
 
 // A row id: cuid2 (lowercase letters and digits). The shape check keeps
@@ -56,6 +57,35 @@ export type ReconcileValues = {
   note?: string;
 };
 export type ReconcilePreviewValues = z.infer<ReturnType<typeof reconcilePreviewSchema>>;
+
+// Recurring due items (spec 9 FT-RECUR-02): post or skip one (rule, month).
+const ruleIdSchema = z
+  .string({ error: "That recurring item no longer exists." })
+  .trim()
+  .min(1, "That recurring item no longer exists.")
+  .max(64, "That recurring item no longer exists.")
+  .regex(/^[a-z0-9]+$/, "That recurring item no longer exists.");
+
+export const occurrenceSchema = z.object({
+  ruleId: ruleIdSchema,
+  month: z
+    .string({ error: "Choose a month." })
+    .refine(isMonthKey, "Choose a valid month.")
+    .transform((value) => value as MonthKey),
+});
+
+export const postOccurrenceSchema = occurrenceSchema.extend({
+  // Overrides the rule's amount for this month only.
+  amountMinor: z
+    .number({ error: "Enter the amount." })
+    .int("Enter the amount in rupees and paise.")
+    .min(FINANCE_LIMITS.minAmountMinor, "Enter an amount above zero.")
+    .max(FINANCE_LIMITS.maxAmountMinor, "That amount is above ₹1 crore.")
+    .optional(),
+});
+
+export type OccurrenceValues = z.infer<typeof occurrenceSchema>;
+export type PostOccurrenceValues = z.infer<typeof postOccurrenceSchema>;
 
 export function toFinanceFieldErrors(error: z.ZodError): Record<string, string> {
   const out: Record<string, string> = {};
