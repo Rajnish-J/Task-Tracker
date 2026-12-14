@@ -1,0 +1,486 @@
+"use client";
+
+import * as React from "react";
+import { Plus } from "lucide-react";
+import { toast } from "sonner";
+
+import { addTransaction } from "@/app/finance-actions";
+import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import { Input } from "@/components/ui/input";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FINANCE_LIMITS } from "@/lib/finance/constants";
+import { formatMoney, parseMoneyInput } from "@/lib/finance/money";
+import {
+  categoryChips,
+  ENTRY_KINDS,
+  isEntryKind,
+  pastMonthHint,
+  savedToast,
+  subcategoryChips,
+  suggestDescriptions,
+  yesterdayOf,
+  type EntryKind,
+  type TransactionFormData,
+} from "@/lib/finance/transaction-form";
+import { addYearsIso } from "@/lib/health/dates";
+import { cn } from "@/lib/utils";
+
+// What the form edits. Everything is text, as typed; the server parses it.
+export type TransactionFormValues = {
+  kind: EntryKind;
+  amount: string;
+  categoryId: string;
+  subcategoryId: string;
+  accountId: string;
+  toAccountId: string;
+  occurredOn: string;
+  description: string;
+};
+
+const KIND_STORAGE_KEY = "finance-add-kind";
+const ACCOUNT_STORAGE_KEY = "finance-add-account";
+
+function readStored(key: string): string | null {
+  try {
+    return window.localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Private mode or a full quota: the preference just isn't remembered.
+  }
+}
+
+// The values a fresh "add" starts with: the last used tab and account (when
+// they still exist), else expense and the default account, with `prefill`
+// from a deep link on top.
+export function initialAddValues(
+  data: TransactionFormData,
+  defaultDate: string,
+  prefill: Partial<TransactionFormValues> = {},
+): TransactionFormValues {
+  const storedKind = readStored(KIND_STORAGE_KEY);
+  const open = data.accounts.filter((account) => !account.archived);
+  const usable = (id: string | null | undefined) => (id && open.some((account) => account.id === id) ? id : null);
+  const accountId =
+    usable(prefill.accountId) ?? usable(readStored(ACCOUNT_STORAGE_KEY)) ?? usable(data.defaultAccountId) ?? open[0]?.id ?? "";
+  return {
+    kind: prefill.kind ?? (isEntryKind(storedKind) ? storedKind : "expense"),
+    amount: prefill.amount ?? "",
+    categoryId: prefill.categoryId ?? "",
+    subcategoryId: prefill.subcategoryId ?? "",
+    accountId,
+    toAccountId: prefill.toAccountId ?? "",
+    occurredOn: prefill.occurredOn ?? defaultDate,
+    description: prefill.description ?? "",
+  };
+}
+
+const KIND_LABELS: Record<EntryKind, string> = { expense: "Expense", income: "Income", transfer: "Transfer" };
+
+// The add / edit form: tabs, a big amount field, category chips, account(s),
+// a date and a description, with Save (Enter) and Save & add another
+// (Ctrl/⌘+Enter). Inline errors sit under their field; the footer stays
+// pinned under a scrolling body.
+export function TransactionForm({
+  data,
+  today,
+  initialValues,
+  idPrefix,
+  onSaved,
+  onCancel,
+}: {
+  data: TransactionFormData;
+  today: string;
+  initialValues: TransactionFormValues;
+  idPrefix: string;
+  // `again`: the dialog stays open for the next one.
+  onSaved: (again: boolean) => void;
+  onCancel: () => void;
+}) {
+  const [values, setValues] = React.useState(initialValues);
+  const [errors, setErrors] = React.useState<Record<string, string>>({});
+  const [submitting, startSubmit] = React.useTransition();
+  const amountRef = React.useRef<HTMLInputElement>(null);
+  const [descriptionFocused, setDescriptionFocused] = React.useState(false);
+
+  const isTransfer = values.kind === "transfer";
+  const categoryKind = values.kind === "income" ? "income" : "expense";
+  const parsedMinor = values.amount.trim() === "" ? null : parseMoneyInput(values.amount);
+  const amountPreview = parsedMinor !== null && parsedMinor > 0 ? formatMoney(parsedMinor) : null;
+
+  const chips = React.useMemo(
+    () => categoryChips(data.categories, categoryKind, data.usage),
+    [data.categories, data.usage, categoryKind],
+  );
+  const subChips = React.useMemo(
+    () => (values.categoryId ? subcategoryChips(data.categories, values.categoryId) : []),
+    [data.categories, values.categoryId],
+  );
+  const openAccounts = data.accounts.filter((account) => !account.archived);
+  const accountItems = openAccounts.map((account) => ({ value: account.id, label: account.name }));
+  const toAccountItems = accountItems.filter((item) => item.value !== values.accountId);
+  const suggestions = React.useMemo(
+    () => (descriptionFocused ? suggestDescriptions(data.descriptions, values.categoryId || null, values.description) : []),
+    [data.descriptions, values.categoryId, values.description, descriptionFocused],
+  );
+  const dateHint = pastMonthHint(values.occurredOn, today);
+
+  function patch(next: Partial<TransactionFormValues>, clear: string[] = []) {
+    setValues((current) => ({ ...current, ...next }));
+    if (clear.length > 0) {
+      setErrors((current) => {
+        const copy = { ...current };
+        for (const key of clear) delete copy[key];
+        return copy;
+      });
+    }
+  }
+
+  function changeKind(next: string) {
+    if (!isEntryKind(next) || next === values.kind) return;
+    // A category belongs to one kind, so switching between expense and income
+    // (or to a transfer) clears it; the account stays.
+    patch(
+      {
+        kind: next,
+        categoryId: "",
+        subcategoryId: "",
+        toAccountId: next === "transfer" ? values.toAccountId : "",
+      },
+      ["categoryId", "subcategoryId", "toAccountId"],
+    );
+    writeStored(KIND_STORAGE_KEY, next);
+  }
+
+  function chooseCategory(id: string) {
+    patch({ categoryId: id === values.categoryId ? "" : id, subcategoryId: "" }, ["categoryId", "subcategoryId"]);
+    // Back to the amount, so Enter saves ("type 50, pick a category, Enter").
+    amountRef.current?.focus();
+  }
+
+  function submit(again: boolean) {
+    setErrors({});
+    startSubmit(async () => {
+      const result = await addTransaction({
+        kind: values.kind,
+        amount: values.amount,
+        occurredOn: values.occurredOn,
+        accountId: values.accountId,
+        toAccountId: isTransfer ? values.toAccountId : undefined,
+        categoryId: isTransfer ? undefined : values.categoryId,
+        subcategoryId: isTransfer ? undefined : values.subcategoryId,
+        description: values.description,
+      });
+      if (!result.ok) {
+        setErrors(result.fieldErrors);
+        if (Object.keys(result.fieldErrors).length === 0) toast.error(result.message);
+        return;
+      }
+      writeStored(ACCOUNT_STORAGE_KEY, values.accountId);
+      const category = data.categories.find((c) => c.id === values.categoryId);
+      const subcategory = data.categories.find((c) => c.id === values.subcategoryId);
+      toast.success(
+        savedToast(values.kind, parsedMinor ?? 0, {
+          category: category?.name,
+          subcategory: subcategory?.name,
+          from: data.accounts.find((a) => a.id === values.accountId)?.name,
+          to: data.accounts.find((a) => a.id === values.toAccountId)?.name,
+        }),
+      );
+      if (again) {
+        // Keeps the tab, account, category and date; clears what differs.
+        setValues((current) => ({ ...current, amount: "", description: "" }));
+        amountRef.current?.focus();
+      }
+      onSaved(again);
+    });
+  }
+
+  const id = (field: string) => `${idPrefix}-${field}`;
+  const earliest = addYearsIso(today, -FINANCE_LIMITS.maxYearsBack);
+
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!submitting) submit(false);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+          event.preventDefault();
+          if (!submitting) submit(true);
+        }
+      }}
+      className="flex min-h-0 flex-1 flex-col"
+    >
+      <ScrollArea className="min-h-0 flex-1" viewportClassName="max-h-[70svh] md:max-h-[60svh]">
+        <div className="flex flex-col gap-4 px-4 pb-4">
+          <Tabs value={values.kind} onValueChange={changeKind}>
+            <TabsList className="w-full">
+              {ENTRY_KINDS.map((kind) => (
+                <TabsTrigger key={kind} value={kind} className="flex-1">
+                  {KIND_LABELS[kind]}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={id("amount")} className="text-sm font-medium">
+              Amount
+            </label>
+            <Input
+              ref={amountRef}
+              id={id("amount")}
+              autoFocus
+              inputMode="decimal"
+              autoComplete="off"
+              placeholder="0"
+              value={values.amount}
+              onChange={(event) => patch({ amount: event.target.value }, ["amount"])}
+              aria-invalid={errors.amount ? true : undefined}
+              aria-describedby={errors.amount ? id("amount-error") : id("amount-preview")}
+              className="h-14 text-3xl font-semibold tabular-nums md:text-3xl"
+            />
+            <p id={id("amount-preview")} className="min-h-5 text-sm text-muted-foreground tabular-nums">
+              {amountPreview}
+            </p>
+            <FieldError id={id("amount-error")} message={errors.amount} />
+          </div>
+
+          {isTransfer ? null : (
+            <div className="flex flex-col gap-2">
+              <span id={id("category-label")} className="text-sm font-medium">
+                Category
+              </span>
+              <div role="group" aria-labelledby={id("category-label")} className="flex flex-wrap gap-1.5">
+                {chips.map((category) => (
+                  <Chip
+                    key={category.id}
+                    selected={values.categoryId === category.id}
+                    onClick={() => chooseCategory(category.id)}
+                  >
+                    <span aria-hidden="true">{category.icon ?? "🏷️"}</span>
+                    {category.name}
+                  </Chip>
+                ))}
+                {chips.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No {categoryKind} categories yet.</p>
+                ) : null}
+              </div>
+              {subChips.length > 0 ? (
+                <div role="group" aria-label="Subcategory" className="flex flex-wrap gap-1.5 border-l-2 pl-3">
+                  {subChips.map((sub) => (
+                    <Chip
+                      key={sub.id}
+                      size="sm"
+                      selected={values.subcategoryId === sub.id}
+                      onClick={() => {
+                        patch({ subcategoryId: values.subcategoryId === sub.id ? "" : sub.id }, ["subcategoryId"]);
+                        amountRef.current?.focus();
+                      }}
+                    >
+                      {sub.name}
+                    </Chip>
+                  ))}
+                </div>
+              ) : null}
+              <FieldError id={id("category-error")} message={errors.categoryId ?? errors.subcategoryId} />
+            </div>
+          )}
+
+          <div className={cn("grid gap-3", isTransfer && "sm:grid-cols-2")}>
+            <AccountSelect
+              id={id("account")}
+              label={isTransfer ? "From" : "Account"}
+              items={accountItems}
+              value={values.accountId}
+              error={errors.accountId}
+              onChange={(accountId) =>
+                patch(
+                  { accountId, toAccountId: values.toAccountId === accountId ? "" : values.toAccountId },
+                  ["accountId", "toAccountId"],
+                )
+              }
+            />
+            {isTransfer ? (
+              <AccountSelect
+                id={id("to-account")}
+                label="To"
+                items={toAccountItems}
+                value={values.toAccountId}
+                error={errors.toAccountId}
+                onChange={(toAccountId) => patch({ toAccountId }, ["toAccountId"])}
+              />
+            ) : null}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={id("date")} className="text-sm font-medium">
+              Date
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <DatePicker
+                id={id("date")}
+                name="occurredOn"
+                value={values.occurredOn}
+                onValueChange={(value) => patch({ occurredOn: value }, ["occurredOn"])}
+                min={earliest}
+                max={today}
+                className="w-44"
+                aria-invalid={errors.occurredOn ? true : undefined}
+                aria-describedby={errors.occurredOn ? id("date-error") : undefined}
+              />
+              <Chip size="sm" selected={values.occurredOn === today} onClick={() => patch({ occurredOn: today }, ["occurredOn"])}>
+                Today
+              </Chip>
+              <Chip
+                size="sm"
+                selected={values.occurredOn === yesterdayOf(today)}
+                onClick={() => patch({ occurredOn: yesterdayOf(today) }, ["occurredOn"])}
+              >
+                Yesterday
+              </Chip>
+            </div>
+            <FieldError id={id("date-error")} message={errors.occurredOn} />
+            {dateHint ? <p className="text-xs text-amber-700 dark:text-amber-400">{dateHint}</p> : null}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={id("description")} className="text-sm font-medium">
+              Description <span className="font-normal text-muted-foreground">(optional)</span>
+            </label>
+            <Input
+              id={id("description")}
+              autoComplete="off"
+              maxLength={FINANCE_LIMITS.maxDescription + 20}
+              value={values.description}
+              onChange={(event) => patch({ description: event.target.value }, ["description"])}
+              onFocus={() => setDescriptionFocused(true)}
+              onBlur={() => setDescriptionFocused(false)}
+              aria-invalid={errors.description ? true : undefined}
+              aria-describedby={errors.description ? id("description-error") : undefined}
+            />
+            {suggestions.length > 0 ? (
+              <div className="flex flex-wrap gap-1.5" aria-label="Earlier descriptions">
+                {suggestions.map((text) => (
+                  // mouseDown keeps the input focused, so the chips don't vanish before the click lands.
+                  <Chip
+                    key={text}
+                    size="sm"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => patch({ description: text }, ["description"])}
+                  >
+                    {text}
+                  </Chip>
+                ))}
+              </div>
+            ) : null}
+            <FieldError id={id("description-error")} message={errors.description} />
+          </div>
+
+          <div role="status" aria-live="polite" className="sr-only">
+            {Object.keys(errors).length > 0 ? "Some fields need fixing." : ""}
+          </div>
+        </div>
+      </ScrollArea>
+
+      <div className="flex flex-col-reverse gap-2 border-t bg-muted/50 p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:flex-row sm:justify-end md:pb-4">
+        <Button type="button" variant="ghost" onClick={onCancel} disabled={submitting}>
+          Cancel
+        </Button>
+        <Button type="button" variant="outline" disabled={submitting} onClick={() => submit(true)}>
+          <Plus />
+          Save &amp; add another
+        </Button>
+        <Button type="submit" disabled={submitting}>
+          {submitting ? "Saving…" : "Save"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function FieldError({ id, message }: { id: string; message?: string }) {
+  if (!message) return null;
+  return (
+    <p id={id} className="text-sm text-destructive">
+      {message}
+    </p>
+  );
+}
+
+function Chip({
+  selected,
+  size = "md",
+  className,
+  ...props
+}: React.ComponentProps<"button"> & { selected?: boolean; size?: "sm" | "md" }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected === undefined ? undefined : selected}
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-full border text-sm transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+        size === "md" ? "px-3 py-1.5" : "px-2.5 py-1 text-xs",
+        selected
+          ? "border-primary bg-primary text-primary-foreground"
+          : "border-input bg-transparent hover:bg-accent hover:text-accent-foreground",
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
+function AccountSelect({
+  id,
+  label,
+  items,
+  value,
+  error,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  items: { value: string; label: string }[];
+  value: string;
+  error?: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span id={`${id}-label`} className="text-sm font-medium">
+        {label}
+      </span>
+      <Select items={items} value={value || null} onValueChange={(next) => onChange(next ?? "")}>
+        <SelectTrigger
+          id={id}
+          aria-labelledby={`${id}-label`}
+          aria-invalid={error ? true : undefined}
+          className="h-9 w-full"
+        >
+          <SelectValue placeholder="Choose an account" />
+        </SelectTrigger>
+        <SelectContent>
+          {items.map((item) => (
+            <SelectItem key={item.value} value={item.value}>
+              {item.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <FieldError id={`${id}-error`} message={error} />
+    </div>
+  );
+}

@@ -2,7 +2,7 @@ import { cache } from "react";
 import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { financeAccounts, financeSettings } from "@/lib/db/finance-schema";
+import { financeAccounts, financeCategories, financeSettings } from "@/lib/db/finance-schema";
 import { getBudgetsForUser } from "@/lib/finance/budget-queries";
 import type { ResolvedBudgets } from "@/lib/finance/budgets";
 import { clampLedgerRange, summarise, type Ledger, type MonthSummary } from "@/lib/finance/ledger";
@@ -14,7 +14,14 @@ import {
 } from "@/lib/finance/ledger-queries";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
 import { getDueRecurringForUser, type DueRecurring } from "@/lib/finance/recurring-queries";
-import { getRecentTransactionsForUser, type TransactionListItem } from "@/lib/finance/transaction-queries";
+import type { TransactionFormData } from "@/lib/finance/transaction-form";
+import {
+  getCategoryUsageForUser,
+  getRecentDescriptionsForUser,
+  getRecentTransactionsForUser,
+  type TransactionListItem,
+} from "@/lib/finance/transaction-queries";
+import { addDaysIso } from "@/lib/health/dates";
 import { getFinanceUserId } from "@/lib/finance/session";
 
 export type FinanceSettings = typeof financeSettings.$inferSelect;
@@ -146,4 +153,39 @@ export const getDueRecurring = cache(async (today: string): Promise<DueRecurring
 export const getRecentTransactions = cache(async (month: MonthKey, limit: number): Promise<TransactionListItem[]> => {
   const userId = await getFinanceUserId();
   return getRecentTransactionsForUser(db, userId, month, limit);
+});
+
+const USAGE_DAYS = 90;
+const DESCRIPTION_SUGGESTIONS = 300;
+
+// Everything the add / edit transaction dialog offers, loaded once per request
+// for the whole finance layout: the user's accounts and categories (archived
+// ones flagged), how often each category was used in the last 90 days, and
+// recent descriptions for the autocomplete.
+export const getTransactionFormData = cache(async (today: string): Promise<TransactionFormData> => {
+  const userId = await getFinanceUserId();
+  const [accounts, categories, settings, usage, descriptions] = await Promise.all([
+    getFinanceAccounts(),
+    db.query.financeCategories.findMany({
+      where: eq(financeCategories.userId, userId),
+      orderBy: [asc(financeCategories.sortOrder), asc(financeCategories.name)],
+    }),
+    getFinanceSettings(),
+    getCategoryUsageForUser(db, userId, addDaysIso(today, -USAGE_DAYS)),
+    getRecentDescriptionsForUser(db, userId, DESCRIPTION_SUGGESTIONS),
+  ]);
+  return {
+    accounts: accounts.map((account) => ({ id: account.id, name: account.name, archived: account.archivedAt !== null })),
+    categories: categories.map((category) => ({
+      id: category.id,
+      kind: category.kind as "income" | "expense",
+      parentId: category.parentId,
+      name: category.name,
+      icon: category.icon,
+      archived: category.archivedAt !== null,
+    })),
+    usage,
+    descriptions,
+    defaultAccountId: settings?.defaultAccountId ?? null,
+  };
 });

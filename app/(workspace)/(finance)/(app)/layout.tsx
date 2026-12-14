@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { FinanceShell } from "@/components/finance/finance-shell";
-import { getFinanceSettings } from "@/lib/finance/data";
+import { getFinanceSettings, getTransactionFormData } from "@/lib/finance/data";
 import { requireFinanceSession } from "@/lib/finance/session";
 import { getHealthToday } from "@/lib/health/today";
 import { getUnreadNotificationCount } from "@/lib/team-data";
@@ -36,11 +36,12 @@ export default async function FinanceLayout({
   children: React.ReactNode;
 }>) {
   const session = await requireFinanceSession();
-  const [settings, unreadCount, cookieStore, today] = await Promise.all([
+  const today = await getHealthToday();
+  const [settings, unreadCount, cookieStore, formData] = await Promise.all([
     getFinanceSettings(),
     getUnreadNotificationCount(),
     cookies(),
-    getHealthToday(),
+    getTransactionFormData(today),
   ]);
 
   if (FINANCE_SETUP_REQUIRED && !settings?.setupCompletedAt) {
@@ -56,6 +57,7 @@ export default async function FinanceLayout({
       }}
       unreadCount={unreadCount}
       today={today}
+      formData={formData}
       // The sidebar's own cookie: open unless it was last closed.
       defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
     >
