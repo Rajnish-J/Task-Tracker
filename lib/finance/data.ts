@@ -12,7 +12,7 @@ import {
   getLedgerForUser,
   historyStartOf,
 } from "@/lib/finance/ledger-queries";
-import { currentMonth, type MonthKey } from "@/lib/finance/month";
+import { currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
 import { getDueRecurringForUser, type DueRecurring } from "@/lib/finance/recurring-queries";
 import { RECENT_DAYS, RECENT_LIMIT, usableRecent, type TransactionFormData } from "@/lib/finance/transaction-form";
 import type { TransactionCursor, TransactionFilters } from "@/lib/finance/transaction-filters";
@@ -25,6 +25,7 @@ import {
   getTransactionTotalsForUser,
   type TransactionListItem,
   type TransactionPage,
+  type TransactionRow,
   type TransactionTotals,
 } from "@/lib/finance/transaction-queries";
 import { addDaysIso } from "@/lib/health/dates";
@@ -213,4 +214,22 @@ export async function getTransactionsPage(
 export async function getTransactionTotals(filters: TransactionFilters): Promise<TransactionTotals> {
   const userId = await getFinanceUserId();
   return getTransactionTotalsForUser(db, userId, filters);
+}
+
+// A statement lists the whole month in one go (no paging): a month holds a few
+// hundred rows at most. Newest first, like the Transactions page; an account
+// scopes it to rows on either side of that account.
+const STATEMENT_ROW_LIMIT = 10_000;
+
+export async function getMonthStatementRows(month: MonthKey, accountId: string | null): Promise<TransactionRow[]> {
+  const userId = await getFinanceUserId();
+  const { from, to } = monthBounds(month);
+  const { rows } = await getTransactionsForUser(
+    db,
+    userId,
+    { from, to, month, isCustomRange: false, kinds: [], accountIds: accountId ? [accountId] : [], categoryIds: [], q: "" },
+    null,
+    STATEMENT_ROW_LIMIT,
+  );
+  return rows;
 }

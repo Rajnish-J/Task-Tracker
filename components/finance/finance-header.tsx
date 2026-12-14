@@ -51,7 +51,7 @@ export function FinanceHeader({
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             {/* Opens and closes the rail (Ctrl/⌘+B works too). Phones use the dock. */}
-            <SidebarTrigger className="-ml-1 hidden text-foreground md:inline-flex" />
+            <SidebarTrigger className="-ml-1 hidden text-foreground md:inline-flex print:hidden" />
             <Breadcrumb>
               <BreadcrumbList>
                 <BreadcrumbItem>
@@ -81,14 +81,14 @@ export function FinanceHeader({
         {/* Below lg the controls wrap onto their own full-width row; on lg
             they sit between the title and the account controls. */}
         {hasControls ? (
-          <div className="order-3 flex w-full flex-wrap items-center gap-2 lg:order-2 lg:w-auto lg:self-end">
+          <div className="order-3 flex w-full flex-wrap items-center gap-2 lg:order-2 lg:w-auto lg:self-end print:hidden">
             {monthScoped ? <FinanceMonthPicker /> : null}
             {actions}
             {showAdd ? <FinanceAddButton /> : null}
           </div>
         ) : null}
 
-        <div className="order-2 flex shrink-0 items-center gap-1 lg:order-3">
+        <div className="order-2 flex shrink-0 items-center gap-1 lg:order-3 print:hidden">
           <HeaderNotificationBell unreadCount={unreadCount} />
           <FinanceProfileChip side="bottom" align="end" />
         </div>

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildMonthlyLedger } from "@/lib/finance/ledger";
 import {
   buildChainRows,
+  buildStatement,
   chainHasAdjustments,
   groupChainByYear,
   resolveAccountParam,
@@ -108,5 +109,53 @@ describe("resolveAccountParam", () => {
   });
   it("means all accounts when absent", () => {
     expect(resolveAccountParam(undefined, accounts)).toEqual({ accountId: null, fellBack: false });
+  });
+});
+
+describe("buildStatement", () => {
+  type Row = import("@/lib/finance/months").StatementSource;
+  const base = { categoryId: null, categoryName: null, categoryIcon: null, toAccountId: null };
+  // Newest first, as the Transactions page lists them.
+  const rows: Row[] = [
+    { ...base, id: "5", kind: "expense", amountMinor: 200, occurredOn: "2026-11-20", accountId: "a1", categoryId: "food", categoryName: "Food" },
+    { ...base, id: "4", kind: "transfer", amountMinor: 500, occurredOn: "2026-11-20", accountId: "a1", toAccountId: "a2" },
+    { ...base, id: "3", kind: "adjustment", amountMinor: -50, occurredOn: "2026-11-10", accountId: "a1" },
+    { ...base, id: "2", kind: "expense", amountMinor: 300, occurredOn: "2026-11-05", accountId: "a2", categoryId: "rent", categoryName: "Rent" },
+    { ...base, id: "1", kind: "income", amountMinor: 1000, occurredOn: "2026-11-01", accountId: "a1" },
+  ];
+
+  it("all accounts: transfers are neutral and the last balance is the closing", () => {
+    const s = buildStatement(10_000, rows, null);
+    expect(s.closing).toBe(10_000 + 1000 - 300 - 50 - 200);
+    expect(s.days[0].items[0].balanceAfter).toBe(s.closing);
+    expect(s.days[0].items[1].effectMinor).toBe(0);
+    // Walking back from the newest row lands on the opening.
+    const oldest = s.days[s.days.length - 1].items[0];
+    expect(oldest.balanceAfter - oldest.effectMinor).toBe(10_000);
+    expect(s.days.map((d) => d.date)).toEqual(["2026-11-20", "2026-11-10", "2026-11-05", "2026-11-01"]);
+    expect(s.adjustments).toHaveLength(1);
+    expect(s.adjustmentsMinor).toBe(-50);
+  });
+
+  it("one account: a transfer is − on the sending side and + on the receiving side", () => {
+    const sender = buildStatement(10_000, rows, "a1");
+    expect(sender.transfersOutMinor).toBe(500);
+    expect(sender.closing).toBe(10_000 + 1000 - 50 - 500 - 200);
+    const receiver = buildStatement(0, rows, "a2");
+    expect(receiver.transfersInMinor).toBe(500);
+    expect(receiver.closing).toBe(500 - 300 + 0);
+  });
+
+  it("ranks categories by spend with shares", () => {
+    const s = buildStatement(0, rows, null);
+    expect(s.categories.map((c) => [c.name, c.sharePct])).toEqual([
+      ["Rent", 60],
+      ["Food", 40],
+    ]);
+  });
+
+  it("an empty month closes where it opened", () => {
+    const s = buildStatement(777, [], null);
+    expect(s).toMatchObject({ opening: 777, closing: 777, days: [], categories: [] });
   });
 });

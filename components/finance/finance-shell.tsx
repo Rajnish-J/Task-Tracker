@@ -35,19 +35,19 @@ export function FinanceShell({
       <TransactionDialogProvider data={formData}>
       <SidebarProvider defaultOpen={defaultRailOpen} className="relative isolate flex-col bg-background">
         <GlowBackdrop tone="finance" />
-        <FinanceRail className="peer fixed left-4 top-4 z-40 hidden h-[calc(100svh-2rem)] md:flex" />
+        <FinanceRail className="peer fixed left-4 top-4 z-40 hidden h-[calc(100svh-2rem)] md:flex print:hidden" />
         {/* From md up the page is a floating card: 16px from the top, right
             and bottom, and 16px past the rail (56px / 72px collapsed, 240px
             open). It follows the rail's data-state as a CSS peer, is clamped
             to the viewport and scrolls inside; below md the document scrolls
             under the floating dock, edge to edge. */}
-        <div className="flex flex-1 flex-col transition-[left] duration-200 ease-linear md:fixed md:inset-y-4 md:right-4 md:left-[5.5rem] md:peer-data-[state=expanded]:left-[17rem] md:overflow-hidden md:rounded-2xl md:border md:border-border/70 md:bg-background/80 md:shadow-lg md:shadow-black/5 md:backdrop-blur-xl lg:left-[6.5rem] lg:peer-data-[state=expanded]:left-[17rem] dark:md:shadow-black/30">
+        <div className="flex flex-1 flex-col transition-[left] duration-200 ease-linear md:fixed md:inset-y-4 md:right-4 md:left-[5.5rem] md:peer-data-[state=expanded]:left-[17rem] md:overflow-hidden md:rounded-2xl md:border md:border-border/70 md:bg-background/80 md:shadow-lg md:shadow-black/5 md:backdrop-blur-xl lg:left-[6.5rem] lg:peer-data-[state=expanded]:left-[17rem] dark:md:shadow-black/30 print:static print:overflow-visible print:rounded-none print:border-0 print:bg-transparent print:shadow-none">
           <ScrollArea className="min-h-0 w-full flex-1">
             {/* Below md the last content can scroll clear of the dock. */}
             <main className="w-full px-4 pt-6 pb-[calc(var(--dock-clearance)+0.5rem)] md:px-8 md:pt-7 md:pb-8">{children}</main>
           </ScrollArea>
         </div>
-        <FinanceBottomNav />
+        <FinanceBottomNav className="print:hidden" />
       </SidebarProvider>
       </TransactionDialogProvider>
     </FinanceShellProvider>

@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { ArrowUpRight, CalendarX2 } from "lucide-react";
+import { CalendarX2 } from "lucide-react";
 
+import { CarryForwardEquation, SubLink } from "@/components/finance/overview/carry-forward-equation";
 import { Card, CardContent } from "@/components/ui/card";
 import { formatMoney } from "@/lib/finance/money";
 import { formatMonth, type MonthKey } from "@/lib/finance/month";
@@ -8,71 +9,13 @@ import { spendProgress } from "@/lib/finance/overview";
 import type { OverviewHero } from "@/lib/finance/view-data";
 import { cn } from "@/lib/utils";
 
-// The month hero (spec 4 FT-OVER-01): the carry-forward equation in totals
-// across every account,
+// The month hero (spec 4 FT-OVER-01): the carry-forward equation (shared with
+// the month statement) in totals across every account,
 //
 //   Carried forward + Income = Available − Spent = Remaining
 //
 // with a spent-vs-available bar. Every value is the shared ledger's
 // MonthSummary, so it equals the Months row for the same month.
-
-type Operator = "+" | "=" | "−";
-
-function Term({
-  operator,
-  label,
-  value,
-  negative,
-  emphasis,
-  sub,
-}: {
-  operator?: Operator;
-  label: string;
-  value: number;
-  negative?: boolean;
-  emphasis?: boolean;
-  sub?: React.ReactNode;
-}) {
-  return (
-    <div className="flex min-w-0 items-start gap-3 lg:contents">
-      {operator ? (
-        <span
-          aria-hidden
-          className="mt-6 w-4 shrink-0 text-center text-lg font-light text-muted-foreground lg:w-auto"
-        >
-          {operator}
-        </span>
-      ) : (
-        <span aria-hidden className="w-4 shrink-0 lg:hidden" />
-      )}
-      <div className="min-w-0 flex-1">
-        <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{label}</dt>
-        <dd
-          className={cn(
-            "mt-1 truncate font-semibold tracking-tight tabular-nums",
-            emphasis ? "text-3xl" : "text-2xl",
-            negative && "text-destructive",
-          )}
-        >
-          {formatMoney(value)}
-        </dd>
-        {sub ? <dd className="mt-0.5 text-xs text-muted-foreground">{sub}</dd> : null}
-      </div>
-    </div>
-  );
-}
-
-function SubLink({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <Link
-      href={href}
-      className="inline-flex items-center gap-0.5 rounded-sm underline-offset-2 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/50"
-    >
-      {children}
-      <ArrowUpRight className="size-3" aria-hidden />
-    </Link>
-  );
-}
 
 function SpendBar({ available, spent, month }: { available: number; spent: number; month: MonthKey }) {
   const { pct, overspentBy } = spendProgress({ available, spent });
@@ -116,31 +59,7 @@ export function MonthHero({ hero }: { hero: OverviewHero }) {
   return (
     <Card className="bg-card/80 backdrop-blur">
       <CardContent className="flex flex-col gap-5">
-        <dl className="flex flex-col gap-4 lg:grid lg:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr_auto_1fr] lg:items-start lg:gap-x-4">
-          <Term
-            label="Carried forward"
-            value={summary.carriedForward}
-            negative={summary.carriedForward < 0}
-            sub={<SubLink href={`/finance/months/${previous}`}>from {formatMonth(previous)}</SubLink>}
-          />
-          <Term operator="+" label="Income" value={summary.income} />
-          <Term operator="=" label="Available" value={summary.available} negative={summary.available < 0} />
-          <Term operator="−" label="Spent" value={summary.spent} />
-          <Term
-            operator="="
-            label="Remaining"
-            value={summary.remaining}
-            negative={summary.isDeficit}
-            emphasis
-            sub={
-              summary.isInProgress
-                ? "so far"
-                : summary.isDeficit
-                  ? `Overspent · carries to ${formatMonth(next)}`
-                  : `carries to ${formatMonth(next)}`
-            }
-          />
-        </dl>
+        <CarryForwardEquation summary={summary} previous={previous} next={next} />
 
         <SpendBar available={summary.available} spent={summary.spent} month={summary.month} />
 
