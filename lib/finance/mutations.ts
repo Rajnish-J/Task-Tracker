@@ -11,6 +11,7 @@ import {
   financeImportBatches,
   financeRecurringOccurrences,
   financeRecurringRules,
+  financeSettings,
   financeTransactions,
 } from "@/lib/db/finance-schema";
 import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors";
@@ -18,13 +19,16 @@ import { getAccountBalancesForUser, type LedgerExecutor } from "@/lib/finance/le
 import { formatMoney } from "@/lib/finance/money";
 import { isPostableDifference, reconcileDifference } from "@/lib/finance/reconcile";
 import { dueDateIn, isDueMonth } from "@/lib/finance/recurring";
+import { normalizeFinanceName } from "@/lib/finance/text";
 import type {
+  AccountValues,
   BulkUpdateValues,
   OccurrenceValues,
   PostOccurrenceValues,
   ReconcilePreviewValues,
   ReconcileValues,
   TransactionInput,
+  UpdateAccountValues,
   UpdateTransactionInput,
 } from "@/lib/finance/schemas";
 import type { DeletedTransaction } from "@/lib/finance/undo-token";
@@ -604,5 +608,116 @@ export async function bulkUpdateTransactionsCore(userId: string, patch: BulkUpda
         ),
       );
     return { updated: rows.length };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Accounts (spec 7 FT-ACCT-01)
+// ---------------------------------------------------------------------------
+
+const ACCOUNT_GONE = "That account no longer exists.";
+
+function duplicateNameError(name: string) {
+  return financeFieldError("invalid", "name", `You already have an account named ${name}`);
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  const code = (error as { code?: string; cause?: { code?: string } } | null) ?? null;
+  return code?.code === "23505" || code?.cause?.code === "23505";
+}
+
+// Names are unique per user, case-insensitively and ignoring emoji, so "bank"
+// and "🏦 Bank" clash. `exceptId` is the account being edited.
+async function assertNameFree(executor: LedgerExecutor, userId: string, name: string, exceptId?: string) {
+  const rows = await executor
+    .select({ id: financeAccounts.id, name: financeAccounts.name })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.nameNormalized, normalizeFinanceName(name))));
+  const clash = rows.find((row) => row.id !== exceptId);
+  if (clash) throw duplicateNameError(clash.name);
+}
+
+// Creates an account at the end of the user's order. The first account becomes
+// the default account when settings exist and none is set.
+export async function createAccountCore(userId: string, values: AccountValues): Promise<{ id: string }> {
+  try {
+    return await db.transaction(async (tx) => {
+      await lockUserLedger(tx, userId);
+      await assertNameFree(tx, userId, values.name);
+      const [{ next }] = await tx
+        .select({ next: sql<number>`coalesce(max(${financeAccounts.sortOrder}), -1) + 1` })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
+      const [created] = await tx
+        .insert(financeAccounts)
+        .values({
+          userId,
+          name: values.name,
+          nameNormalized: normalizeFinanceName(values.name),
+          type: values.type,
+          icon: values.icon,
+          color: values.color,
+          openingBalanceMinor: values.openingBalanceMinor,
+          openingDate: values.openingDate,
+          sortOrder: Number(next),
+        })
+        .returning({ id: financeAccounts.id });
+      await tx
+        .update(financeSettings)
+        .set({ defaultAccountId: created.id })
+        .where(and(eq(financeSettings.userId, userId), sql`${financeSettings.defaultAccountId} is null`));
+      return { id: created.id };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw duplicateNameError(values.name);
+    throw error;
+  }
+}
+
+// Edits an account's name, type, icon, colour and opening balance.
+export async function updateAccountCore(userId: string, values: UpdateAccountValues): Promise<{ id: string }> {
+  try {
+    return await db.transaction(async (tx) => {
+      await lockUserLedger(tx, userId);
+      const [existing] = await tx
+        .select({ id: financeAccounts.id })
+        .from(financeAccounts)
+        .where(and(eq(financeAccounts.id, values.id), eq(financeAccounts.userId, userId)));
+      if (!existing) throw new FinanceValidationError("not_found", ACCOUNT_GONE);
+      await assertNameFree(tx, userId, values.name, values.id);
+      await tx
+        .update(financeAccounts)
+        .set({
+          name: values.name,
+          nameNormalized: normalizeFinanceName(values.name),
+          type: values.type,
+          icon: values.icon,
+          color: values.color,
+          openingBalanceMinor: values.openingBalanceMinor,
+          openingDate: values.openingDate,
+        })
+        .where(and(eq(financeAccounts.id, values.id), eq(financeAccounts.userId, userId)));
+      return { id: values.id };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw duplicateNameError(values.name);
+    throw error;
+  }
+}
+
+// Saves a drag-and-drop order: the listed accounts take positions 0…n-1.
+export async function reorderAccountsCore(userId: string, orderedIds: readonly string[]): Promise<void> {
+  await db.transaction(async (tx) => {
+    const owned = await tx
+      .select({ id: financeAccounts.id })
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, [...orderedIds])));
+    if (owned.length !== orderedIds.length) throw new FinanceValidationError("not_found", ACCOUNT_GONE);
+    for (const [index, id] of orderedIds.entries()) {
+      await tx
+        .update(financeAccounts)
+        .set({ sortOrder: index })
+        .where(and(eq(financeAccounts.id, id), eq(financeAccounts.userId, userId)));
+    }
   });
 }

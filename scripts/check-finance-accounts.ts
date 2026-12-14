@@ -1,0 +1,105 @@
+// Checks the Accounts pages' write path against a live database (finance
+// spec 7):
+//   - account names are unique per user, case-insensitively and ignoring emoji;
+//   - the first account becomes the default account when none is set;
+//   - reordering saves the order and refuses accounts that aren't the user's;
+//   - the total across accounts equals the ledger's total closing.
+// Works inside one temporary user (finance-accounts-<id>@example.invalid) whose
+// rows cascade away; it is deleted in `finally` even when a check fails.
+//
+// Run with:  npm run db:finance:accounts   (after npm run db:finance)
+import { createId } from "@paralleldrive/cuid2";
+import { asc, eq } from "drizzle-orm";
+
+import { db } from "@/lib/db";
+import { financeAccounts, financeSettings, user } from "@/lib/db/schema";
+import { buildAccountsOverview } from "@/lib/finance/accounts";
+import { FinanceValidationError } from "@/lib/finance/errors";
+import { getLedgerForUser } from "@/lib/finance/ledger-queries";
+import { createAccountCore, reorderAccountsCore, updateAccountCore } from "@/lib/finance/mutations";
+
+let failures = 0;
+
+function report(ok: boolean, label: string, detail = "") {
+  if (!ok) failures += 1;
+  console.log(`${ok ? "PASS" : "FAIL"} ${label}${detail ? ` — ${detail}` : ""}`);
+}
+
+const CURRENT = "2026-12";
+
+async function rejects(promise: Promise<unknown>): Promise<FinanceValidationError | null> {
+  try {
+    await promise;
+    return null;
+  } catch (error) {
+    if (error instanceof FinanceValidationError) return error;
+    throw error;
+  }
+}
+
+const base = { icon: null, color: null, openingBalanceMinor: 0, openingDate: null } as const;
+
+async function run(userId: string) {
+  await db.insert(financeSettings).values({ userId });
+  const defaultAccount = async () =>
+    (await db.query.financeSettings.findFirst({ where: eq(financeSettings.userId, userId) }))?.defaultAccountId ?? null;
+
+  // --- Create, names, default ----------------------------------------------------
+  const bank = await createAccountCore(userId, { ...base, name: "Bank", type: "bank", openingBalanceMinor: 2_000_00, openingDate: "2026-11-01" });
+  report((await defaultAccount()) === bank.id, "the first account becomes the default account");
+  const cash = await createAccountCore(userId, { ...base, name: "Cash", type: "cash" });
+  report((await defaultAccount()) === bank.id, "a second account leaves the default alone");
+
+  const duplicate = await rejects(createAccountCore(userId, { ...base, name: "bank", type: "bank" }));
+  report(
+    duplicate?.fieldErrors.name === "You already have an account named Bank",
+    "creating 'bank' again is a field error naming the existing account",
+    duplicate?.fieldErrors.name,
+  );
+  const emoji = await rejects(createAccountCore(userId, { ...base, name: "🏦 Bank", type: "bank" }));
+  report(emoji !== null, "an emoji prefix doesn't make a different name");
+  const rename = await rejects(updateAccountCore(userId, { ...base, id: cash.id, name: " BANK ", type: "cash" }));
+  report(rename?.fieldErrors.name !== undefined, "renaming onto another account's name is refused");
+  await updateAccountCore(userId, { ...base, id: bank.id, name: "BANK", type: "bank", openingBalanceMinor: 2_000_00, openingDate: "2026-11-01" });
+  report(
+    (await db.query.financeAccounts.findFirst({ where: eq(financeAccounts.id, bank.id) }))?.name === "BANK",
+    "an account can change the case of its own name",
+  );
+
+  const stranger = await rejects(updateAccountCore(`finance-accounts-nobody-${createId()}`, { ...base, id: bank.id, name: "Mine", type: "bank" }));
+  report(stranger?.code === "not_found", "another user can't edit the account");
+
+  // --- Order -------------------------------------------------------------------------
+  const savings = await createAccountCore(userId, { ...base, name: "Savings", type: "bank" });
+  const order = async () =>
+    (await db.select({ id: financeAccounts.id }).from(financeAccounts).where(eq(financeAccounts.userId, userId)).orderBy(asc(financeAccounts.sortOrder))).map((a) => a.id);
+  report(JSON.stringify(await order()) === JSON.stringify([bank.id, cash.id, savings.id]), "new accounts go to the end of the order");
+  await reorderAccountsCore(userId, [savings.id, bank.id, cash.id]);
+  report(JSON.stringify(await order()) === JSON.stringify([savings.id, bank.id, cash.id]), "reordering saves the new order");
+  const foreign = await rejects(reorderAccountsCore(userId, [savings.id, `x${createId()}`]));
+  report(foreign?.code === "not_found", "reordering with an account that isn't yours is refused");
+
+  // --- Total ---------------------------------------------------------------------------
+  const ledger = await getLedgerForUser(db, userId, { from: "2026-11", to: CURRENT, currentMonth: CURRENT });
+  const accounts = await db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId));
+  const overview = buildAccountsOverview(accounts, ledger, await defaultAccount());
+  const sum = [...overview.active, ...overview.archived].reduce((total, card) => total + card.balance, 0);
+  report(overview.total === ledger.total[ledger.total.length - 1].closing && overview.total === sum, "the total equals the ledger's closing and the cards' sum", String(overview.total));
+}
+
+async function main() {
+  const userId = `finance-accounts-${createId()}`;
+  await db.insert(user).values({ id: userId, name: "Finance accounts check", email: `${userId}@example.invalid` });
+  try {
+    await run(userId);
+  } finally {
+    await db.delete(user).where(eq(user.id, userId));
+  }
+  console.log(failures === 0 ? "All checks passed." : `${failures} check(s) failed.`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
