@@ -34,10 +34,11 @@ Goals:
 lib/finance/constants.ts            value arrays, labels, limits
 lib/db/finance-schema.ts            Drizzle tables, relations, indexes, checks
 lib/db/schema.ts                    export * from "@/lib/db/finance-schema"
-drizzle/0008_finance_module.sql     generated migration (+ hand-written partial indexes)
+drizzle/0010_finance_module.sql     generated migration (expression/partial indexes via Drizzle)
 scripts/apply-finance-schema.mjs    idempotent apply (pattern: scripts/apply-health-schema.mjs)
 scripts/verify-finance-schema.ts    constraint/cascade checks (pattern: scripts/verify-health-schema.ts)
 lib/finance/default-categories.ts   default category seed used by setup (spec 11) and import (spec 12)
+lib/finance/text.ts                 normalizeFinanceName() for every nameNormalized key
 ```
 
 ## 3. Schema at a glance
@@ -71,7 +72,7 @@ One source of truth for value sets and limits, shared by the schema, the Zod sch
 
 **Tasks**
 
-- [ ] Create `lib/finance/constants.ts` with:
+- [x] Create `lib/finance/constants.ts` with:
   - `TRANSACTION_KIND_VALUES = ["income", "expense", "transfer", "adjustment"] as const`
   - `CATEGORY_KIND_VALUES = ["income", "expense"] as const`
   - `ACCOUNT_TYPE_VALUES = ["bank", "cash", "wallet", "card", "other"] as const`
@@ -90,14 +91,14 @@ One source of truth for value sets and limits, shared by the schema, the Zod sch
     - `importMaxRows = 20_000`
     - `importMaxBytes = 5 * 1024 * 1024`
   - `DEFAULT_CURRENCY = "INR"`.
-- [ ] Export types derived from the arrays (`type TransactionKind = (typeof TRANSACTION_KIND_VALUES)[number]`).
-- [ ] Keep icons out of this file; icons live in `lib/finance/nav.ts` (spec 2).
+- [x] Export types derived from the arrays (`type TransactionKind = (typeof TRANSACTION_KIND_VALUES)[number]`).
+- [x] Keep icons out of this file; icons live in `lib/finance/nav.ts` (spec 2).
 
 **Acceptance criteria**
 
-- [ ] `finance-schema.ts` and `lib/finance/schemas.ts` import these arrays instead of re-declaring values.
-- [ ] No UI file hard-codes a raw kind string such as `"expense"`.
-- [ ] `tsc --noEmit` passes.
+- [ ] `finance-schema.ts` (done) and `lib/finance/schemas.ts` import these arrays instead of re-declaring values. ⏳ `schemas.ts` arrives with spec 5 / 13; tracked in ISSUES.md.
+- [ ] No UI file hard-codes a raw kind string such as `"expense"`. ⏳ No finance UI yet; check from spec 2 onward; tracked in ISSUES.md.
+- [x] `tsc --noEmit` passes.
 
 **Validation / edge cases**
 
@@ -120,7 +121,7 @@ Accounts hold money. Each account's balance is always derived by the ledger (spe
 
 **Tasks**
 
-- [ ] `financeAccounts` (`"FinanceAccount"`):
+- [x] `financeAccounts` (`"FinanceAccount"`):
   - `id` text PK
   - `userId` FK cascade
   - `name` text NOT NULL, `nameNormalized` text NOT NULL
@@ -132,19 +133,19 @@ Accounts hold money. Each account's balance is always derived by the ledger (spe
   - `archivedAt` timestamp nullable
   - `createdAt`, `updatedAt`
   - unique `(userId, nameNormalized)`
-- [ ] `financeSettings` (`"FinanceSettings"`):
+- [x] `financeSettings` (`"FinanceSettings"`):
   - `id`, `userId` UNIQUE FK cascade
   - `defaultAccountId` text nullable FK `FinanceAccount.id` ON DELETE SET NULL
   - `setupCompletedAt` timestamp nullable
   - `weekStartsOn` smallint default 1. Reserved: reports group by month in v1.
   - `createdAt`, `updatedAt`
-- [ ] Relations: `user` → accounts / settings; settings → default account.
+- [x] Relations: `user` → accounts / settings; settings → default account.
 
 **Acceptance criteria**
 
-- [ ] Two accounts of one user can't share a name (case-insensitive). Two users can.
-- [ ] Settings creation is idempotent (`INSERT … ON CONFLICT ("userId") DO NOTHING`).
-- [ ] Deleting a user removes their accounts and settings.
+- [x] Two accounts of one user can't share a name (case-insensitive). Two users can.
+- [x] Settings creation is idempotent (`INSERT … ON CONFLICT ("userId") DO NOTHING`).
+- [x] Deleting a user removes their accounts and settings.
 
 **Validation / edge cases**
 
@@ -168,7 +169,7 @@ Categories are per user, so they are fully editable. A subcategory is a category
 
 **Tasks**
 
-- [ ] `financeCategories` (`"FinanceCategory"`):
+- [x] `financeCategories` (`"FinanceCategory"`):
   - `id`, `userId` FK cascade
   - `kind` text NOT NULL (`income` | `expense`)
   - `parentId` text nullable FK `FinanceCategory.id` ON DELETE CASCADE
@@ -178,9 +179,9 @@ Categories are per user, so they are fully editable. A subcategory is a category
   - `archivedAt` timestamp nullable
   - `createdAt`, `updatedAt`
   - unique index `(userId, kind, coalesce(parentId, ''), nameNormalized)`, in raw SQL in the migration
-- [ ] Only two levels: a subcategory's parent must have `parentId IS NULL`. This is enforced by a business rule plus a trigger-free check in the mutation layer (spec 13).
-- [ ] The child's `kind` must equal its parent's `kind` (mutation layer).
-- [ ] `lib/finance/default-categories.ts` holds the proposed clean set. ⚑ pending: Review the proposed category mapping ([#93](https://github.com/Rajnish-J/Task-Tracker/issues/93)):
+- [x] Only two levels: a subcategory's parent must have `parentId IS NULL`. This is enforced by a business rule plus a trigger-free check in the mutation layer (spec 13).
+- [x] The child's `kind` must equal its parent's `kind` (mutation layer).
+- [x] `lib/finance/default-categories.ts` holds the proposed clean set. ⚑ pending: Review the proposed category mapping ([#93](https://github.com/Rajnish-J/Task-Tracker/issues/93)):
 
   | Kind | Category (icon) | Subcategories |
   |---|---|---|
@@ -206,13 +207,13 @@ Categories are per user, so they are fully editable. A subcategory is a category
   | income | Refunds & Shares 🔁 | — |
   | income | Other income ➕ | — |
 
-- [ ] `seedDefaultCategories(tx, userId)`: idempotent upsert on the unique index; returns a name → id map.
+- [x] `seedDefaultCategories(tx, userId)`: idempotent upsert on the unique index; returns a name → id map.
 
 **Acceptance criteria**
 
-- [ ] The same name may exist once as income and once as expense ("Other").
-- [ ] Deleting a parent category removes its subcategories. Transactions must have been reassigned first: delete is blocked while anything references it (FT-DB-04 uses `ON DELETE RESTRICT`).
-- [ ] Running the seed twice creates no duplicates.
+- [x] The same name may exist once as income and once as expense ("Other").
+- [x] Deleting a parent category removes its subcategories. Transactions must have been reassigned first: delete is blocked while anything references it (FT-DB-04 uses `ON DELETE RESTRICT`).
+- [x] Running the seed twice creates no duplicates.
 
 **Validation / edge cases**
 
@@ -243,7 +244,7 @@ A single table for all money movement. Its signed effect on balances is defined 
 
 **Tasks**
 
-- [ ] `financeTransactions` (`"FinanceTransaction"`):
+- [x] `financeTransactions` (`"FinanceTransaction"`):
   - `id`, `userId` FK cascade
   - `kind` text NOT NULL
   - `accountId` text NOT NULL FK `FinanceAccount.id` ON DELETE RESTRICT
@@ -258,7 +259,7 @@ A single table for all money movement. Its signed effect on balances is defined 
   - `importBatchId` text nullable FK `FinanceImportBatch.id` ON DELETE SET NULL
   - `importFingerprint` text nullable
   - `createdAt`, `updatedAt`
-- [ ] Checks:
+- [x] Checks:
   - `kind IN (…)`
   - `kind <> 'transfer' OR (toAccountId IS NOT NULL AND toAccountId <> accountId)`
   - `kind = 'transfer' OR toAccountId IS NULL`
@@ -266,14 +267,14 @@ A single table for all money movement. Its signed effect on balances is defined 
   - `kind NOT IN ('transfer','adjustment') OR (categoryId IS NULL AND subcategoryId IS NULL)`
   - `kind = 'adjustment' OR amountMinor > 0`
   - `kind <> 'adjustment' OR amountMinor <> 0`
-  - `abs(amountMinor) <= 10000000000`
-- [ ] Category kind = transaction kind and subcategory-belongs-to-category are enforced in the mutation layer (spec 5 / 13), because they need a lookup.
+  - `abs(amountMinor) <= 1000000000` (`FINANCE_LIMITS.maxAmountMinor`: ₹1 crore = 10⁹ paise)
+- [x] Category kind = transaction kind and subcategory-belongs-to-category are enforced in the mutation layer (spec 5 / 13), because they need a lookup.
 
 **Acceptance criteria**
 
-- [ ] Inserting a transfer from an account to itself fails at the DB.
-- [ ] Inserting an expense without a category fails at the DB.
-- [ ] Deleting an account or category that has transactions fails with a recognisable FK error, which the UI maps to "Reassign or archive instead" (spec 7 / 11).
+- [x] Inserting a transfer from an account to itself fails at the DB.
+- [x] Inserting an expense without a category fails at the DB.
+- [x] Deleting an account or category that has transactions fails with a recognisable FK error (SQLSTATE `23001` restrict_violation, not `23503`), which the UI maps to "Reassign or archive instead" (spec 7 / 11).
 
 **Validation / edge cases**
 
@@ -297,14 +298,14 @@ The supporting tables for specs 8, 9 and 12.
 
 **Tasks**
 
-- [ ] `financeBudgets` (`"FinanceBudget"`):
+- [x] `financeBudgets` (`"FinanceBudget"`):
   - `id`, `userId` FK cascade
   - `categoryId` FK cascade (expense, top-level only)
   - `month` date nullable: null = default for every month; first-of-month date = override for that month
   - `amountMinor` bigint NOT NULL, check `> 0`
   - `createdAt`, `updatedAt`
   - unique index `(userId, categoryId, coalesce(month, '0001-01-01'))`
-- [ ] `financeRecurringRules` (`"FinanceRecurringRule"`):
+- [x] `financeRecurringRules` (`"FinanceRecurringRule"`):
   - `id`, `userId` FK cascade
   - `kind` (income | expense | transfer)
   - `accountId`, `toAccountId`, `categoryId`, `subcategoryId` (same kind rules as transactions)
@@ -315,7 +316,7 @@ The supporting tables for specs 8, 9 and 12.
   - `mode` text NOT NULL default `"confirm"`
   - `pausedAt` timestamp nullable
   - `createdAt`, `updatedAt`
-- [ ] `financeRecurringOccurrences` (`"FinanceRecurringOccurrence"`):
+- [x] `financeRecurringOccurrences` (`"FinanceRecurringOccurrence"`):
   - `id`, `userId` FK cascade
   - `ruleId` FK cascade
   - `month` date NOT NULL
@@ -323,14 +324,14 @@ The supporting tables for specs 8, 9 and 12.
   - `transactionId` FK ON DELETE SET NULL
   - `createdAt`
   - unique `(ruleId, month)`. This uniqueness is what makes generation idempotent.
-- [ ] `financeImportBatches` (`"FinanceImportBatch"`):
+- [x] `financeImportBatches` (`"FinanceImportBatch"`):
   - `id`, `userId` FK cascade
   - `fileName`, `format`
   - `options` jsonb (default account, sheets, date range)
   - `totalRows`, `insertedRows`, `skippedRows`, `duplicateRows`, `checkpointRows`, `adjustmentRows`, `errorRows` integer
   - `status`, `errors` jsonb
   - `createdAt`, `undoneAt`
-- [ ] `financeCategoryMappings` (`"FinanceCategoryMapping"`):
+- [x] `financeCategoryMappings` (`"FinanceCategoryMapping"`):
   - `id`, `userId` FK cascade
   - `kind`
   - `sourceCategoryNormalized` text NOT NULL, `sourceSubcategoryNormalized` text NOT NULL default `''`
@@ -340,9 +341,9 @@ The supporting tables for specs 8, 9 and 12.
 
 **Acceptance criteria**
 
-- [ ] A budget default and a month override can coexist for one category, but two defaults can't.
-- [ ] The same rule can't produce two occurrences for one month.
-- [ ] Deleting an import batch row (as opposed to "undo import") leaves its transactions, with `importBatchId` set to null.
+- [x] A budget default and a month override can coexist for one category, but two defaults can't.
+- [x] The same rule can't produce two occurrences for one month.
+- [x] Deleting an import batch row (as opposed to "undo import") leaves its transactions, with `importBatchId` set to null.
 
 **Validation / edge cases**
 
@@ -366,7 +367,7 @@ Indexes for the queries in specs 3–12, plus relations so `db.query.*` can trav
 
 **Tasks**
 
-- [ ] Indexes:
+- [x] Indexes:
   - `FinanceTransaction (userId, occurredOn)`: month lists, ledger
   - `FinanceTransaction (userId, accountId, occurredOn)`: per-account ledger
   - `FinanceTransaction (userId, toAccountId, occurredOn) WHERE toAccountId IS NOT NULL`: transfer-in side
@@ -375,19 +376,19 @@ Indexes for the queries in specs 3–12, plus relations so `db.query.*` can trav
   - `FinanceTransaction (userId, importFingerprint) WHERE importFingerprint IS NOT NULL`: re-import detection
   - `FinanceCategory (userId, kind, parentId)`
   - `FinanceImportBatch (userId, createdAt)`
-- [ ] Relations:
+- [x] Relations:
   - user ← settings / accounts / categories / transactions / budgets / rules / batches / mappings
   - category ↔ parent / children
   - transaction → account, toAccount, category, subcategory, rule, batch
   - rule ↔ occurrences
-- [ ] Re-export from `lib/db/schema.ts`.
-- [ ] Write a header comment in `finance-schema.ts` documenting cascade vs restrict behaviour.
+- [x] Re-export from `lib/db/schema.ts`.
+- [x] Write a header comment in `finance-schema.ts` documenting cascade vs restrict behaviour.
 
 **Acceptance criteria**
 
-- [ ] `EXPLAIN` of a 12-month per-account aggregate uses `(userId, accountId, occurredOn)`.
-- [ ] `db.query.financeTransactions.findMany({ with: { category: true, account: true } })` works.
-- [ ] Deleting a user leaves no finance rows behind.
+- [x] `EXPLAIN` of a 12-month per-account aggregate uses `(userId, accountId, occurredOn)`.
+- [x] `db.query.financeTransactions.findMany({ with: { category: true, account: true } })` works.
+- [x] Deleting a user leaves no finance rows behind.
 
 **Validation / edge cases**
 
@@ -410,24 +411,24 @@ Ship the schema as a repeatable, additive migration, with a verification script 
 
 **Tasks**
 
-- [ ] `npm run db:generate` → `drizzle/0008_finance_module.sql`. Hand-add the partial or expression unique indexes from FT-DB-03, FT-DB-05 and FT-DB-06.
-- [ ] `scripts/apply-finance-schema.mjs`: idempotent, statement by statement (copy `scripts/apply-health-schema.mjs`).
-- [ ] `scripts/verify-finance-schema.ts`. Inside a temporary user that is always deleted, it checks:
+- [x] `npm run db:generate` → `drizzle/0010_finance_module.sql` (0008/0009 were taken by health). The partial and expression indexes are declared in Drizzle, so nothing is hand-added.
+- [x] `scripts/apply-finance-schema.mjs`: idempotent, statement by statement (copy `scripts/apply-health-schema.mjs`).
+- [x] `scripts/verify-finance-schema.ts`. Inside a temporary user that is always deleted, it checks:
   - every check constraint rejects a bad row;
   - FK restrict on accounts / categories;
   - cascade on user delete;
   - budget / occurrence uniqueness;
   - relational queries.
-- [ ] `package.json` scripts:
+- [x] `package.json` scripts:
   - `db:finance` → `node --env-file=.env scripts/apply-finance-schema.mjs`
   - `db:finance:verify` → `tsx --env-file=.env scripts/verify-finance-schema.ts`
-- [ ] Document the commands and rollback below.
+- [x] Document the commands and rollback below.
 
 **Acceptance criteria**
 
-- [ ] `drizzle/meta/_journal.json` contains entry `0008`.
-- [ ] Running the apply script twice succeeds.
-- [ ] `db:finance:verify` passes on the dev DB, and the existing table row counts are unchanged.
+- [x] `drizzle/meta/_journal.json` contains entry `0010`.
+- [x] Running the apply script twice succeeds.
+- [x] `db:finance:verify` passes on the dev DB, and the existing table row counts are unchanged.
 
 **Validation / edge cases**
 
@@ -446,8 +447,8 @@ Ship the schema as a repeatable, additive migration, with a verification script 
 
 ## 6. Definition of done
 
-- [ ] All seven sub-issues are complete.
-- [ ] The migration is applied on the dev DB and on a fresh DB.
-- [ ] `npm run db:finance:verify` passes.
-- [ ] `db.query.*` works for every finance table.
-- [ ] Specs 2, 3 and 5 can start without further schema changes.
+- [x] All seven sub-issues are complete.
+- [x] The migration is applied on the dev DB and on a fresh DB (an empty schema, inside a rolled-back transaction).
+- [x] `npm run db:finance:verify` passes.
+- [x] `db.query.*` works for every finance table.
+- [x] Specs 2, 3 and 5 can start without further schema changes.
