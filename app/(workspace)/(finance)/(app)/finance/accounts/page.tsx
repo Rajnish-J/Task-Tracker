@@ -2,7 +2,13 @@ import type { Metadata } from "next";
 
 import { AccountsGrid } from "@/components/finance/accounts/accounts-grid";
 import { FinanceHeader } from "@/components/finance/finance-header";
-import { getFinanceAccounts, getFinanceSettings, getLedgerStart, getVisibleLedger } from "@/lib/finance/data";
+import {
+  getAccountFirstActivity,
+  getFinanceAccounts,
+  getFinanceSettings,
+  getLedgerStart,
+  getVisibleLedger,
+} from "@/lib/finance/data";
 import { buildAccountsOverview } from "@/lib/finance/accounts";
 import { currentMonth } from "@/lib/finance/month";
 import { getHealthToday } from "@/lib/health/today";
@@ -15,9 +21,14 @@ export const metadata: Metadata = { title: "Accounts" };
 export default async function FinanceAccountsPage() {
   const today = await getHealthToday();
   const month = currentMonth(today);
-  const [accounts, settings, start] = await Promise.all([getFinanceAccounts(), getFinanceSettings(), getLedgerStart()]);
+  const [accounts, settings, start, firstActivity] = await Promise.all([
+    getFinanceAccounts(),
+    getFinanceSettings(),
+    getLedgerStart(),
+    getAccountFirstActivity(),
+  ]);
   const visible = start ? await getVisibleLedger({ from: start, to: month }, today) : null;
-  const overview = buildAccountsOverview(accounts, visible?.ledger ?? null, settings?.defaultAccountId ?? null);
+  const overview = buildAccountsOverview(accounts, visible?.ledger ?? null, settings?.defaultAccountId ?? null, firstActivity);
 
   return (
     <>

@@ -3,7 +3,9 @@
 //   - account names are unique per user, case-insensitively and ignoring emoji;
 //   - the first account becomes the default account when none is set;
 //   - reordering saves the order and refuses accounts that aren't the user's;
-//   - the total across accounts equals the ledger's total closing.
+//   - the total across accounts equals the ledger's total closing;
+//   - an opening balance of ₹4,750 on 2026-08-01 makes August's carried
+//     forward ₹4,750, and the opening date can't pass the first transaction.
 // Works inside one temporary user (finance-accounts-<id>@example.invalid) whose
 // rows cascade away; it is deleted in `finally` even when a check fails.
 //
@@ -12,7 +14,7 @@ import { createId } from "@paralleldrive/cuid2";
 import { asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { financeAccounts, financeSettings, user } from "@/lib/db/schema";
+import { financeAccounts, financeCategories, financeSettings, financeTransactions, user } from "@/lib/db/schema";
 import { buildAccountsOverview } from "@/lib/finance/accounts";
 import { FinanceValidationError } from "@/lib/finance/errors";
 import { getLedgerForUser } from "@/lib/finance/ledger-queries";
@@ -85,6 +87,30 @@ async function run(userId: string) {
   const overview = buildAccountsOverview(accounts, ledger, await defaultAccount());
   const sum = [...overview.active, ...overview.archived].reduce((total, card) => total + card.balance, 0);
   report(overview.total === ledger.total[ledger.total.length - 1].closing && overview.total === sum, "the total equals the ledger's closing and the cards' sum", String(overview.total));
+
+  // --- Opening balance (FT-ACCT-02) -----------------------------------------------------
+  const [food] = await db
+    .insert(financeCategories)
+    .values({ userId, kind: "expense", name: "Food", nameNormalized: "food" })
+    .returning();
+  await db.insert(financeTransactions).values({
+    userId,
+    kind: "expense",
+    accountId: cash.id,
+    amountMinor: 100_00,
+    occurredOn: "2026-09-10",
+    categoryId: food.id,
+  });
+  await updateAccountCore(userId, { ...base, id: cash.id, name: "Cash", type: "cash", openingBalanceMinor: 4_750_00, openingDate: "2026-08-01" });
+  const aug = await getLedgerForUser(db, userId, { from: "2026-08", to: CURRENT, accountIds: [cash.id], currentMonth: CURRENT });
+  report(aug.byAccount[cash.id][0].month === "2026-08" && aug.byAccount[cash.id][0].opening === 4_750_00, "Cash's opening of ₹4,750 on 2026-08-01 makes August's carried forward ₹4,750");
+  report(aug.byAccount[cash.id][1].opening === 4_750_00, "…and September starts from it too");
+
+  const late = await rejects(updateAccountCore(userId, { ...base, id: cash.id, name: "Cash", type: "cash", openingBalanceMinor: 4_750_00, openingDate: "2026-09-20" }));
+  report(late?.fieldErrors.openingDate?.includes("Sep 10, 2026") === true, "an opening date after the first transaction is refused, naming that date", late?.fieldErrors.openingDate);
+  await updateAccountCore(userId, { ...base, id: cash.id, name: "Cash", type: "cash", openingBalanceMinor: -50_00, openingDate: null });
+  const cleared = await getLedgerForUser(db, userId, { from: "2026-09", to: CURRENT, accountIds: [cash.id], currentMonth: CURRENT });
+  report(cleared.byAccount[cash.id][0].opening === -50_00, "a negative opening with no date counts from the first transaction", String(cleared.byAccount[cash.id][0].opening));
 }
 
 async function main() {

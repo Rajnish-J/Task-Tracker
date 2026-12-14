@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { buildAccountsOverview, moveInOrder } from "@/lib/finance/accounts";
+import {
+  buildAccountsOverview,
+  describeOpeningImpact,
+  moveInOrder,
+  openingDateError,
+  openingImpact,
+  openingMonth,
+} from "@/lib/finance/accounts";
 import { buildMonthlyLedger } from "@/lib/finance/ledger";
 import { accountSchema, reorderAccountsSchema, updateAccountSchema } from "@/lib/finance/schemas";
 
@@ -119,5 +126,68 @@ describe("reorderAccountsSchema", () => {
     expect(reorderAccountsSchema.safeParse({ orderedIds: ["a1", "b2"] }).success).toBe(true);
     expect(reorderAccountsSchema.safeParse({ orderedIds: ["a1", "a1"] }).success).toBe(false);
     expect(reorderAccountsSchema.safeParse({ orderedIds: [] }).success).toBe(false);
+  });
+});
+
+describe("openingDateError", () => {
+  it("allows a date on or before the first transaction, or none", () => {
+    expect(openingDateError("2026-08-01", "2026-08-10")).toBeNull();
+    expect(openingDateError("2026-08-10", "2026-08-10")).toBeNull();
+    expect(openingDateError(null, "2026-08-10")).toBeNull();
+    expect(openingDateError("2026-08-01", null)).toBeNull();
+  });
+  it("names the first transaction's date when the opening date is after it", () => {
+    expect(openingDateError("2026-09-01", "2026-08-10")).toBe(
+      "Choose a date on or before Aug 10, 2026, the account's first transaction.",
+    );
+  });
+});
+
+describe("openingMonth", () => {
+  it("uses the opening date, else the first transaction, else nothing", () => {
+    expect(openingMonth("2026-08-01", "2026-09-10")).toBe("2026-08");
+    expect(openingMonth(null, "2026-09-10")).toBe("2026-09");
+    expect(openingMonth(null, null)).toBeNull();
+  });
+});
+
+describe("openingImpact", () => {
+  it("moves every month from the opening month by the change in balance", () => {
+    const segments = openingImpact(
+      { balanceMinor: 0, month: "2026-08" },
+      { balanceMinor: 4_750_00, month: "2026-08" },
+    );
+    expect(segments).toEqual([{ from: "2026-08", to: null, deltaMinor: 4_750_00 }]);
+    expect(describeOpeningImpact(segments)).toBe("Every month from Aug 2026 onward changes by +₹4,750.");
+  });
+
+  it("is a decrease when the balance falls", () => {
+    const segments = openingImpact({ balanceMinor: 5_000_00, month: "2026-08" }, { balanceMinor: 4_000_00, month: "2026-08" });
+    expect(describeOpeningImpact(segments)).toBe("Every month from Aug 2026 onward changes by −₹1,000.");
+  });
+
+  it("says nothing when nothing moves", () => {
+    expect(openingImpact({ balanceMinor: 100, month: "2026-08" }, { balanceMinor: 100, month: "2026-08" })).toEqual([]);
+    expect(describeOpeningImpact([])).toBeNull();
+    expect(openingImpact({ balanceMinor: 0, month: null }, { balanceMinor: 500, month: null })).toEqual([]);
+  });
+
+  it("splits when the opening date moves later: the gap months lose the whole balance", () => {
+    const segments = openingImpact({ balanceMinor: 1_000_00, month: "2026-08" }, { balanceMinor: 1_000_00, month: "2026-10" });
+    expect(segments).toEqual([{ from: "2026-08", to: "2026-09", deltaMinor: -1_000_00 }]);
+    expect(describeOpeningImpact(segments)).toBe("Aug 2026 to Sep 2026 changes by −₹1,000.");
+  });
+
+  it("splits when the date moves earlier and the balance changes too", () => {
+    const segments = openingImpact({ balanceMinor: 1_000_00, month: "2026-10" }, { balanceMinor: 1_500_00, month: "2026-08" });
+    expect(segments).toEqual([
+      { from: "2026-08", to: "2026-09", deltaMinor: 1_500_00 },
+      { from: "2026-10", to: null, deltaMinor: 500_00 },
+    ]);
+  });
+
+  it("a brand-new account starts counting from its month", () => {
+    const segments = openingImpact({ balanceMinor: 0, month: null }, { balanceMinor: 250_00, month: "2026-12" });
+    expect(describeOpeningImpact(segments)).toBe("Every month from Dec 2026 onward changes by +₹250.");
   });
 });

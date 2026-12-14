@@ -4,7 +4,9 @@
 
 import { ACCOUNT_TYPE_VALUES, type AccountType } from "@/lib/finance/constants";
 import type { Ledger, LedgerMonth } from "@/lib/finance/ledger";
-import { sumMinor } from "@/lib/finance/money";
+import { formatMoney, sumMinor } from "@/lib/finance/money";
+import { addMonths, compareMonths, formatMonth, type MonthKey } from "@/lib/finance/month";
+import { formatIsoDate } from "@/lib/health/dates";
 
 // A short list of emoji for the account icon. An account may also have none,
 // in which case its type's icon is used.
@@ -39,6 +41,9 @@ export type AccountCardData = {
   color: string | null;
   openingBalanceMinor: number;
   openingDate: string | null;
+  // The account's earliest transaction (either side), or null. An opening date
+  // can't be later than this.
+  firstActivityOn: string | null;
   archived: boolean;
   isDefault: boolean;
   // The balance as of today (the current month's closing "so far").
@@ -80,6 +85,7 @@ export function buildAccountsOverview(
   accounts: readonly AccountRow[],
   ledger: Ledger | null,
   defaultAccountId: string | null,
+  firstActivity: Readonly<Record<string, string | null>> = {},
 ): AccountsOverview {
   const cards: AccountCardData[] = accounts.map((account) => {
     const months = ledger?.byAccount[account.id];
@@ -92,6 +98,7 @@ export function buildAccountsOverview(
       color: account.color,
       openingBalanceMinor: account.openingBalanceMinor,
       openingDate: account.openingDate,
+      firstActivityOn: firstActivity[account.id] ?? null,
       archived: account.archivedAt !== null,
       isDefault: account.id === defaultAccountId,
       balance: current?.closing ?? 0,
@@ -116,4 +123,72 @@ export function moveInOrder(ids: readonly string[], activeId: string, overId: st
   const next = [...ids];
   next.splice(to, 0, next.splice(from, 1)[0]);
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Opening balances (spec 7 FT-ACCT-02)
+// ---------------------------------------------------------------------------
+
+// The opening date may not fall after the account's first transaction, or the
+// opening balance would appear after money had already moved. Null = fine.
+export function openingDateError(openingDate: string | null, firstActivityOn: string | null): string | null {
+  if (!openingDate || !firstActivityOn || openingDate <= firstActivityOn) return null;
+  return `Choose a date on or before ${formatIsoDate(firstActivityOn, { withYear: true })}, the account's first transaction.`;
+}
+
+export type OpeningSetting = {
+  balanceMinor: number;
+  // The month the balance starts counting from: the opening date's month, or
+  // the first transaction's month when there is no date. Null = no history.
+  month: MonthKey | null;
+};
+
+// A run of months whose carried-forward figures all move by the same amount.
+// `to` is null for "this month and every month after it".
+export type OpeningSegment = { from: MonthKey; to: MonthKey | null; deltaMinor: number };
+
+function appliedIn(setting: OpeningSetting, month: MonthKey): number {
+  return setting.month !== null && compareMonths(month, setting.month) >= 0 ? setting.balanceMinor : 0;
+}
+
+// How changing an account's opening balance and/or date moves the months: the
+// opening applies from its month on, so the change is (new − old) from the
+// first affected month, with a different amount in between when the date moves.
+export function openingImpact(before: OpeningSetting, after: OpeningSetting): OpeningSegment[] {
+  const starts = [...new Set([before.month, after.month].filter((month): month is MonthKey => month !== null))].sort(
+    compareMonths,
+  );
+  const segments: OpeningSegment[] = [];
+  starts.forEach((from, index) => {
+    const deltaMinor = appliedIn(after, from) - appliedIn(before, from);
+    const next = starts[index + 1];
+    const to = next ? addMonths(next, -1) : null;
+    const last = segments[segments.length - 1];
+    if (deltaMinor === 0) return;
+    if (last && last.to !== null && last.deltaMinor === deltaMinor && addMonths(last.to, 1) === from) {
+      last.to = to;
+      return;
+    }
+    segments.push({ from, to, deltaMinor });
+  });
+  return segments;
+}
+
+// "Every month from Aug 2026 onward changes by +₹4,750." Null when nothing
+// changes.
+export function describeOpeningImpact(segments: readonly OpeningSegment[]): string | null {
+  if (segments.length === 0) return null;
+  return segments
+    .map(({ from, to, deltaMinor }) => {
+      const amount = formatMoney(deltaMinor, { sign: true });
+      if (to === null) return `Every month from ${formatMonth(from)} onward changes by ${amount}.`;
+      return `${from === to ? formatMonth(from) : `${formatMonth(from)} to ${formatMonth(to)}`} changes by ${amount}.`;
+    })
+    .join(" ");
+}
+
+// The month an opening setting starts counting from.
+export function openingMonth(openingDate: string | null, firstActivityOn: string | null): MonthKey | null {
+  const source = openingDate ?? firstActivityOn;
+  return source ? (source.slice(0, 7) as MonthKey) : null;
 }

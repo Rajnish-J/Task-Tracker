@@ -15,7 +15,8 @@ import {
   financeTransactions,
 } from "@/lib/db/finance-schema";
 import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors";
-import { getAccountBalancesForUser, type LedgerExecutor } from "@/lib/finance/ledger-queries";
+import { openingDateError } from "@/lib/finance/accounts";
+import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { formatMoney } from "@/lib/finance/money";
 import { isPostableDifference, reconcileDifference } from "@/lib/finance/reconcile";
 import { dueDateIn, isDueMonth } from "@/lib/finance/recurring";
@@ -637,6 +638,20 @@ async function assertNameFree(executor: LedgerExecutor, userId: string, name: st
   if (clash) throw duplicateNameError(clash.name);
 }
 
+// The opening date can't be after the account's first transaction (either
+// side). A new account has none yet.
+async function assertOpeningDate(
+  executor: LedgerExecutor,
+  userId: string,
+  accountId: string | null,
+  openingDate: string | null,
+) {
+  if (!accountId || !openingDate) return;
+  const [account] = await getLedgerAccounts(executor, userId, [accountId]);
+  const error = openingDateError(openingDate, account?.firstActivityOn ?? null);
+  if (error) throw financeFieldError("invalid", "openingDate", error);
+}
+
 // Creates an account at the end of the user's order. The first account becomes
 // the default account when settings exist and none is set.
 export async function createAccountCore(userId: string, values: AccountValues): Promise<{ id: string }> {
@@ -685,6 +700,7 @@ export async function updateAccountCore(userId: string, values: UpdateAccountVal
         .where(and(eq(financeAccounts.id, values.id), eq(financeAccounts.userId, userId)));
       if (!existing) throw new FinanceValidationError("not_found", ACCOUNT_GONE);
       await assertNameFree(tx, userId, values.name, values.id);
+      await assertOpeningDate(tx, userId, values.id, values.openingDate);
       await tx
         .update(financeAccounts)
         .set({
