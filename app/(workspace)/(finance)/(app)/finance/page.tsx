@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 
 import { FinanceHeader } from "@/components/finance/finance-header";
-import { FinancePagePlaceholder } from "@/components/finance/finance-page-placeholder";
 import { AccountStripCard } from "@/components/finance/overview/account-strip";
 import { BudgetProgressCard } from "@/components/finance/overview/budget-progress-card";
 import { DueRecurringCard } from "@/components/finance/overview/due-recurring-card";
 import { MonthHero, MonthHeroBeforeStart } from "@/components/finance/overview/month-hero";
 import { RecentTransactionsCard } from "@/components/finance/overview/recent-transactions-card";
+import { OverviewEmpty } from "@/components/finance/overview/overview-empty";
 import { OverviewSectionError } from "@/components/finance/overview/section-error";
+import { SixMonthTrend } from "@/components/finance/overview/six-month-trend";
 import { parseFinanceMonth } from "@/lib/finance/month";
 import { getOverviewData } from "@/lib/finance/view-data";
 import { getHealthToday } from "@/lib/health/today";
@@ -35,7 +36,7 @@ export default async function FinanceOverviewPage({
       />
       <div className="flex flex-col gap-4">
         {data.state === "empty" ? (
-          <FinancePagePlaceholder page="overview" title="No finance data yet" message="Add an account or import your history to see the month here." />
+          <OverviewEmpty />
         ) : data.state === "before-start" && data.historyStart ? (
           <MonthHeroBeforeStart historyStart={data.historyStart} />
         ) : !data.hero.ok ? (
@@ -73,6 +74,12 @@ export default async function FinanceOverviewPage({
                 <RecentTransactionsCard items={data.recent.data} month={month} isCurrentMonth={data.isCurrentMonth} />
               </div>
             ) : null}
+
+            {!data.trend.ok ? (
+              <OverviewSectionError title="The 6-month trend" />
+            ) : (
+              <SixMonthTrend points={data.trend.data} selected={month} />
+            )}
           </div>
         ) : null}
       </div>

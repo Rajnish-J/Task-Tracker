@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { adjacentMonths, buildAccountStrip, overviewMonthState, spendProgress } from "@/lib/finance/overview";
+import {
+  adjacentMonths,
+  buildAccountStrip,
+  overviewMonthState,
+  spendProgress,
+  toTrendPoints,
+  trendStart,
+} from "@/lib/finance/overview";
 
 describe("spendProgress", () => {
   it("is spent over available, in percent", () => {
@@ -75,5 +82,24 @@ describe("buildAccountStrip", () => {
     const strip = buildAccountStrip([account("new")], {});
     expect(strip.items[0]).toMatchObject({ balance: 0, netChange: 0 });
     expect(strip.total).toBe(0);
+  });
+});
+
+describe("trend", () => {
+  it("covers the six months ending at the selected month", () => {
+    expect(trendStart("2026-12")).toBe("2026-07");
+    expect(trendStart("2026-03")).toBe("2025-10");
+  });
+
+  it("maps ledger months to points and keeps the balance through gaps", () => {
+    const base = { transfersIn: 0, transfersOut: 0, adjustments: 0, isInProgress: false };
+    const points = toTrendPoints([
+      { ...base, month: "2026-10", opening: 100, income: 50, expense: 30, closing: 120, isGap: false },
+      { ...base, month: "2026-11", opening: 120, income: 0, expense: 0, closing: 120, isGap: true },
+    ]);
+    expect(points).toEqual([
+      { month: "2026-10", carriedForward: 100, income: 50, spent: 30, closing: 120, isGap: false },
+      { month: "2026-11", carriedForward: 120, income: 0, spent: 0, closing: 120, isGap: true },
+    ]);
   });
 });

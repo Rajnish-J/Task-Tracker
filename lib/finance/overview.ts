@@ -1,7 +1,7 @@
 // Pure helpers for the Overview page (spec 4). No I/O, so the components and
 // the tests share them.
 
-import type { MonthSummary } from "@/lib/finance/ledger";
+import type { LedgerMonth, MonthSummary } from "@/lib/finance/ledger";
 import { sumMinor } from "@/lib/finance/money";
 import { addMonths, compareMonths, type MonthKey } from "@/lib/finance/month";
 
@@ -79,4 +79,33 @@ export function buildAccountStrip(
     });
   }
   return { items, total: sumMinor(Object.values(byAccount).map((summary) => summary.remaining)) };
+}
+
+// One month of the 6-month trend (FT-OVER-05).
+export type TrendPoint = {
+  month: MonthKey;
+  carriedForward: number;
+  income: number;
+  spent: number;
+  closing: number;
+  // No transactions: drawn as zero bars while the balance line continues.
+  isGap: boolean;
+};
+
+export const TREND_MONTHS = 6;
+
+// The first month of the trend window ending at `month`.
+export function trendStart(month: MonthKey): MonthKey {
+  return addMonths(month, -(TREND_MONTHS - 1));
+}
+
+export function toTrendPoints(months: readonly LedgerMonth[]): TrendPoint[] {
+  return months.map((m) => ({
+    month: m.month,
+    carriedForward: m.opening,
+    income: m.income,
+    spent: m.expense,
+    closing: m.closing,
+    isGap: m.isGap,
+  }));
 }

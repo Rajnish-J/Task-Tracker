@@ -12,7 +12,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | --- | --- | --- | --- |
 | Task Tracker | – | – | Shipped on `main` (PRs #1–#4); no spec issues yet |
 | Health Tracker | 10 of 10 closed | 26 of 61 | Merged to `main` in [#191](https://github.com/Rajnish-J/Task-Tracker/pull/191) |
-| Finance Tracker | 0 of 13 closed | 0 of 76 | Specs 1 and 2 merged into `feat/financial-tracker`; spec 3 built on `feat/finance-ledger-and-carry-forward` (not merged); 6 decisions still open |
+| Finance Tracker | 0 of 13 closed | 0 of 76 | Specs 1 to 3 merged into `feat/financial-tracker`; spec 4 built on `feat/finance-overview-page` (not merged); 6 decisions still open |
 
 ## Task Tracker
 
@@ -259,7 +259,7 @@ Spec document: [`spec/finance/spec 3 - finance-ledger-and-carry-forward.md`](spe
 | [#130](https://github.com/Rajnish-J/Task-Tracker/issues/130) | FT-LEDGER-04 · Balance adjustments and reconcile-to-actual | P1 | ⬜ Open |
 | [#131](https://github.com/Rajnish-J/Task-Tracker/issues/131) | FT-LEDGER-05 · Ledger unit tests | P0 | ⬜ Open |
 
-**Built** on `feat/finance-ledger-and-carry-forward`, not merged yet.
+**Merged** into `feat/financial-tracker` in [#194](https://github.com/Rajnish-J/Task-Tracker/pull/194).
 - The pure builder is `lib/finance/ledger.ts`, with money helpers in `lib/finance/money.ts`.
 - The SQL is in `lib/finance/ledger-queries.ts`, and the cache()d loaders are in `lib/finance/data.ts`.
 - Reconcile is `reconcileAccountCore` with its dialog on the account detail page.
@@ -269,7 +269,7 @@ Spec document: [`spec/finance/spec 3 - finance-ledger-and-carry-forward.md`](spe
 **Gaps (do later):**
 
 - [ ] [#92](https://github.com/Rajnish-J/Task-Tracker/issues/92): reconcile posts a plain `adjustment`. If the ticket decides on a Savings account, switch `reconcileAccountCore` to post a transfer instead.
-- [ ] FT-OVER-02 (spec 4): mount `ReconcileBalanceDialog` on the account strip.
+- [x] FT-OVER-02 (spec 4): `ReconcileBalanceDialog` is mounted on the account strip's actions menu.
 - [ ] Specs 5 and 6: an "Adjustment" badge in transaction lists, and a "Balance adjustments" line in month statements (`MonthSummary.adjustments`).
 - [ ] Specs 4, 6, 7 and 10: read balances only through `getLedger` / `getVisibleLedger` / `getMonthSummary` / `getAccountBalances`, and show `isDeficit` as "Overspent" and `isInProgress` as "so far".
 - [ ] Spec 5 (the transactions UI): see the 10k / 8k example live in the UI.
@@ -285,6 +285,22 @@ Spec document: [`spec/finance/spec 4 - finance-overview-page.md`](spec/finance/s
 | [#134](https://github.com/Rajnish-J/Task-Tracker/issues/134) | FT-OVER-03 · Budget progress widget | P1 | ⬜ Open |
 | [#135](https://github.com/Rajnish-J/Task-Tracker/issues/135) | FT-OVER-04 · Due recurring and recent transactions panels | P1 | ⬜ Open |
 | [#136](https://github.com/Rajnish-J/Task-Tracker/issues/136) | FT-OVER-05 · Six-month mini trend and page states | P1 | ⬜ Open |
+
+**Built** on `feat/finance-overview-page`, not merged yet.
+- `/finance` shows the carry-forward hero, the account strip, budgets, due recurring, recent transactions and a 6-month trend for any `?month=`. Each widget loads on its own (`lib/finance/view-data.ts`), so a failing one shows an error card with Retry and the page still renders.
+- The pure logic is in `lib/finance/overview.ts`, `budgets.ts` and `recurring.ts`, at 100% of lines in the coverage gate. The SQL is in `budget-queries.ts`, `recurring-queries.ts` and `transaction-queries.ts`.
+- `npm run db:finance:overview` passes on the dev DB. It covers the default vs override budget, the roll-up, the recent list, Σ strip = Remaining, three concurrent posts creating one transaction, skip, and ownership.
+
+**Built ahead of its own spec** (so specs 8 and 9 reuse it; their pages, set/clear budgets and auto-posting are still to do):
+- Spec 8: `resolveBudgets`, `getBudgets` and the 80% / 100% thresholds in `constants.ts`.
+- Spec 9: `dueOccurrences`, `postOccurrenceCore` and `skipOccurrenceCore` with their actions. Auto-mode generation is not built.
+
+**Gaps (do later):**
+
+- [ ] FT-TXN-02 / FT-TXN-05 (spec 5): "Add transaction" and "Transfer" in the account menu are disabled, and a recent row opens the Transactions page for the month. Make them open the add and edit dialogs.
+- [ ] Spec 9: auto-mode rules are never posted yet, and deleting a posted transaction doesn't mark its occurrence skipped.
+- [ ] Spec 8: the Budgets page and set/clear budget actions. The Overview's "Set monthly budgets" link goes to a placeholder until then.
+- [ ] Browser check, signed in: the hero against the Months row, month switching without a reload, Post / Skip refreshing every widget, the empty state, a bar click on the trend, and a phone width.
 
 ### [Finance Spec 5 · Transactions Page & Add/Edit/Delete](https://github.com/Rajnish-J/Task-Tracker/issues/101) · #101 · ⬜ Open
 
