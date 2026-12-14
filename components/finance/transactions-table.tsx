@@ -20,7 +20,12 @@ import { TransactionsBulkBar } from "@/components/finance/transactions-bulk-bar"
 import { useDeleteTransactions } from "@/components/finance/use-delete-transactions";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { selectionRange } from "@/lib/finance/bulk-selection";
 import { formatMoney } from "@/lib/finance/money";
@@ -63,12 +68,15 @@ export function TransactionsTable({
   initialCursor,
   search,
   hasFilters,
+  readOnly = false,
 }: {
   initialRows: TransactionRow[];
   initialCursor: string | null;
   // The page's query string, sent with the cursor so the server re-parses the same filters.
   search: string;
   hasFilters: boolean;
+  // History only: no selecting, editing or deleting (an archived account's page).
+  readOnly?: boolean;
 }) {
   const { openAdd, openEdit } = useTransactionDialog();
   const { today } = useFinanceShell();
@@ -99,7 +107,13 @@ export function TransactionsTable({
 
   const toggle = React.useCallback(
     (id: string, on: boolean) => {
-      const range = shiftHeld.current ? selectionRange(rows.map((row) => row.id), anchor.current, id) : [id];
+      const range = shiftHeld.current
+        ? selectionRange(
+            rows.map((row) => row.id),
+            anchor.current,
+            id,
+          )
+        : [id];
       shiftHeld.current = false;
       anchor.current = id;
       setSelected((current) => {
@@ -143,25 +157,29 @@ export function TransactionsTable({
 
   const columns = React.useMemo(
     () => [
-      column.display({
-        id: "select",
-        header: () => (
-          <Checkbox
-            aria-label="Select all loaded transactions"
-            checked={allSelected}
-            indeterminate={someSelected}
-            onCheckedChange={(checked) => setSelected(checked ? new Set(rows.map((row) => row.id)) : new Set())}
-          />
-        ),
-        cell: ({ row }) => (
-          <Checkbox
-            onMouseDownCapture={rememberShift}
-            aria-label={`Select ${rowLabel(row.original)}`}
-            checked={selected.has(row.original.id)}
-            onCheckedChange={(checked) => toggle(row.original.id, checked)}
-          />
-        ),
-      }),
+      ...(readOnly
+        ? []
+        : [
+            column.display({
+              id: "select",
+              header: () => (
+                <Checkbox
+                  aria-label="Select all loaded transactions"
+                  checked={allSelected}
+                  indeterminate={someSelected}
+                  onCheckedChange={(checked) => setSelected(checked ? new Set(rows.map((row) => row.id)) : new Set())}
+                />
+              ),
+              cell: ({ row }) => (
+                <Checkbox
+                  onMouseDownCapture={rememberShift}
+                  aria-label={`Select ${rowLabel(row.original)}`}
+                  checked={selected.has(row.original.id)}
+                  onCheckedChange={(checked) => toggle(row.original.id, checked)}
+                />
+              ),
+            }),
+          ]),
       column.accessor("occurredOn", { id: "date", header: "Date", cell: (info) => formatDayMonth(info.getValue()) }),
       column.display({
         id: "description",
@@ -183,13 +201,19 @@ export function TransactionsTable({
         header: () => <span className="block text-right">Amount</span>,
         cell: ({ row }) => <Amount row={row.original} className="block text-right" />,
       }),
-      column.display({
-        id: "actions",
-        header: () => <span className="sr-only">Actions</span>,
-        cell: ({ row }) => <RowMenu row={row.original} onEdit={openEdit} onDuplicate={duplicateRow} onDelete={removeRow} />,
-      }),
+      ...(readOnly
+        ? []
+        : [
+            column.display({
+              id: "actions",
+              header: () => <span className="sr-only">Actions</span>,
+              cell: ({ row }) => (
+                <RowMenu row={row.original} onEdit={openEdit} onDuplicate={duplicateRow} onDelete={removeRow} />
+              ),
+            }),
+          ]),
     ],
-    [allSelected, someSelected, rows, selected, toggle, rememberShift, openEdit, duplicateRow, removeRow],
+    [readOnly, allSelected, someSelected, rows, selected, toggle, rememberShift, openEdit, duplicateRow, removeRow],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's hook can't be memoised by the compiler; its results aren't passed to memoised children.
@@ -224,7 +248,7 @@ export function TransactionsTable({
             ? "Try removing a filter or searching for something else."
             : "Add an expense, income or transfer to start this month's list."}
         </p>
-        {hasFilters ? null : <Button onClick={() => openAdd()}>Add a transaction</Button>}
+        {hasFilters || readOnly ? null : <Button onClick={() => openAdd()}>Add a transaction</Button>}
       </div>
     );
   }
@@ -243,7 +267,11 @@ export function TransactionsTable({
                   <th
                     key={header.id}
                     scope="col"
-                    className={cn("px-3 py-2 font-medium", header.id === "select" && "w-10", header.id === "amount" && "w-32")}
+                    className={cn(
+                      "px-3 py-2 font-medium",
+                      header.id === "select" && "w-10",
+                      header.id === "amount" && "w-32",
+                    )}
                   >
                     {flexRender(header.column.columnDef.header, header.getContext())}
                   </th>
@@ -272,8 +300,11 @@ export function TransactionsTable({
                   <tr
                     key={row.id}
                     data-state={selected.has(row.id) ? "selected" : undefined}
-                    onClick={() => openEdit(row.original)}
-                    className="cursor-pointer border-b last:border-b-0 hover:bg-muted/40 data-[state=selected]:bg-muted/60"
+                    onClick={readOnly ? undefined : () => openEdit(row.original)}
+                    className={cn(
+                      "border-b last:border-b-0 hover:bg-muted/40 data-[state=selected]:bg-muted/60",
+                      !readOnly && "cursor-pointer",
+                    )}
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td
@@ -305,17 +336,22 @@ export function TransactionsTable({
                 <li
                   key={row.id}
                   data-state={selected.has(row.id) ? "selected" : undefined}
-                  onClick={() => openEdit(row)}
-                  className="flex cursor-pointer items-center gap-3 border-b px-3 py-2.5 last:border-b-0 data-[state=selected]:bg-muted/60"
+                  onClick={readOnly ? undefined : () => openEdit(row)}
+                  className={cn(
+                    "flex items-center gap-3 border-b px-3 py-2.5 last:border-b-0 data-[state=selected]:bg-muted/60",
+                    !readOnly && "cursor-pointer",
+                  )}
                 >
-                  <span onClick={stopRowClick} className="flex">
-                    <Checkbox
-                      onMouseDownCapture={rememberShift}
-                      aria-label={`Select ${rowLabel(row)}`}
-                      checked={selected.has(row.id)}
-                      onCheckedChange={(checked) => toggle(row.id, checked)}
-                    />
-                  </span>
+                  {readOnly ? null : (
+                    <span onClick={stopRowClick} className="flex">
+                      <Checkbox
+                        onMouseDownCapture={rememberShift}
+                        aria-label={`Select ${rowLabel(row)}`}
+                        checked={selected.has(row.id)}
+                        onCheckedChange={(checked) => toggle(row.id, checked)}
+                      />
+                    </span>
+                  )}
                   <RowIcon row={row} />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm font-medium">{rowLabel(row)}</span>
@@ -325,9 +361,11 @@ export function TransactionsTable({
                     <RowBadges row={row} />
                   </span>
                   <Amount row={row} className="text-sm" />
-                  <span onClick={stopRowClick} className="flex">
-                    <RowMenu row={row} onEdit={openEdit} onDuplicate={duplicateRow} onDelete={removeRow} />
-                  </span>
+                  {readOnly ? null : (
+                    <span onClick={stopRowClick} className="flex">
+                      <RowMenu row={row} onEdit={openEdit} onDuplicate={duplicateRow} onDelete={removeRow} />
+                    </span>
+                  )}
                 </li>
               ))}
             </ul>

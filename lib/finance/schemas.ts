@@ -3,9 +3,10 @@
 
 import { z } from "zod";
 
-import { FINANCE_LIMITS } from "@/lib/finance/constants";
+import { ACCOUNT_TYPE_VALUES, FINANCE_LIMITS } from "@/lib/finance/constants";
 import { isMonthKey, type MonthKey } from "@/lib/finance/month";
 import { parseMoneyInput } from "@/lib/finance/money";
+import { normalizeFinanceName } from "@/lib/finance/text";
 import { addYearsIso, isIsoDate } from "@/lib/health/dates";
 
 // A row id: cuid2 (lowercase letters and digits). The shape check keeps
@@ -297,3 +298,92 @@ export function toFinanceFieldErrors(error: z.ZodError): Record<string, string> 
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Accounts (spec 7 FT-ACCT-01)
+// ---------------------------------------------------------------------------
+
+const accountNameSchema = z
+  .string({ error: "Enter a name." })
+  .trim()
+  .min(1, "Enter a name.")
+  .max(FINANCE_LIMITS.maxNameLength, `Keep the name under ${FINANCE_LIMITS.maxNameLength} characters.`)
+  .refine((value) => normalizeFinanceName(value) !== "", "Use some letters or numbers in the name.");
+
+const blankToNull = <T extends z.ZodType>(schema: T) =>
+  z
+    .union([schema, z.literal(""), z.null()])
+    .optional()
+    .transform((value) => (value === "" || value === undefined ? null : value));
+
+// The opening balance as typed ("4,750", "-1200"); empty means ₹0. It may be
+// negative (an overdrawn card).
+const openingBalanceSchema = z
+  .string({ error: "Enter the opening balance as an amount." })
+  .nullish()
+  .transform((value, ctx) => {
+    if (value === null || value === undefined || value.trim() === "") return 0;
+    const minor = parseMoneyInput(value, { allowNegative: true });
+    if (minor === null) {
+      ctx.addIssue({ code: "custom", message: "Enter the opening balance as an amount, like 4,750 or -1,200." });
+      return z.NEVER;
+    }
+    if (Math.abs(minor) > FINANCE_LIMITS.maxAmountMinor) {
+      ctx.addIssue({ code: "custom", message: "That balance is above ₹1 crore." });
+      return z.NEVER;
+    }
+    return minor;
+  });
+
+const accountFields = {
+  name: accountNameSchema,
+  type: z.enum(ACCOUNT_TYPE_VALUES, { error: "Choose an account type." }),
+  icon: blankToNull(z.string().trim().max(16, "Choose a shorter icon.")),
+  color: blankToNull(z.string().regex(/^#[0-9a-fA-F]{6}$/, "Choose a valid colour.")),
+  openingBalance: openingBalanceSchema,
+  // Empty = "from the account's first transaction".
+  openingDate: blankToNull(z.string().trim().refine(isIsoDate, "Choose a valid date.")),
+};
+
+function toAccountValues(parsed: {
+  name: string;
+  type: (typeof ACCOUNT_TYPE_VALUES)[number];
+  icon: string | null;
+  color: string | null;
+  openingBalance: number;
+  openingDate: string | null;
+}): AccountValues {
+  const { openingBalance, ...rest } = parsed;
+  return { ...rest, openingBalanceMinor: openingBalance };
+}
+
+export const accountSchema = z.object(accountFields).transform(toAccountValues);
+export const updateAccountSchema = z
+  .object({ id: financeIdSchema, ...accountFields })
+  .transform(({ id, ...rest }) => ({ id, ...toAccountValues(rest) }));
+
+// What createAccountCore / updateAccountCore take.
+export type AccountValues = {
+  name: string;
+  type: (typeof ACCOUNT_TYPE_VALUES)[number];
+  icon: string | null;
+  color: string | null;
+  openingBalanceMinor: number;
+  openingDate: string | null;
+};
+export type UpdateAccountValues = AccountValues & { id: string };
+
+export const reorderAccountsSchema = z.object({
+  orderedIds: z
+    .array(financeIdSchema, { error: "Choose the accounts to reorder." })
+    .min(1, "Choose the accounts to reorder.")
+    .max(200, "Too many accounts.")
+    .refine((ids) => new Set(ids).size === ids.length, "Each account can appear once."),
+});
+
+export const accountIdSchema = z.object({ id: financeIdSchema });
+
+export const moveAccountTransactionsSchema = z.object({
+  fromId: financeIdSchema,
+  toId: z.string({ error: "Choose the account to move them to." }).trim().min(1, "Choose the account to move them to.").pipe(financeIdSchema),
+});

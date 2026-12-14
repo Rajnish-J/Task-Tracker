@@ -78,6 +78,14 @@ export const getFinanceAccounts = cache(async (): Promise<FinanceAccount[]> => {
   });
 });
 
+// Each account's earliest transaction date (either side), for the opening-date
+// rule on the Accounts pages. Accounts with no transactions map to null.
+export const getAccountFirstActivity = cache(async (): Promise<Record<string, string | null>> => {
+  const userId = await getFinanceUserId();
+  const accounts = await getLedgerAccounts(db, userId);
+  return Object.fromEntries(accounts.map((account) => [account.accountId, account.firstActivityOn]));
+});
+
 // cache() keys on argument identity, so the ledger loader takes primitives:
 // the account filter is a sorted, comma-joined string, "*" for every account.
 const ALL_ACCOUNTS = "*";

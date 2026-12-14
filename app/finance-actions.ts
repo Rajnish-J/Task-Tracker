@@ -11,14 +11,22 @@ import {
   type FinanceFieldErrors,
 } from "@/lib/finance/errors";
 import {
+  archiveAccountCore,
   bulkUpdateTransactionsCore,
+  createAccountCore,
+  deleteAccountCore,
+  moveAccountTransactionsCore,
+  unarchiveAccountCore,
+  type MoveResult,
   createTransactionCore,
   deleteTransactionsCore,
   postOccurrenceCore,
   previewReconcileCore,
   reconcileAccountCore,
+  reorderAccountsCore,
   restoreTransactionsCore,
   skipOccurrenceCore,
+  updateAccountCore,
   updateTransactionCore,
   type PostOccurrenceResult,
   type ReconcilePreview,
@@ -27,16 +35,21 @@ import {
   type UpdateTransactionResult,
 } from "@/lib/finance/mutations";
 import {
+  accountIdSchema,
+  accountSchema,
+  moveAccountTransactionsSchema,
   bulkUpdateTransactionsSchema,
   deleteTransactionsSchema,
   occurrenceSchema,
   postOccurrenceSchema,
   reconcilePreviewSchema,
   reconcileSchema,
+  reorderAccountsSchema,
   toFinanceFieldErrors,
   toTransactionInput,
   transactionSchema,
   undoDeleteSchema,
+  updateAccountSchema,
   updateTransactionSchema,
 } from "@/lib/finance/schemas";
 import { getFinanceUserId } from "@/lib/finance/session";
@@ -280,6 +293,105 @@ export async function getCarryForwardExplanation(input: {
   try {
     const today = await getHealthToday();
     return { ok: true, data: await loadCarryForwardExplanation(input.month, today) };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Accounts (spec 7 FT-ACCT-01)
+// ---------------------------------------------------------------------------
+
+// Raw form values: the opening balance is the text the person typed.
+export type AccountFormInput = {
+  name: string;
+  type: string;
+  icon?: string | null;
+  color?: string | null;
+  openingBalance?: string;
+  openingDate?: string | null;
+};
+
+export async function createAccount(input: AccountFormInput): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const parsed = accountSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await createAccountCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function updateAccount(input: AccountFormInput & { id: string }): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const parsed = updateAccountSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await updateAccountCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function reorderAccounts(input: { orderedIds: string[] }): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = reorderAccountsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await reorderAccountsCore(userId, parsed.data.orderedIds);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+async function accountAction(
+  input: { id: string },
+  run: (userId: string, id: string) => Promise<void>,
+): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = accountIdSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await run(userId, parsed.data.id);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// Archived accounts leave pickers and the Overview but keep counting in history.
+export async function archiveAccount(input: { id: string }): Promise<FinanceActionResult> {
+  return accountAction(input, archiveAccountCore);
+}
+
+export async function unarchiveAccount(input: { id: string }): Promise<FinanceActionResult> {
+  return accountAction(input, unarchiveAccountCore);
+}
+
+// Only an account nothing refers to can be deleted.
+export async function deleteAccount(input: { id: string }): Promise<FinanceActionResult> {
+  return accountAction(input, deleteAccountCore);
+}
+
+export async function moveAccountTransactions(input: {
+  fromId: string;
+  toId: string;
+}): Promise<FinanceActionResult<MoveResult>> {
+  const userId = await getFinanceUserId();
+  const parsed = moveAccountTransactionsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await moveAccountTransactionsCore(userId, parsed.data.fromId, parsed.data.toId);
+    revalidateFinance();
+    return { ok: true, data: result };
   } catch (error) {
     return fromMutationError(error);
   }

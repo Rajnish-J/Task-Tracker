@@ -2,7 +2,7 @@
 // actions read it from the session, never from the form) and scopes every
 // statement to it. Failures are FinanceValidationErrors.
 
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
@@ -11,20 +11,25 @@ import {
   financeImportBatches,
   financeRecurringOccurrences,
   financeRecurringRules,
+  financeSettings,
   financeTransactions,
 } from "@/lib/db/finance-schema";
 import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors";
-import { getAccountBalancesForUser, type LedgerExecutor } from "@/lib/finance/ledger-queries";
+import { openingDateError } from "@/lib/finance/accounts";
+import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { formatMoney } from "@/lib/finance/money";
 import { isPostableDifference, reconcileDifference } from "@/lib/finance/reconcile";
 import { dueDateIn, isDueMonth } from "@/lib/finance/recurring";
+import { normalizeFinanceName } from "@/lib/finance/text";
 import type {
+  AccountValues,
   BulkUpdateValues,
   OccurrenceValues,
   PostOccurrenceValues,
   ReconcilePreviewValues,
   ReconcileValues,
   TransactionInput,
+  UpdateAccountValues,
   UpdateTransactionInput,
 } from "@/lib/finance/schemas";
 import type { DeletedTransaction } from "@/lib/finance/undo-token";
@@ -604,5 +609,279 @@ export async function bulkUpdateTransactionsCore(userId: string, patch: BulkUpda
         ),
       );
     return { updated: rows.length };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Accounts (spec 7 FT-ACCT-01)
+// ---------------------------------------------------------------------------
+
+const ACCOUNT_GONE = "That account no longer exists.";
+
+function duplicateNameError(name: string) {
+  return financeFieldError("invalid", "name", `You already have an account named ${name}`);
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  const code = (error as { code?: string; cause?: { code?: string } } | null) ?? null;
+  return code?.code === "23505" || code?.cause?.code === "23505";
+}
+
+// Names are unique per user, case-insensitively and ignoring emoji, so "bank"
+// and "🏦 Bank" clash. `exceptId` is the account being edited.
+async function assertNameFree(executor: LedgerExecutor, userId: string, name: string, exceptId?: string) {
+  const rows = await executor
+    .select({ id: financeAccounts.id, name: financeAccounts.name })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.nameNormalized, normalizeFinanceName(name))));
+  const clash = rows.find((row) => row.id !== exceptId);
+  if (clash) throw duplicateNameError(clash.name);
+}
+
+// The opening date can't be after the account's first transaction (either
+// side). A new account has none yet.
+async function assertOpeningDate(
+  executor: LedgerExecutor,
+  userId: string,
+  accountId: string | null,
+  openingDate: string | null,
+) {
+  if (!accountId || !openingDate) return;
+  const [account] = await getLedgerAccounts(executor, userId, [accountId]);
+  const error = openingDateError(openingDate, account?.firstActivityOn ?? null);
+  if (error) throw financeFieldError("invalid", "openingDate", error);
+}
+
+// Creates an account at the end of the user's order. The first account becomes
+// the default account when settings exist and none is set.
+export async function createAccountCore(userId: string, values: AccountValues): Promise<{ id: string }> {
+  try {
+    return await db.transaction(async (tx) => {
+      await lockUserLedger(tx, userId);
+      await assertNameFree(tx, userId, values.name);
+      const [{ next }] = await tx
+        .select({ next: sql<number>`coalesce(max(${financeAccounts.sortOrder}), -1) + 1` })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
+      const [created] = await tx
+        .insert(financeAccounts)
+        .values({
+          userId,
+          name: values.name,
+          nameNormalized: normalizeFinanceName(values.name),
+          type: values.type,
+          icon: values.icon,
+          color: values.color,
+          openingBalanceMinor: values.openingBalanceMinor,
+          openingDate: values.openingDate,
+          sortOrder: Number(next),
+        })
+        .returning({ id: financeAccounts.id });
+      await tx
+        .update(financeSettings)
+        .set({ defaultAccountId: created.id })
+        .where(and(eq(financeSettings.userId, userId), sql`${financeSettings.defaultAccountId} is null`));
+      return { id: created.id };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw duplicateNameError(values.name);
+    throw error;
+  }
+}
+
+// Edits an account's name, type, icon, colour and opening balance.
+export async function updateAccountCore(userId: string, values: UpdateAccountValues): Promise<{ id: string }> {
+  try {
+    return await db.transaction(async (tx) => {
+      await lockUserLedger(tx, userId);
+      const [existing] = await tx
+        .select({ id: financeAccounts.id })
+        .from(financeAccounts)
+        .where(and(eq(financeAccounts.id, values.id), eq(financeAccounts.userId, userId)));
+      if (!existing) throw new FinanceValidationError("not_found", ACCOUNT_GONE);
+      await assertNameFree(tx, userId, values.name, values.id);
+      await assertOpeningDate(tx, userId, values.id, values.openingDate);
+      await tx
+        .update(financeAccounts)
+        .set({
+          name: values.name,
+          nameNormalized: normalizeFinanceName(values.name),
+          type: values.type,
+          icon: values.icon,
+          color: values.color,
+          openingBalanceMinor: values.openingBalanceMinor,
+          openingDate: values.openingDate,
+        })
+        .where(and(eq(financeAccounts.id, values.id), eq(financeAccounts.userId, userId)));
+      return { id: values.id };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw duplicateNameError(values.name);
+    throw error;
+  }
+}
+
+// Saves a drag-and-drop order: the listed accounts take positions 0…n-1.
+export async function reorderAccountsCore(userId: string, orderedIds: readonly string[]): Promise<void> {
+  await db.transaction(async (tx) => {
+    const owned = await tx
+      .select({ id: financeAccounts.id })
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, [...orderedIds])));
+    if (owned.length !== orderedIds.length) throw new FinanceValidationError("not_found", ACCOUNT_GONE);
+    for (const [index, id] of orderedIds.entries()) {
+      await tx
+        .update(financeAccounts)
+        .set({ sortOrder: index })
+        .where(and(eq(financeAccounts.id, id), eq(financeAccounts.userId, userId)));
+    }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Archive, delete and move (spec 7 FT-ACCT-05)
+// ---------------------------------------------------------------------------
+
+async function loadOwnAccount(executor: LedgerExecutor, userId: string, accountId: string) {
+  const [account] = await executor
+    .select({ id: financeAccounts.id, name: financeAccounts.name, archivedAt: financeAccounts.archivedAt })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)));
+  if (!account) throw new FinanceValidationError("not_found", ACCOUNT_GONE);
+  return account;
+}
+
+// Hides an account from pickers and the Overview. It keeps counting in
+// history and totals, so no month's numbers change. If it was the default
+// account, there is no default afterwards.
+export async function archiveAccountCore(userId: string, accountId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const account = await loadOwnAccount(tx, userId, accountId);
+    if (account.archivedAt) return;
+    await tx.update(financeAccounts).set({ archivedAt: new Date() }).where(eq(financeAccounts.id, accountId));
+    await tx
+      .update(financeSettings)
+      .set({ defaultAccountId: null })
+      .where(and(eq(financeSettings.userId, userId), eq(financeSettings.defaultAccountId, accountId)));
+  });
+}
+
+export async function unarchiveAccountCore(userId: string, accountId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    await loadOwnAccount(tx, userId, accountId);
+    await tx
+      .update(financeAccounts)
+      .set({ archivedAt: null })
+      .where(and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)));
+  });
+}
+
+function plural(count: number, one: string, many = `${one}s`): string {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+// Deletes an account nothing refers to. One with transactions or recurring
+// rules is refused with a message that says what to do instead.
+export async function deleteAccountCore(userId: string, accountId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    await loadOwnAccount(tx, userId, accountId);
+    const [{ transactions }] = await tx
+      .select({ transactions: sql<number>`count(*)` })
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          or(eq(financeTransactions.accountId, accountId), eq(financeTransactions.toAccountId, accountId)),
+        ),
+      );
+    const used = Number(transactions);
+    if (used > 0) {
+      throw new FinanceValidationError(
+        "invalid",
+        `This account has ${plural(used, "transaction")}. Archive it instead, or move them to another account.`,
+      );
+    }
+    const [{ rules }] = await tx
+      .select({ rules: sql<number>`count(*)` })
+      .from(financeRecurringRules)
+      .where(
+        and(
+          eq(financeRecurringRules.userId, userId),
+          or(eq(financeRecurringRules.accountId, accountId), eq(financeRecurringRules.toAccountId, accountId)),
+        ),
+      );
+    if (Number(rules) > 0) {
+      throw new FinanceValidationError(
+        "invalid",
+        `This account is used by ${plural(Number(rules), "recurring item")}. Archive it instead, or change those items first.`,
+      );
+    }
+    await tx.delete(financeAccounts).where(and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)));
+  });
+}
+
+export type MoveResult = { moved: number };
+
+// Reassigns every transaction of `fromId` (both sides of transfers) to
+// `toId` in one DB transaction. A transfer between the two accounts would
+// become a transfer from an account to itself, so the move is refused as a
+// whole and the offending rows are listed.
+export async function moveAccountTransactionsCore(
+  userId: string,
+  fromId: string,
+  toId: string,
+): Promise<MoveResult> {
+  if (fromId === toId) throw financeFieldError("invalid", "toAccountId", "Choose a different account.");
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const from = await loadOwnAccount(tx, userId, fromId);
+    const to = await loadOwnAccount(tx, userId, toId);
+    if (to.archivedAt) {
+      throw financeFieldError("invalid", "toAccountId", "That account is archived. Choose another or restore it first.");
+    }
+    const clashing = await tx
+      .select({
+        occurredOn: financeTransactions.occurredOn,
+        amountMinor: financeTransactions.amountMinor,
+        description: financeTransactions.description,
+      })
+      .from(financeTransactions)
+      .where(
+        and(
+          eq(financeTransactions.userId, userId),
+          eq(financeTransactions.kind, "transfer"),
+          or(
+            and(eq(financeTransactions.accountId, fromId), eq(financeTransactions.toAccountId, toId)),
+            and(eq(financeTransactions.accountId, toId), eq(financeTransactions.toAccountId, fromId)),
+          ),
+        ),
+      )
+      .orderBy(financeTransactions.occurredOn);
+    if (clashing.length > 0) {
+      const shown = clashing
+        .slice(0, 5)
+        .map((row) => `${row.occurredOn} ${formatMoney(row.amountMinor)}${row.description ? ` (${row.description})` : ""}`)
+        .join(", ");
+      const more = clashing.length > 5 ? ` and ${clashing.length - 5} more` : "";
+      throw financeFieldError(
+        "invalid",
+        "toAccountId",
+        `${plural(clashing.length, "transfer")} between ${from.name} and ${to.name} would become a transfer from an account to itself: ${shown}${more}. Delete or edit them first.`,
+      );
+    }
+    const asSource = await tx
+      .update(financeTransactions)
+      .set({ accountId: toId })
+      .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.accountId, fromId)))
+      .returning({ id: financeTransactions.id });
+    const asTarget = await tx
+      .update(financeTransactions)
+      .set({ toAccountId: toId })
+      .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.toAccountId, fromId)))
+      .returning({ id: financeTransactions.id });
+    return { moved: new Set([...asSource, ...asTarget].map((row) => row.id)).size };
   });
 }
