@@ -53,7 +53,7 @@ export function FinanceAddButton() {
         size="icon-lg"
         aria-label="Add transaction"
         onClick={() => openAdd()}
-        className="fixed right-4 bottom-[calc(var(--dock-clearance)+0.25rem)] z-30 size-14 rounded-full shadow-lg md:hidden"
+        className="fixed right-4 bottom-[calc(var(--dock-clearance)+0.25rem)] z-30 size-14 rounded-full shadow-lg md:hidden print:hidden"
       >
         <Plus className="size-6" />
       </Button>

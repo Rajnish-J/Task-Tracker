@@ -40,7 +40,9 @@ import {
   updateTransactionSchema,
 } from "@/lib/finance/schemas";
 import { getFinanceUserId } from "@/lib/finance/session";
-import { getTransactionsPage } from "@/lib/finance/data";
+import { getCarryForwardExplanation as loadCarryForwardExplanation, getTransactionsPage } from "@/lib/finance/data";
+import type { CarryForwardExplanation } from "@/lib/finance/carry-forward";
+import { isMonthKey } from "@/lib/finance/month";
 import { decodeCursor, paramsFromSearch, parseTransactionFilters } from "@/lib/finance/transaction-filters";
 import type { TransactionPage } from "@/lib/finance/transaction-queries";
 import { createFinanceUndoToken, verifyFinanceUndoToken } from "@/lib/finance/undo-token";
@@ -263,6 +265,21 @@ export async function loadMoreTransactions(input: {
     const today = await getHealthToday();
     const filters = parseTransactionFilters(paramsFromSearch(String(input.search ?? "")), today);
     return { ok: true, data: await getTransactionsPage(filters, cursor) };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// The carried-forward drill-down popover (spec 6 FT-MONTH-03), loaded when it
+// opens. The user comes from the session; `month` is validated.
+export async function getCarryForwardExplanation(input: {
+  month: string;
+}): Promise<FinanceActionResult<CarryForwardExplanation | null>> {
+  await getFinanceUserId();
+  if (!isMonthKey(input.month)) return { ok: false, code: "invalid", fieldErrors: {}, message: "That month isn't valid." };
+  try {
+    const today = await getHealthToday();
+    return { ok: true, data: await loadCarryForwardExplanation(input.month, today) };
   } catch (error) {
     return fromMutationError(error);
   }

@@ -3,6 +3,7 @@ import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { financeAccounts, financeCategories, financeSettings } from "@/lib/db/finance-schema";
+import { explainCarryForward, type CarryForwardExplanation } from "@/lib/finance/carry-forward";
 import { getBudgetsForUser } from "@/lib/finance/budget-queries";
 import type { ResolvedBudgets } from "@/lib/finance/budgets";
 import { clampLedgerRange, summarise, type Ledger, type MonthSummary } from "@/lib/finance/ledger";
@@ -12,7 +13,7 @@ import {
   getLedgerForUser,
   historyStartOf,
 } from "@/lib/finance/ledger-queries";
-import { currentMonth, type MonthKey } from "@/lib/finance/month";
+import { addMonths, compareMonths, currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
 import { getDueRecurringForUser, type DueRecurring } from "@/lib/finance/recurring-queries";
 import { RECENT_DAYS, RECENT_LIMIT, usableRecent, type TransactionFormData } from "@/lib/finance/transaction-form";
 import type { TransactionCursor, TransactionFilters } from "@/lib/finance/transaction-filters";
@@ -25,6 +26,7 @@ import {
   getTransactionTotalsForUser,
   type TransactionListItem,
   type TransactionPage,
+  type TransactionRow,
   type TransactionTotals,
 } from "@/lib/finance/transaction-queries";
 import { addDaysIso } from "@/lib/health/dates";
@@ -213,4 +215,71 @@ export async function getTransactionsPage(
 export async function getTransactionTotals(filters: TransactionFilters): Promise<TransactionTotals> {
   const userId = await getFinanceUserId();
   return getTransactionTotalsForUser(db, userId, filters);
+}
+
+// A statement lists the whole month in one go (no paging): a month holds a few
+// hundred rows at most. Newest first, like the Transactions page; an account
+// scopes it to rows on either side of that account.
+const STATEMENT_ROW_LIMIT = 10_000;
+
+export async function getMonthStatementRows(month: MonthKey, accountId: string | null): Promise<TransactionRow[]> {
+  const userId = await getFinanceUserId();
+  const { from, to } = monthBounds(month);
+  const { rows } = await getTransactionsForUser(
+    db,
+    userId,
+    { from, to, month, isCustomRange: false, kinds: [], accountIds: accountId ? [accountId] : [], categoryIds: [], q: "" },
+    null,
+    STATEMENT_ROW_LIMIT,
+  );
+  return rows;
+}
+
+// What makes up the carried-forward figure of `month` (FT-MONTH-03): the
+// previous month's equation, per-account shares, opening balances that begin
+// here and the previous month's adjustments. Null for a month outside history.
+export async function getCarryForwardExplanation(month: MonthKey, today: string): Promise<CarryForwardExplanation | null> {
+  const userId = await getFinanceUserId();
+  const start = await getLedgerStart();
+  if (!start || compareMonths(month, start) < 0 || compareMonths(month, currentMonth(today)) > 0) return null;
+
+  const previousMonth = compareMonths(month, start) === 0 ? null : addMonths(month, -1);
+  const [ledger, accounts, adjustmentRows] = await Promise.all([
+    getLedger({ from: previousMonth ?? month, to: month }, today),
+    getLedgerAccounts(db, userId),
+    previousMonth
+      ? (() => {
+          const { from, to } = monthBounds(previousMonth);
+          return getTransactionsForUser(
+            db,
+            userId,
+            { from, to, month: previousMonth, isCustomRange: false, kinds: ["adjustment"], accountIds: [], categoryIds: [], q: "" },
+            null,
+            500,
+          ).then((page) => page.rows);
+        })()
+      : Promise.resolve([]),
+  ]);
+
+  const last = ledger.total.length - 1;
+  const accountOpenings: Record<string, number> = {};
+  for (const [accountId, months] of Object.entries(ledger.byAccount)) accountOpenings[accountId] = months[last].opening;
+
+  return explainCarryForward({
+    month,
+    previous: previousMonth ? ledger.total[0] : null,
+    current: ledger.total[last],
+    accountOpenings,
+    accounts: accounts.map((account) => ({
+      id: account.accountId,
+      name: account.name,
+      archived: account.archived,
+      openingMonth: account.openingMonth,
+      openingDate: account.openingDate,
+      openingBalanceMinor: account.openingBalanceMinor,
+    })),
+    adjustments: adjustmentRows
+      .map((row) => ({ date: row.occurredOn, amountMinor: row.amountMinor, accountName: row.accountName }))
+      .sort((a, b) => a.date.localeCompare(b.date)),
+  });
 }
