@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 
+import { CarryForwardExplainer } from "@/components/finance/months/carry-forward-explainer";
 import { formatMoney } from "@/lib/finance/money";
 import { formatMonth, type MonthKey } from "@/lib/finance/month";
 import type { MonthSummary } from "@/lib/finance/ledger";
@@ -20,6 +21,7 @@ function Term({
   negative,
   emphasis,
   sub,
+  explainMonth,
 }: {
   operator?: Operator;
   label: string;
@@ -27,6 +29,8 @@ function Term({
   negative?: boolean;
   emphasis?: boolean;
   sub?: React.ReactNode;
+  // Makes the value a button that explains where it came from (FT-MONTH-03).
+  explainMonth?: MonthKey;
 }) {
   return (
     <div className="flex min-w-0 items-start gap-3 lg:contents">
@@ -49,7 +53,11 @@ function Term({
             negative && "text-destructive",
           )}
         >
-          {formatMoney(value)}
+          {explainMonth ? (
+            <CarryForwardExplainer month={explainMonth}>{formatMoney(value)}</CarryForwardExplainer>
+          ) : (
+            formatMoney(value)
+          )}
         </dd>
         {sub ? <dd className="mt-0.5 text-xs text-muted-foreground">{sub}</dd> : null}
       </div>
@@ -85,6 +93,7 @@ export function CarryForwardEquation({
         label="Carried forward"
         value={summary.carriedForward}
         negative={summary.carriedForward < 0}
+        explainMonth={summary.month}
         sub={
           previous ? (
             <SubLink href={`/finance/months/${previous}`}>from {formatMonth(previous)}</SubLink>

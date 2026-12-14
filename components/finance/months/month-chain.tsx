@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowUp } from "lucide-react";
 
+import { CarryForwardExplainer } from "@/components/finance/months/carry-forward-explainer";
 import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatMoney } from "@/lib/finance/money";
@@ -107,7 +108,9 @@ export function MonthChain({
                       ) : null}
                     </td>
                     <td className={cn("px-3 py-2.5 text-right tabular-nums", row.summary.carriedForward < 0 && "text-destructive")}>
-                      {formatMoney(row.summary.carriedForward)}
+                      <CarryForwardExplainer month={row.summary.month}>
+                        {formatMoney(row.summary.carriedForward)}
+                      </CarryForwardExplainer>
                     </td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(row.summary.income)}</td>
                     <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(row.summary.spent)}</td>
