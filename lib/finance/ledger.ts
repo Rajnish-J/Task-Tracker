@@ -43,6 +43,8 @@ export type LedgerMonth = {
   closing: number;
   // No transactions in this month (for the total: in no account).
   isGap: boolean;
+  // The current month: its closing is "so far", not final.
+  isInProgress: boolean;
 };
 
 export type Ledger = {
@@ -58,6 +60,9 @@ export type BuildLedgerInput = {
   balancesBefore?: Readonly<Record<string, number>>;
   from: MonthKey;
   to: MonthKey;
+  // The user's current month. Months after it are never built (future months
+  // are not shown), and it is flagged isInProgress.
+  currentMonth?: MonthKey;
 };
 
 // Which side of a transaction an account is on: `from` is accountId, `to` is
@@ -97,7 +102,7 @@ export function monthRange(from: MonthKey, to: MonthKey): MonthKey[] {
 }
 
 // closing = opening + income − expense + transfersIn − transfersOut + adjustments
-export function closingOf(month: Omit<LedgerMonth, "closing" | "month" | "isGap">): number {
+export function closingOf(month: Omit<LedgerMonth, "closing" | "month" | "isGap" | "isInProgress">): number {
   let closing = month.opening;
   closing = safeAdd(closing, month.income);
   closing = safeAdd(closing, -month.expense);
@@ -120,13 +125,22 @@ function emptyMonth(month: MonthKey): LedgerMonth {
     adjustments: 0,
     closing: 0,
     isGap: true,
+    isInProgress: false,
   };
 }
 
 // The carry-forward chain for every account and for the total, one entry per
 // month in [from, to], gap months included.
-export function buildMonthlyLedger({ aggregates, openings, balancesBefore = {}, from, to }: BuildLedgerInput): Ledger {
-  const months = monthRange(from, to);
+export function buildMonthlyLedger({
+  aggregates,
+  openings,
+  balancesBefore = {},
+  from,
+  to,
+  currentMonth,
+}: BuildLedgerInput): Ledger {
+  const last = currentMonth !== undefined && compareMonths(currentMonth, to) < 0 ? currentMonth : to;
+  const months = monthRange(from, last);
 
   const aggregateByKey = new Map<string, MonthAggregate>();
   const accountIds = new Set<string>();
@@ -181,12 +195,13 @@ export function buildMonthlyLedger({ aggregates, openings, balancesBefore = {}, 
       };
       const closing = closingOf(fields);
       running = closing;
-      return { month, ...fields, closing, isGap: aggregate === undefined };
+      return { month, ...fields, closing, isGap: aggregate === undefined, isInProgress: month === currentMonth };
     });
   }
 
   const total = months.map((month, index) => {
     const sum = emptyMonth(month);
+    sum.isInProgress = month === currentMonth;
     for (const rows of Object.values(byAccount)) {
       const row = rows[index];
       for (const field of SUM_FIELDS) sum[field] = safeAdd(sum[field], row[field]);
@@ -208,8 +223,11 @@ export type MonthSummary = {
   spent: number;
   adjustments: number;
   remaining: number;
+  // Closed below zero: shown as "Overspent" in the destructive colour. The
+  // negative balance carries into the next month as is.
   isDeficit: boolean;
   isGap: boolean;
+  isInProgress: boolean;
 };
 
 export function summarise(month: LedgerMonth): MonthSummary {
@@ -223,5 +241,29 @@ export function summarise(month: LedgerMonth): MonthSummary {
     remaining: month.closing,
     isDeficit: month.closing < 0,
     isGap: month.isGap,
+    isInProgress: month.isInProgress,
   };
+}
+
+// The ledger's natural start: the earliest of every account's opening month
+// and the first transaction month. Months before it are not shown. Null when
+// there is no history at all.
+export function ledgerStart(months: Iterable<MonthKey | null | undefined>): MonthKey | null {
+  let start: MonthKey | null = null;
+  for (const month of months) {
+    if (month && (start === null || compareMonths(month, start) < 0)) start = month;
+  }
+  return start;
+}
+
+// The months a page may show for a requested range: never before the start
+// of history, never after the current month. Null when nothing is left.
+export function clampLedgerRange(
+  range: { from: MonthKey; to: MonthKey },
+  bounds: { start: MonthKey | null; currentMonth: MonthKey },
+): { from: MonthKey; to: MonthKey } | null {
+  if (bounds.start === null) return null;
+  const from = compareMonths(range.from, bounds.start) < 0 ? bounds.start : range.from;
+  const to = compareMonths(range.to, bounds.currentMonth) > 0 ? bounds.currentMonth : range.to;
+  return compareMonths(from, to) <= 0 ? { from, to } : null;
 }

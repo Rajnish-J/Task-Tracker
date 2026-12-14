@@ -13,6 +13,7 @@ import { db } from "@/lib/db";
 import { financeAccounts, financeTransactions } from "@/lib/db/finance-schema";
 import {
   buildMonthlyLedger,
+  ledgerStart,
   type AccountOpening,
   type Ledger,
   type MonthAggregate,
@@ -28,6 +29,8 @@ export type LedgerRange = {
   to: MonthKey;
   // Only these accounts. Omitted = every account, archived ones included.
   accountIds?: readonly string[];
+  // The user's current month: later months are dropped (see BuildLedgerInput).
+  currentMonth?: MonthKey;
 };
 
 const t = financeTransactions;
@@ -179,6 +182,17 @@ export function getBalancesBefore(
   return getEffectsBefore(executor, userId, { before: monthBounds(month).from }, accountIds);
 }
 
+// The start of the user's history (see ledgerStart): the earliest opening or
+// first-transaction month over every account. Null with no accounts/activity.
+export function historyStartOf(accounts: readonly LedgerAccount[]): MonthKey | null {
+  return ledgerStart(
+    accounts.flatMap((account) => [
+      account.openingMonth,
+      account.firstActivityOn ? (account.firstActivityOn.slice(0, 7) as MonthKey) : null,
+    ]),
+  );
+}
+
 export type LedgerAccount = AccountOpening & {
   name: string;
   archived: boolean;
@@ -255,6 +269,7 @@ export async function getLedgerForUser(
     balancesBefore,
     from: range.from,
     to: range.to,
+    currentMonth: range.currentMonth,
   });
 }
 

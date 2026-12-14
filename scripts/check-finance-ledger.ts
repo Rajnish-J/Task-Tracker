@@ -20,6 +20,7 @@ import {
   getLedgerAccounts,
   effectsBeforeQuery,
   getLedgerForUser,
+  historyStartOf,
   ledgerAccountsQuery,
   monthlyAggregatesQuery,
 } from "@/lib/finance/ledger-queries";
@@ -222,6 +223,14 @@ async function run(userId: string) {
   report(
     accounts.every((account) => balances[account.accountId] === ledger.byAccount[account.accountId][last].closing),
     "getAccountBalancesForUser equals the last month's closing per account",
+  );
+
+  // --- Edge rules (FT-LEDGER-03) ---------------------------------------------
+  report(historyStartOf(accounts) === "2024-10", "history starts at the earliest transaction month", String(historyStartOf(accounts)));
+  const clipped = await getLedgerForUser(db, userId, { from: FROM, to: TO, currentMonth: "2025-06" });
+  report(
+    clipped.total.length === monthRange(FROM, "2025-06").length && clipped.total.at(-1)?.isInProgress === true,
+    "months after the current month are not built; the current month is in progress",
   );
 
   // --- Ownership ---------------------------------------------------------------
