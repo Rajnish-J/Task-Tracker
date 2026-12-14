@@ -11,8 +11,13 @@ import {
   type FinanceFieldErrors,
 } from "@/lib/finance/errors";
 import {
+  archiveAccountCore,
   bulkUpdateTransactionsCore,
   createAccountCore,
+  deleteAccountCore,
+  moveAccountTransactionsCore,
+  unarchiveAccountCore,
+  type MoveResult,
   createTransactionCore,
   deleteTransactionsCore,
   postOccurrenceCore,
@@ -30,7 +35,9 @@ import {
   type UpdateTransactionResult,
 } from "@/lib/finance/mutations";
 import {
+  accountIdSchema,
   accountSchema,
+  moveAccountTransactionsSchema,
   bulkUpdateTransactionsSchema,
   deleteTransactionsSchema,
   occurrenceSchema,
@@ -339,6 +346,52 @@ export async function reorderAccounts(input: { orderedIds: string[] }): Promise<
     await reorderAccountsCore(userId, parsed.data.orderedIds);
     revalidateFinance();
     return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+async function accountAction(
+  input: { id: string },
+  run: (userId: string, id: string) => Promise<void>,
+): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = accountIdSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await run(userId, parsed.data.id);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// Archived accounts leave pickers and the Overview but keep counting in history.
+export async function archiveAccount(input: { id: string }): Promise<FinanceActionResult> {
+  return accountAction(input, archiveAccountCore);
+}
+
+export async function unarchiveAccount(input: { id: string }): Promise<FinanceActionResult> {
+  return accountAction(input, unarchiveAccountCore);
+}
+
+// Only an account nothing refers to can be deleted.
+export async function deleteAccount(input: { id: string }): Promise<FinanceActionResult> {
+  return accountAction(input, deleteAccountCore);
+}
+
+export async function moveAccountTransactions(input: {
+  fromId: string;
+  toId: string;
+}): Promise<FinanceActionResult<MoveResult>> {
+  const userId = await getFinanceUserId();
+  const parsed = moveAccountTransactionsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await moveAccountTransactionsCore(userId, parsed.data.fromId, parsed.data.toId);
+    revalidateFinance();
+    return { ok: true, data: result };
   } catch (error) {
     return fromMutationError(error);
   }

@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   closestCenter,
@@ -16,8 +17,10 @@ import { ArrowLeftRight, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 import { reorderAccounts } from "@/app/finance-actions";
+import { UnarchiveButton } from "@/components/finance/accounts/unarchive-button";
 import { AccountCard, type AccountCardActions } from "@/components/finance/accounts/account-card";
 import { AccountDialog } from "@/components/finance/accounts/account-dialog";
+import { ArchiveAccountDialog, DeleteAccountDialog } from "@/components/finance/accounts/account-lifecycle-dialogs";
 import { TransferDialog } from "@/components/finance/accounts/transfer-dialog";
 import { ReconcileBalanceDialog } from "@/components/finance/reconcile-balance-dialog";
 import { Button } from "@/components/ui/button";
@@ -28,17 +31,21 @@ import { cn } from "@/lib/utils";
 type Dialog =
   | { type: "edit"; account: AccountCardData | null }
   | { type: "reconcile"; account: AccountCardData }
-  | { type: "transfer"; account: AccountCardData | null };
+  | { type: "transfer"; account: AccountCardData | null }
+  | { type: "archive"; account: AccountCardData }
+  | { type: "delete"; account: AccountCardData };
 
 // The accounts grid (spec 7 FT-ACCT-01): cards in the user's order, a total
 // row, "+ Add account" and drag to reorder (pointer or keyboard).
 export function AccountsGrid({
   accounts,
+  archived,
   total,
   totalNetChange,
   today,
 }: {
   accounts: AccountCardData[];
+  archived: AccountCardData[];
   total: number;
   totalNetChange: number;
   today: string;
@@ -70,6 +77,8 @@ export function AccountsGrid({
       onEdit: (account) => open({ type: "edit", account }),
       onReconcile: (account) => open({ type: "reconcile", account }),
       onTransfer: (account) => open({ type: "transfer", account }),
+      onArchive: (account) => open({ type: "archive", account }),
+      onDelete: (account) => open({ type: "delete", account }),
     }),
     [open],
   );
@@ -138,6 +147,47 @@ export function AccountsGrid({
         </DndContext>
       )}
 
+      {archived.length > 0 ? (
+        <section aria-labelledby="archived-accounts" className="flex flex-col gap-2">
+          <h2 id="archived-accounts" className="text-sm font-semibold">
+            Archived
+          </h2>
+          <ul className="flex flex-col overflow-hidden rounded-xl border">
+            {archived.map((account) => (
+              <li key={account.id} className="flex items-center gap-3 border-b px-3 py-2.5 last:border-b-0">
+                <Link href={`/finance/accounts/${account.id}`} className="min-w-0 flex-1 truncate text-sm font-medium hover:underline">
+                  {account.name}
+                </Link>
+                <span className="text-sm tabular-nums text-muted-foreground">{formatMoney(account.balance)}</span>
+                <UnarchiveButton account={account} />
+                <Button variant="ghost" size="sm" onClick={() => open({ type: "delete", account })}>
+                  Delete
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {dialog?.type === "archive" ? (
+        <ArchiveAccountDialog
+          key={dialogKey}
+          account={dialog.account}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setDialog(null);
+          }}
+        />
+      ) : null}
+      {dialog?.type === "delete" ? (
+        <DeleteAccountDialog
+          key={dialogKey}
+          account={dialog.account}
+          others={items.filter((item) => item.id !== dialog.account.id).map(({ id, name }) => ({ id, name }))}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setDialog(null);
+          }}
+        />
+      ) : null}
       {dialog?.type === "edit" ? (
         <AccountDialog
           key={dialogKey}

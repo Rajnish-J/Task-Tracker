@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { AccountBalanceChart } from "@/components/finance/accounts/account-balance-chart";
 import { AccountDetailActions } from "@/components/finance/accounts/account-detail-actions";
+import { UnarchiveButton } from "@/components/finance/accounts/unarchive-button";
 import { AccountIcon } from "@/components/finance/accounts/account-icon";
 import { FinanceHeader } from "@/components/finance/finance-header";
 import { MonthChain } from "@/components/finance/months/month-chain";
@@ -102,13 +103,17 @@ export default async function FinanceAccountDetailPage({
       />
       <div className="flex flex-col gap-4">
         {card.archived ? (
-          <p role="status" className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
-            <Badge variant="secondary" className="mr-2">
-              Archived
-            </Badge>
-            This account is hidden from pickers and the Overview. Its history still counts. Edit its rows from the
-            Transactions page.
-          </p>
+          <div
+            role="status"
+            className="flex flex-wrap items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground"
+          >
+            <Badge variant="secondary">Archived</Badge>
+            <span className="min-w-0 flex-1">
+              Hidden from pickers and the Overview. Its history still counts and is read-only here; edit rows from the
+              Transactions page.
+            </span>
+            <UnarchiveButton account={card} />
+          </div>
         ) : null}
 
         <div className="flex items-center gap-3 rounded-xl border bg-card/80 px-4 py-3 backdrop-blur">

@@ -35,6 +35,7 @@ export default async function FinanceAccountsPage() {
       <FinanceHeader title="Accounts" description="Balances for every bank account, card and wallet." showAdd={false} />
       <AccountsGrid
         accounts={overview.active}
+        archived={overview.archived}
         total={overview.total}
         totalNetChange={overview.totalNetChange}
         today={today}

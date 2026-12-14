@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeftRight, GripVertical, MoreHorizontal, Pencil, Plus, Scale } from "lucide-react";
+import { Archive, ArrowLeftRight, GripVertical, MoreHorizontal, Pencil, Plus, Scale, Trash2 } from "lucide-react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 
@@ -15,6 +15,7 @@ import {
   DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
@@ -36,6 +37,8 @@ export type AccountCardActions = {
   onEdit: (account: AccountCardData) => void;
   onReconcile: (account: AccountCardData) => void;
   onTransfer: (account: AccountCardData) => void;
+  onArchive: (account: AccountCardData) => void;
+  onDelete: (account: AccountCardData) => void;
 };
 
 function CardMenu({ account, actions }: { account: AccountCardData; actions: AccountCardActions }) {
@@ -68,6 +71,15 @@ function CardMenu({ account, actions }: { account: AccountCardData; actions: Acc
             Reconcile balance
           </DropdownMenuItem>
         </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => actions.onArchive(account)}>
+          <Archive />
+          Archive
+        </DropdownMenuItem>
+        <DropdownMenuItem variant="destructive" onClick={() => actions.onDelete(account)}>
+          <Trash2 />
+          Delete
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );

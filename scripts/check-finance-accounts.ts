@@ -8,6 +8,10 @@
 //     and spent alone, and archived accounts can't take part in one;
 //   - an account's own chain (the detail page / Months ?account=) carries the
 //     same values as that account's slice of the all-accounts ledger;
+//   - archiving keeps every month's numbers and clears the default account;
+//     delete is refused with history and allowed once the account is empty;
+//     "move transactions" reassigns both sides of transfers, and is refused
+//     (listing the rows) when a transfer would point at itself;
 //   - an opening balance of ₹4,750 on 2026-08-01 makes August's carried
 //     forward ₹4,750, and the opening date can't pass the first transaction.
 // Works inside one temporary user (finance-accounts-<id>@example.invalid) whose
@@ -22,7 +26,16 @@ import { financeAccounts, financeCategories, financeSettings, financeTransaction
 import { buildAccountsOverview } from "@/lib/finance/accounts";
 import { FinanceValidationError } from "@/lib/finance/errors";
 import { getLedgerForUser } from "@/lib/finance/ledger-queries";
-import { createAccountCore, createTransactionCore, reorderAccountsCore, updateAccountCore } from "@/lib/finance/mutations";
+import {
+  archiveAccountCore,
+  createAccountCore,
+  createTransactionCore,
+  deleteAccountCore,
+  moveAccountTransactionsCore,
+  reorderAccountsCore,
+  unarchiveAccountCore,
+  updateAccountCore,
+} from "@/lib/finance/mutations";
 
 let failures = 0;
 
@@ -141,6 +154,48 @@ async function run(userId: string) {
   const fromArchived = await rejects(createTransactionCore(userId, { kind: "transfer", accountId: savings.id, toAccountId: bank.id, amountMinor: 1_00, occurredOn: "2026-12-06" }));
   report(toArchived?.fieldErrors.toAccountId !== undefined && fromArchived?.fieldErrors.accountId !== undefined, "a transfer to or from an archived account is refused");
   await db.update(financeAccounts).set({ archivedAt: null }).where(eq(financeAccounts.id, savings.id));
+
+  // --- Archive, delete, move (FT-ACCT-05) ----------------------------------------------------
+  const snapshot = async () => JSON.stringify((await getLedgerForUser(db, userId, { from: "2026-08", to: CURRENT, currentMonth: CURRENT })).total);
+  const before = await snapshot();
+  await archiveAccountCore(userId, bank.id);
+  report((await defaultAccount()) === null, "archiving the default account clears the default");
+  report((await snapshot()) === before, "archiving never changes any month's numbers");
+  await unarchiveAccountCore(userId, bank.id);
+  report((await snapshot()) === before, "unarchiving doesn't either");
+
+  const withHistory = await rejects(deleteAccountCore(userId, cash.id));
+  report(
+    /^This account has \d+ transactions\. Archive it instead, or move them to another account\.$/.test(withHistory?.message ?? ""),
+    "deleting an account with history is blocked with the archive-or-move message",
+    withHistory?.message,
+  );
+  await deleteAccountCore(userId, savings.id);
+  report(!(await db.query.financeAccounts.findFirst({ where: eq(financeAccounts.id, savings.id) })), "deleting an empty account succeeds");
+
+  const clash = await rejects(moveAccountTransactionsCore(userId, cash.id, bank.id));
+  report(
+    clash?.fieldErrors.toAccountId?.includes("2026-12-05") === true,
+    "a move that would turn a transfer into same-account is refused, listing the rows",
+    clash?.fieldErrors.toAccountId,
+  );
+  report((await snapshot()) === before, "…and nothing moved");
+
+  // A dated opening stays put when the transactions leave; an undated one would follow the first transaction.
+  await db.update(financeAccounts).set({ openingDate: "2026-08-01" }).where(eq(financeAccounts.id, cash.id));
+  const before2 = await snapshot();
+  const spare = await createAccountCore(userId, { ...base, name: "Spare", type: "wallet" });
+  const moved = await moveAccountTransactionsCore(userId, cash.id, spare.id);
+  const stillOnCash = await db.select({ id: financeTransactions.id }).from(financeTransactions).where(eq(financeTransactions.accountId, cash.id));
+  const toCash = await db.select({ id: financeTransactions.id }).from(financeTransactions).where(eq(financeTransactions.toAccountId, cash.id));
+  report(moved.moved === 2 && stillOnCash.length === 0 && toCash.length === 0, "moving reassigns both sides of transfers", `${moved.moved} moved`);
+  report((await snapshot()) === before2, "a move leaves the all-accounts months unchanged");
+  await deleteAccountCore(userId, cash.id);
+  report(!(await db.query.financeAccounts.findFirst({ where: eq(financeAccounts.id, cash.id) })), "after the move the emptied account can be deleted");
+  const archivedTarget = await createAccountCore(userId, { ...base, name: "Old", type: "other" });
+  await archiveAccountCore(userId, archivedTarget.id);
+  const toOld = await rejects(moveAccountTransactionsCore(userId, spare.id, archivedTarget.id));
+  report(toOld?.fieldErrors.toAccountId !== undefined, "moving into an archived account is refused");
 }
 
 async function main() {

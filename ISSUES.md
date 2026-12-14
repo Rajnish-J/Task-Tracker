@@ -368,6 +368,21 @@ Spec document: [`spec/finance/spec 7 - finance-accounts.md`](spec/finance/spec%2
 | [#151](https://github.com/Rajnish-J/Task-Tracker/issues/151) | FT-ACCT-04 · Account detail page | P1 | ⬜ Open |
 | [#152](https://github.com/Rajnish-J/Task-Tracker/issues/152) | FT-ACCT-05 · Archive and delete rules | P1 | ⬜ Open |
 
+**Built** on `feat/finance-accounts`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+- Accounts (`/finance/accounts`): cards with icon, balance, this month's change and a 6-month sparkline, a total row (the ledger's total closing, equal to the Overview hero's Remaining), "+ Add account", drag to reorder by pointer or keyboard. Names are unique per user ignoring case and emoji; the first account becomes the default.
+- Opening balance and "As of" date in the account dialog (negative allowed, empty date = from the first transaction). The date may not pass the account's first transaction (the error names it), and an impact note says what the change does to the months.
+- Transfer dialog (From / To / amount / date / note, swap, balances now and after) through the same action as the Transfer tab; archived accounts are refused.
+- Detail page: header actions, balance line chart (12 months or all time), the account's own chain and its month's transactions. Archived accounts show a banner with Unarchive and a read-only list.
+- Archive (keeps every month, clears the default), delete (only with no transactions or recurring rules), and "Move transactions to…" in one DB transaction, refused with the rows listed when a transfer would point at itself.
+- `npm run db:finance:accounts` passes on the dev DB.
+
+**Gaps (do later):**
+
+- [ ] The spec says delete is also blocked by budgets; budgets have no account column in the schema, so only transactions and recurring rules are checked.
+- [ ] Moving transactions does not move recurring rules, so delete stays blocked until those are changed (spec 9).
+- [ ] An account with an undated opening balance whose transactions are all moved away loses its opening from the totals (the opening follows the first transaction). Set the date first.
+- [ ] Browser check, signed in: drag reorder with mouse and keyboard, the dialogs on a phone, the detail chart in dark mode, archive / unarchive / delete / move flows.
+
 ### [Finance Spec 8 · Budgets Page](https://github.com/Rajnish-J/Task-Tracker/issues/104) · #104 · ⬜ Open
 
 Spec document: [`spec/finance/spec 8 - finance-budgets.md`](spec/finance/spec%208%20-%20finance-budgets.md)

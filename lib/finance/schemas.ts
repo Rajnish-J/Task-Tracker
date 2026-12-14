@@ -380,3 +380,10 @@ export const reorderAccountsSchema = z.object({
     .max(200, "Too many accounts.")
     .refine((ids) => new Set(ids).size === ids.length, "Each account can appear once."),
 });
+
+export const accountIdSchema = z.object({ id: financeIdSchema });
+
+export const moveAccountTransactionsSchema = z.object({
+  fromId: financeIdSchema,
+  toId: z.string({ error: "Choose the account to move them to." }).trim().min(1, "Choose the account to move them to.").pipe(financeIdSchema),
+});
