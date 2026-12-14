@@ -7,7 +7,8 @@ import { defineConfig } from "vitest/config";
 // lib/health/__tests__/integration is skipped unless TEST_DATABASE_URL is set.
 //
 // `npm run test:coverage` enforces spec 10's 80% line coverage on the health
-// logic that every write depends on.
+// logic that every write depends on, and finance spec 3's 95% on the ledger
+// and money helpers (the carry-forward engine every finance page reads).
 export default defineConfig({
   resolve: {
     alias: { "@": fileURLToPath(new URL("./", import.meta.url)) },
@@ -24,9 +25,16 @@ export default defineConfig({
         "lib/health/rules.ts",
         "lib/health/range.ts",
         "lib/health/errors.ts",
+        "lib/finance/ledger.ts",
+        "lib/finance/money.ts",
+        "lib/finance/reconcile.ts",
       ],
       reporter: ["text-summary", "text"],
-      thresholds: { lines: 80, perFile: true },
+      thresholds: {
+        lines: 80,
+        perFile: true,
+        "lib/finance/{ledger,money,reconcile}.ts": { lines: 95 },
+      },
     },
   },
 });
