@@ -47,7 +47,7 @@ describe("setBudgetSchema", () => {
     expect(ok("1,00,00,000.01")).toBe(false);
     expect(ok("abc")).toBe(false);
     expect(errors(setBudgetSchema, { categoryId: "c", amount: "0", scope: "default" })).toEqual({
-      amount: "Enter an amount above zero.",
+      amount: "Enter an amount above ₹0.",
     });
   });
 

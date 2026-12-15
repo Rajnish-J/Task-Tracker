@@ -17,7 +17,7 @@ import { addYearsIso, isIsoDate } from "@/lib/health/dates";
 
 // A row id: cuid2 (lowercase letters and digits). The shape check keeps
 // arbitrary strings out of queries; the user-scoped lookup is the real check.
-export const financeIdSchema = z
+export const idSchema = z
   .string({ error: "That account no longer exists." })
   .trim()
   .min(1, "That account no longer exists.")
@@ -35,7 +35,7 @@ export function pastOrTodaySchema(today: string) {
 
 export function reconcilePreviewSchema(today: string) {
   return z.object({
-    accountId: financeIdSchema,
+    accountId: idSchema,
     onDate: pastOrTodaySchema(today),
   });
 }
@@ -87,7 +87,7 @@ export const postOccurrenceSchema = occurrenceSchema.extend({
   amountMinor: z
     .number({ error: "Enter the amount." })
     .int("Enter the amount in rupees and paise.")
-    .min(FINANCE_LIMITS.minAmountMinor, "Enter an amount above zero.")
+    .min(FINANCE_LIMITS.minAmountMinor, "Enter an amount above ₹0.")
     .max(FINANCE_LIMITS.maxAmountMinor, "That amount is above ₹1 crore.")
     .optional(),
 });
@@ -226,23 +226,46 @@ const toAccountRef = refSchema("Choose the account the money goes to.");
 const categoryRef = refSchema("Choose a category.");
 const subcategoryRef = refSchema("Choose a valid subcategory.");
 
-// What the person typed ("1,00,000", "₹250.5") → integer paise, 1 … ₹1 crore.
-const amountSchema = z.string({ error: "Enter the amount." }).transform((value, ctx) => {
-  const minor = parseMoneyInput(value);
-  if (minor === null) {
-    ctx.addIssue({ code: "custom", message: "Enter the amount in rupees and paise, like 250 or 99.50." });
-    return z.NEVER;
-  }
-  if (minor < FINANCE_LIMITS.minAmountMinor) {
-    ctx.addIssue({ code: "custom", message: "Enter an amount above zero." });
-    return z.NEVER;
-  }
-  if (minor > FINANCE_LIMITS.maxAmountMinor) {
-    ctx.addIssue({ code: "custom", message: "That amount is above ₹1 crore." });
-    return z.NEVER;
-  }
-  return minor;
-});
+// What the person typed ("1,00,000", "₹250.5") or a plain number → integer
+// paise, 1 … ₹1 crore. A number is read as rupees, so 250.5 is ₹250.50 and
+// 1.234 (three decimals) is rejected like the string "1.234".
+export const moneySchema = z
+  .union([z.string(), z.number()], { error: "Enter the amount." })
+  .transform((value, ctx) => {
+    const text = typeof value === "number" ? (Number.isFinite(value) ? String(value) : "") : value;
+    const minor = parseMoneyInput(text);
+    if (minor === null) {
+      ctx.addIssue({ code: "custom", message: "Enter the amount in rupees and paise, like 250 or 99.50." });
+      return z.NEVER;
+    }
+    if (minor < FINANCE_LIMITS.minAmountMinor) {
+      ctx.addIssue({ code: "custom", message: "Enter an amount above ₹0." });
+      return z.NEVER;
+    }
+    if (minor > FINANCE_LIMITS.maxAmountMinor) {
+      ctx.addIssue({ code: "custom", message: "That amount is above ₹1 crore." });
+      return z.NEVER;
+    }
+    return minor;
+  });
+const amountSchema = moneySchema;
+
+// A calendar day, YYYY-MM-DD. Whether it may be in the future is a separate
+// rule (pastOrTodaySchema / occurredOnSchema), because it needs "today".
+export const isoDateSchema = z
+  .string({ error: "Choose a date." })
+  .trim()
+  .refine(isIsoDate, "Choose a valid date.");
+
+// A month as a month picker gives it ("2026-03"), or the first of the month as
+// the database stores it ("2026-03-01"); both become the month key "2026-03".
+// Any other day is rejected.
+export const monthSchema = z
+  .string({ error: "Choose a month." })
+  .trim()
+  .transform((value) => (/^\d{4}-\d{2}-01$/.test(value) ? value.slice(0, 7) : value))
+  .refine(isMonthKey, "Choose a valid month.")
+  .transform((value) => value as MonthKey);
 
 // Not in the future, and at most ten years back.
 function occurredOnSchema(today: string) {
@@ -253,10 +276,18 @@ function occurredOnSchema(today: string) {
   );
 }
 
-const descriptionSchema = z
+// Control characters (tabs, newlines, NUL …) are removed, not rejected: a
+// pasted bank narration is still a fine description.
+const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/g;
+
+export const descriptionSchema = z
   .string()
-  .trim()
-  .max(FINANCE_LIMITS.maxDescription, `Keep the description under ${FINANCE_LIMITS.maxDescription} characters.`)
+  .transform((value) => value.replace(CONTROL_CHARS, " ").replace(/\s+/g, " ").trim())
+  .pipe(
+    z
+      .string()
+      .max(FINANCE_LIMITS.maxDescription, `Keep the description under ${FINANCE_LIMITS.maxDescription} characters.`),
+  )
   .nullish()
   .transform((value) => (value ? value : undefined));
 
@@ -421,7 +452,7 @@ export function toFinanceFieldErrors(error: z.ZodError): Record<string, string> 
 // Accounts (spec 7 FT-ACCT-01)
 // ---------------------------------------------------------------------------
 
-const accountNameSchema = z
+export const nameSchema = z
   .string({ error: "Enter a name." })
   .trim()
   .min(1, "Enter a name.")
@@ -454,7 +485,7 @@ const openingBalanceSchema = z
   });
 
 const accountFields = {
-  name: accountNameSchema,
+  name: nameSchema,
   type: z.enum(ACCOUNT_TYPE_VALUES, { error: "Choose an account type." }),
   icon: blankToNull(z.string().trim().max(16, "Choose a shorter icon.")),
   color: blankToNull(z.string().regex(/^#[0-9a-fA-F]{6}$/, "Choose a valid colour.")),
@@ -477,7 +508,7 @@ function toAccountValues(parsed: {
 
 export const accountSchema = z.object(accountFields).transform(toAccountValues);
 export const updateAccountSchema = z
-  .object({ id: financeIdSchema, ...accountFields })
+  .object({ id: idSchema, ...accountFields })
   .transform(({ id, ...rest }) => ({ id, ...toAccountValues(rest) }));
 
 // What createAccountCore / updateAccountCore take.
@@ -493,17 +524,17 @@ export type UpdateAccountValues = AccountValues & { id: string };
 
 export const reorderAccountsSchema = z.object({
   orderedIds: z
-    .array(financeIdSchema, { error: "Choose the accounts to reorder." })
+    .array(idSchema, { error: "Choose the accounts to reorder." })
     .min(1, "Choose the accounts to reorder.")
     .max(200, "Too many accounts.")
     .refine((ids) => new Set(ids).size === ids.length, "Each account can appear once."),
 });
 
-export const accountIdSchema = z.object({ id: financeIdSchema });
+export const accountIdSchema = z.object({ id: idSchema });
 
 export const moveAccountTransactionsSchema = z.object({
-  fromId: financeIdSchema,
-  toId: z.string({ error: "Choose the account to move them to." }).trim().min(1, "Choose the account to move them to.").pipe(financeIdSchema),
+  fromId: idSchema,
+  toId: z.string({ error: "Choose the account to move them to." }).trim().min(1, "Choose the account to move them to.").pipe(idSchema),
 });
 
 // ---------------------------------------------------------------------------
@@ -516,7 +547,7 @@ export const SETUP_MAX_ACCOUNTS = 12;
 
 const setupAccountSchema = z
   .object({
-    name: accountNameSchema,
+    name: nameSchema,
     type: z.enum(ACCOUNT_TYPE_VALUES, { error: "Choose an account type." }),
     openingBalance: openingBalanceSchema,
     openingDate: z
@@ -574,7 +605,7 @@ export const updateSettingsSchema = z.object({
     .string({ error: "Choose a default account." })
     .trim()
     .min(1, "Choose a default account.")
-    .pipe(financeIdSchema),
+    .pipe(idSchema),
 });
 export type UpdateSettingsValues = z.output<typeof updateSettingsSchema>;
 
@@ -600,7 +631,7 @@ const categoryLook = {
 };
 
 const categoryKindSchema = z.enum(CATEGORY_KIND_VALUES, { error: "Choose Expense or Income." });
-const optionalParentSchema = blankToNull(financeIdSchema);
+const optionalParentSchema = blankToNull(idSchema);
 
 // A new category (no parent) or subcategory (parentId set; its kind is then
 // always the parent's, so a mismatching kind is refused by the core).
@@ -612,7 +643,7 @@ export const categorySchema = z.object({
 });
 export type CategoryValues = z.output<typeof categorySchema>;
 
-export const updateCategorySchema = z.object({ id: financeIdSchema, name: categoryNameSchema, ...categoryLook });
+export const updateCategorySchema = z.object({ id: idSchema, name: categoryNameSchema, ...categoryLook });
 export type UpdateCategoryValues = z.output<typeof updateCategorySchema>;
 
 // The add dialog's "+ New category" chip: just a name under a kind (and parent).
@@ -623,15 +654,15 @@ export const inlineCategorySchema = z.object({
 });
 export type InlineCategoryValues = z.output<typeof inlineCategorySchema>;
 
-export const categoryIdSchema = z.object({ id: financeIdSchema });
+export const categoryIdSchema = z.object({ id: idSchema });
 
 export const mergeCategoriesSchema = z.object({
-  fromId: financeIdSchema,
+  fromId: idSchema,
   intoId: z
     .string({ error: "Choose the category to merge into." })
     .trim()
     .min(1, "Choose the category to merge into.")
-    .pipe(financeIdSchema),
+    .pipe(idSchema),
   // The person has seen that budgets on both sides will be added together.
   confirmBudgets: z.boolean().optional().default(false),
 });
@@ -641,7 +672,7 @@ export const previewMergeSchema = mergeCategoriesSchema.pick({ fromId: true, int
 
 export const reorderCategoriesSchema = z.object({
   orderedIds: z
-    .array(financeIdSchema, { error: "Choose the categories to reorder." })
+    .array(idSchema, { error: "Choose the categories to reorder." })
     .min(1, "Choose the categories to reorder.")
     .max(200, "Too many categories.")
     .refine((ids) => new Set(ids).size === ids.length, "Each category can appear once."),
@@ -730,3 +761,10 @@ export type BulkBudgetValues = {
   month: MonthKey | null;
   items: { categoryId: string; amountMinor: number }[];
 };
+
+// ---------------------------------------------------------------------------
+// Import (spec 12). The decisions payload is validated beside the importer; it
+// is re-exported so this file lists every finance input schema.
+// ---------------------------------------------------------------------------
+
+export { importDecisionsSchema } from "@/lib/finance/import/decisions-schema";

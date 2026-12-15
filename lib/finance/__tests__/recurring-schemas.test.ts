@@ -76,7 +76,7 @@ describe("recurringRuleSchema", () => {
   });
 
   it("allows 1 paise up to ₹1 crore, and a known mode", () => {
-    expect(errors({ ...expense, amount: "0" })).toEqual({ amount: "Enter an amount above zero." });
+    expect(errors({ ...expense, amount: "0" })).toEqual({ amount: "Enter an amount above ₹0." });
     expect(errors({ ...expense, amount: "1,00,00,000.01" })).toEqual({ amount: "That amount is above ₹1 crore." });
     expect(errors({ ...expense, mode: "sometimes" })).toHaveProperty("mode");
   });
