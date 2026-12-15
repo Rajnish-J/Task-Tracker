@@ -1,15 +1,22 @@
 import type { Metadata } from "next";
 
 import { FinanceHeader } from "@/components/finance/finance-header";
-import { FinancePagePlaceholder } from "@/components/finance/finance-page-placeholder";
+import { FinanceSettingsView } from "@/components/finance/settings/finance-settings-view";
+import { getFinanceAccounts, getFinanceSettings } from "@/lib/finance/data";
 
 export const metadata: Metadata = { title: "Settings" };
 
-export default function FinanceSettingsPage() {
+export default async function FinanceSettingsPage() {
+  const [settings, accounts] = await Promise.all([getFinanceSettings(), getFinanceAccounts()]);
+  const active = accounts.filter((account) => account.archivedAt === null);
+
   return (
     <>
-      <FinanceHeader title="Settings" description="Currency, preferences and data export." />
-      <FinancePagePlaceholder page="settings" message="Finance settings and export arrive with spec 11." />
+      <FinanceHeader title="Settings" description="Your default account, categories, data and export." />
+      <FinanceSettingsView
+        accounts={active.map((account) => ({ id: account.id, name: account.name }))}
+        defaultAccountId={settings?.defaultAccountId ?? null}
+      />
     </>
   );
 }

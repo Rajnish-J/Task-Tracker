@@ -9,6 +9,7 @@ import {
   financeAccounts,
   financeBudgets,
   financeCategories,
+  financeCategoryMappings,
   financeImportBatches,
   financeRecurringOccurrences,
   financeRecurringRules,
@@ -43,6 +44,7 @@ import type {
   TransactionInput,
   UpdateAccountValues,
   UpdateRuleInput,
+  UpdateSettingsValues,
   UpdateTransactionInput,
 } from "@/lib/finance/schemas";
 import type { DeletedTransaction } from "@/lib/finance/undo-token";
@@ -1288,4 +1290,56 @@ export async function completeFinanceSetupCore(userId: string, values: CompleteS
     if (isUniqueViolation(error)) throw new FinanceValidationError("invalid", "Those accounts clash with existing ones. Rename them and try again.");
     throw error;
   }
+}
+
+// ---------------------------------------------------------------------------
+// Settings (spec 11 FT-SET-02)
+// ---------------------------------------------------------------------------
+
+// Sets the account the add dialog preselects: one of the user's own, not
+// archived.
+export async function updateFinanceSettingsCore(userId: string, values: UpdateSettingsValues): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const account = await loadOwnAccount(tx, userId, values.defaultAccountId);
+    if (account.archivedAt) {
+      throw financeFieldError("invalid", "defaultAccountId", "An archived account can't be the default. Restore it first.");
+    }
+    await tx.insert(financeSettings).values({ userId }).onConflictDoNothing();
+    await tx
+      .update(financeSettings)
+      .set({ defaultAccountId: account.id })
+      .where(eq(financeSettings.userId, userId));
+  });
+}
+
+export type DeleteAllResult = { transactions: number; accounts: number; categories: number };
+
+// Removes every finance row of the user, settings last, in one DB transaction,
+// so setup starts over. Only finance tables are touched: tasks, health and the
+// account itself stay. The child tables go first because transactions, rules
+// and occurrences reference accounts and categories with ON DELETE RESTRICT.
+export async function deleteAllFinanceDataCore(userId: string): Promise<DeleteAllResult> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const removed = await tx
+      .delete(financeTransactions)
+      .where(eq(financeTransactions.userId, userId))
+      .returning({ id: financeTransactions.id });
+    await tx.delete(financeRecurringOccurrences).where(eq(financeRecurringOccurrences.userId, userId));
+    await tx.delete(financeRecurringRules).where(eq(financeRecurringRules.userId, userId));
+    await tx.delete(financeBudgets).where(eq(financeBudgets.userId, userId));
+    await tx.delete(financeCategoryMappings).where(eq(financeCategoryMappings.userId, userId));
+    await tx.delete(financeImportBatches).where(eq(financeImportBatches.userId, userId));
+    const categories = await tx
+      .delete(financeCategories)
+      .where(eq(financeCategories.userId, userId))
+      .returning({ id: financeCategories.id });
+    const accounts = await tx
+      .delete(financeAccounts)
+      .where(eq(financeAccounts.userId, userId))
+      .returning({ id: financeAccounts.id });
+    await tx.delete(financeSettings).where(eq(financeSettings.userId, userId));
+    return { transactions: removed.length, accounts: accounts.length, categories: categories.length };
+  });
 }

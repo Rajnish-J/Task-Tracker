@@ -565,6 +565,24 @@ export const completeSetupSchema = z
 export type CompleteSetupValues = z.output<typeof completeSetupSchema>;
 
 // ---------------------------------------------------------------------------
+// Settings (spec 11 FT-SET-02)
+// ---------------------------------------------------------------------------
+
+export const updateSettingsSchema = z.object({
+  defaultAccountId: z
+    .string({ error: "Choose a default account." })
+    .trim()
+    .min(1, "Choose a default account.")
+    .pipe(financeIdSchema),
+});
+export type UpdateSettingsValues = z.output<typeof updateSettingsSchema>;
+
+export const DELETE_ALL_CONFIRMATION = "DELETE";
+export const deleteAllDataSchema = z.object({
+  confirmation: z.literal(DELETE_ALL_CONFIRMATION, { error: `Type ${DELETE_ALL_CONFIRMATION} to confirm.` }),
+});
+
+// ---------------------------------------------------------------------------
 // Budgets (spec 8 FT-BUDGET-01)
 // ---------------------------------------------------------------------------
 

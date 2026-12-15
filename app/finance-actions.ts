@@ -18,6 +18,8 @@ import {
   copyBudgetsFromPreviousMonthCore,
   createAccountCore,
   createRuleCore,
+  deleteAllFinanceDataCore,
+  updateFinanceSettingsCore,
   deleteRuleCore,
   pauseRuleCore,
   resumeRuleCore,
@@ -26,6 +28,7 @@ import {
   moveAccountTransactionsCore,
   unarchiveAccountCore,
   type MoveResult,
+  type DeleteAllResult,
   type SetupResult,
   createTransactionCore,
   deleteTransactionsCore,
@@ -56,7 +59,9 @@ import {
   clearBudgetSchema,
   completeSetupSchema,
   copyBudgetsSchema,
+  deleteAllDataSchema,
   deleteTransactionsSchema,
+  updateSettingsSchema,
   occurrenceSchema,
   postOccurrenceSchema,
   promoteBudgetsSchema,
@@ -647,6 +652,38 @@ export async function completeFinanceSetup(input: SetupFormInput): Promise<Finan
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
     const result = await completeFinanceSetupCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings (spec 11 FT-SET-02)
+// ---------------------------------------------------------------------------
+
+export async function updateFinanceSettings(input: { defaultAccountId: string }): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = updateSettingsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await updateFinanceSettingsCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// "Delete all finance data". The caller types DELETE; the check is repeated
+// here because the dialog's check is only a convenience.
+export async function deleteAllFinanceData(input: { confirmation: string }): Promise<FinanceActionResult<DeleteAllResult>> {
+  const userId = await getFinanceUserId();
+  const parsed = deleteAllDataSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error), "Type DELETE to confirm.");
+  try {
+    const result = await deleteAllFinanceDataCore(userId);
     revalidateFinance();
     return { ok: true, data: result };
   } catch (error) {

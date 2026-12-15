@@ -7,11 +7,17 @@ import { createId } from "@paralleldrive/cuid2";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { financeAccounts, financeCategories, financeSettings, user } from "@/lib/db/schema";
+import { financeAccounts, financeCategories, financeSettings, financeTransactions, user } from "@/lib/db/schema";
 import { DEFAULT_CATEGORIES, categoryKey } from "@/lib/finance/default-categories";
 import { FinanceValidationError } from "@/lib/finance/errors";
-import { completeFinanceSetupCore } from "@/lib/finance/mutations";
-import { completeSetupSchema } from "@/lib/finance/schemas";
+import {
+  archiveAccountCore,
+  completeFinanceSetupCore,
+  createTransactionCore,
+  deleteAllFinanceDataCore,
+  updateFinanceSettingsCore,
+} from "@/lib/finance/mutations";
+import { completeSetupSchema, deleteAllDataSchema, updateSettingsSchema } from "@/lib/finance/schemas";
 
 let failures = 0;
 
@@ -87,19 +93,73 @@ async function setupSection(userId: string) {
   report(after.length === 2, "…and creates no extra accounts");
 }
 
-async function run(userId: string) {
+async function settingsSection(userId: string, otherUserId: string) {
+  const accounts = await db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId));
+  const bank = accounts.find((account) => account.name === "Bank")!;
+  const cash = accounts.find((account) => account.name === "Cash")!;
+  const defaultAccount = async () =>
+    (await db.query.financeSettings.findFirst({ where: eq(financeSettings.userId, userId) }))?.defaultAccountId ?? null;
+
+  await updateFinanceSettingsCore(userId, { defaultAccountId: bank.id });
+  report((await defaultAccount()) === bank.id, "changing the default account saves it");
+
+  const foreign = await rejects(updateFinanceSettingsCore(userId, { defaultAccountId: `x${createId()}` }));
+  report(foreign?.code === "not_found", "another user's (or a missing) account can't be the default");
+  await archiveAccountCore(userId, cash.id);
+  const archived = await rejects(updateFinanceSettingsCore(userId, { defaultAccountId: cash.id }));
+  report(archived?.fieldErrors.defaultAccountId !== undefined, "an archived account can't be the default");
+
+  report(!deleteAllDataSchema.safeParse({ confirmation: "delete" }).success, "delete-all needs DELETE typed exactly");
+  report(deleteAllDataSchema.safeParse({ confirmation: "DELETE" }).success, "…and accepts DELETE");
+  report(!updateSettingsSchema.safeParse({ defaultAccountId: "" }).success, "an empty default account is invalid");
+
+  // --- Delete all: only this user's finance rows, in one go ---------------------
+  const [category] = await db.select().from(financeCategories).where(eq(financeCategories.userId, userId)).limit(1);
+  await createTransactionCore(userId, {
+    kind: "expense",
+    accountId: bank.id,
+    occurredOn: "2026-12-02",
+    amountMinor: 250_00,
+    categoryId: category.id,
+    description: "check",
+  });
+  await completeFinanceSetupCore(otherUserId, completeSetupSchema.parse({ mode: "import" }));
+
+  const result = await deleteAllFinanceDataCore(userId);
+  report(result.transactions === 1 && result.accounts === 2 && result.categories > 0, "delete-all reports what it removed", JSON.stringify(result));
+  const left = {
+    accounts: (await db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId))).length,
+    categories: (await db.select().from(financeCategories).where(eq(financeCategories.userId, userId))).length,
+    transactions: (await db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId))).length,
+    settings: (await db.select().from(financeSettings).where(eq(financeSettings.userId, userId))).length,
+  };
+  report(Object.values(left).every((count) => count === 0), "delete-all leaves nothing of the user's finance data", JSON.stringify(left));
+  report(Boolean(await db.query.user.findFirst({ where: eq(user.id, userId) })), "…and keeps the user");
+  const other = await db.query.financeSettings.findFirst({ where: eq(financeSettings.userId, otherUserId) });
+  report(other?.setupCompletedAt != null, "another user's finance data is untouched");
+  // Setup starts over: it can be completed again.
+  const redo = await completeFinanceSetupCore(userId, completeSetupSchema.parse({ mode: "import" }));
+  report(!redo.alreadyDone, "after delete-all, setup can run again");
+}
+
+async function run(userId: string, otherUserId: string) {
   await setupSection(userId);
-  // Later sections (settings, categories, export) are added with their commits.
-  void rejects;
+  await settingsSection(userId, otherUserId);
+  // Later sections (categories, export) are added with their commits.
 }
 
 async function main() {
   const userId = `finance-settings-${createId()}`;
-  await db.insert(user).values({ id: userId, name: "Finance settings check", email: `${userId}@example.invalid` });
+  const otherUserId = `finance-settings-other-${createId()}`;
+  await db.insert(user).values([
+    { id: userId, name: "Finance settings check", email: `${userId}@example.invalid` },
+    { id: otherUserId, name: "Finance settings other", email: `${otherUserId}@example.invalid` },
+  ]);
   try {
-    await run(userId);
+    await run(userId, otherUserId);
   } finally {
     await db.delete(user).where(eq(user.id, userId));
+    await db.delete(user).where(eq(user.id, otherUserId));
   }
   console.log(failures === 0 ? "All checks passed." : `${failures} check(s) failed.`);
   process.exit(failures === 0 ? 0 : 1);
