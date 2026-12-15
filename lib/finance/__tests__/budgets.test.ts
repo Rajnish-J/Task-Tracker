@@ -2,9 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyBudgetEdit,
+  budgetHintText,
   budgetLevel,
+  budgetWarningFor,
+  budgetWarningText,
   buildBudgetsView,
+  crossedBudgetLevel,
   daysLeftHint,
+  hasOverBudget,
   resolveBudgets,
   suggestBudget,
   summariseBudgets,
@@ -299,5 +304,68 @@ describe("applyBudgetEdit", () => {
       defaultMinor: 1_000_00,
       source: "override",
     });
+  });
+});
+
+describe("crossedBudgetLevel", () => {
+  it("reports the level newly reached", () => {
+    expect(crossedBudgetLevel(70, 85)).toBe("warning");
+    expect(crossedBudgetLevel(70, 120)).toBe("over");
+    expect(crossedBudgetLevel(85, 101)).toBe("over");
+  });
+
+  it("is quiet while staying in a level or going down", () => {
+    expect(crossedBudgetLevel(10, 70)).toBeNull();
+    expect(crossedBudgetLevel(85, 95)).toBeNull();
+    expect(crossedBudgetLevel(101, 150)).toBeNull();
+    expect(crossedBudgetLevel(120, 50)).toBeNull();
+  });
+
+  it("treats exactly 80% as the warning and exactly 100% as still warning", () => {
+    expect(crossedBudgetLevel(79, 80)).toBe("warning");
+    expect(crossedBudgetLevel(90, 100)).toBeNull();
+  });
+});
+
+describe("budgetWarningFor", () => {
+  it("warns once at the 80% crossing and once over 100%", () => {
+    // ₹8,000 budget, ₹6,000 spent.
+    expect(budgetWarningFor("Food", 8_000_00, 6_000_00, 500_00)).toEqual({ categoryName: "Food", level: "warning", pct: 81.25 });
+    expect(budgetWarningFor("Food", 8_000_00, 6_500_00, 500_00)).toBeNull();
+    expect(budgetWarningFor("Food", 8_000_00, 7_800_00, 500_00)).toMatchObject({ level: "over" });
+    expect(budgetWarningFor("Food", 8_000_00, 8_300_00, 500_00)).toBeNull();
+  });
+
+  it("ignores a missing budget", () => {
+    expect(budgetWarningFor("Food", 0, 0, 100)).toBeNull();
+  });
+});
+
+describe("budget text", () => {
+  it("words the warning", () => {
+    expect(budgetWarningText({ categoryName: "Food", level: "warning", pct: 84.4 })).toBe(
+      "Food has used 84% of its monthly budget.",
+    );
+    expect(budgetWarningText({ categoryName: "Food", level: "over", pct: 101.6 })).toBe(
+      "Over budget: Food is at 102% of its monthly budget.",
+    );
+  });
+
+  it("words the add-dialog hint, with and without an amount", () => {
+    expect(budgetHintText("Food", 8_000_00, 6_200_00, 320_00)).toEqual({
+      text: "Food: ₹6,200 of ₹8,000 used · this makes it 82%",
+      level: "warning",
+    });
+    expect(budgetHintText("Food", 8_000_00, 6_200_00, null)).toEqual({ text: "Food: ₹6,200 of ₹8,000 used", level: "neutral" });
+    expect(budgetHintText("Food", 8_000_00, 100_00, 0)).toEqual({ text: "Food: ₹100 of ₹8,000 used", level: "neutral" });
+    expect(budgetHintText("Food", 8_000_00, 7_900_00, 500_00).level).toBe("over");
+  });
+});
+
+describe("hasOverBudget", () => {
+  it("is true only for a category over 100%", () => {
+    expect(hasOverBudget([row({ pct: 100 }), row({ pct: 99 })])).toBe(false);
+    expect(hasOverBudget([row({ pct: 100.5 })])).toBe(true);
+    expect(hasOverBudget([])).toBe(false);
   });
 });

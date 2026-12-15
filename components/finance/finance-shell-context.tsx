@@ -13,6 +13,9 @@ type FinanceShellValue = {
   // The user's "today" (YYYY-MM-DD in their timezone), so client pieces such
   // as the month picker agree with the server on the current month.
   today: string;
+  // Some budget is over 100% this month (spec 8 FT-BUDGET-03): the Budgets
+  // links in the rail and dock get a dot.
+  overBudget: boolean;
 };
 
 const FinanceShellContext = React.createContext<FinanceShellValue | null>(null);
@@ -27,9 +30,10 @@ export function FinanceShellProvider({
   user,
   unreadCount,
   today,
+  overBudget,
   children,
 }: FinanceShellValue & { children: React.ReactNode }) {
-  const value = React.useMemo(() => ({ user, unreadCount, today }), [user, unreadCount, today]);
+  const value = React.useMemo(() => ({ user, unreadCount, today, overBudget }), [user, unreadCount, today, overBudget]);
   return (
     <FinanceShellContext.Provider value={value}>
       <HealthTzSync />

@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { BUDGET_PCT_TEXT } from "@/components/finance/budgets/budget-meter";
+import { budgetHintText, budgetWarningText } from "@/lib/finance/budgets";
 import { FINANCE_LIMITS, type TransactionKind } from "@/lib/finance/constants";
 import { formatMoney, parseMoneyInput } from "@/lib/finance/money";
 import {
@@ -168,6 +170,19 @@ export function TransactionForm({
     [data.descriptions, values.categoryId, values.description, descriptionFocused],
   );
   const dateHint = editing ? null : pastMonthHint(values.occurredOn, today);
+  // Spec 8 FT-BUDGET-03: where the chosen category stands against its budget
+  // (a new expense dated in the current month only; an edit's own amount is
+  // already in the spend).
+  const standing = !editing && values.kind === "expense" ? data.budgets.byCategory[values.categoryId] : undefined;
+  const budgetHint =
+    standing && values.occurredOn.startsWith(data.budgets.month)
+      ? budgetHintText(
+          data.categories.find((c) => c.id === values.categoryId)?.name ?? "This category",
+          standing.budgetMinor,
+          standing.spentMinor,
+          parsedMinor,
+        )
+      : null;
   // Editing a row from a past month: what the change does to the months after.
   const impact =
     original && parsedMinor !== null && parsedMinor !== 0 && /^\d{4}-\d{2}-\d{2}$/.test(values.occurredOn)
@@ -281,6 +296,10 @@ export function TransactionForm({
         return;
       }
       writeStored(ACCOUNT_STORAGE_KEY, values.accountId);
+      if (result.data.budget) {
+        const warn = result.data.budget.level === "over" ? toast.error : toast.warning;
+        warn(budgetWarningText(result.data.budget));
+      }
       const category = data.categories.find((c) => c.id === values.categoryId);
       const subcategory = data.categories.find((c) => c.id === values.subcategoryId);
       toast.success(
@@ -419,6 +438,11 @@ export function TransactionForm({
                 </div>
               ) : null}
               <FieldError id={id("category-error")} message={errors.categoryId ?? errors.subcategoryId} />
+              {budgetHint ? (
+                <p role="status" className={cn("text-xs text-muted-foreground", BUDGET_PCT_TEXT[budgetHint.level])}>
+                  {budgetHint.text}
+                </p>
+              ) : null}
             </div>
           )}
 

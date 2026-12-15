@@ -28,6 +28,8 @@ export type DockItem = {
   active?: boolean;
   // Tile classes for the active state, e.g. an accent's soft background.
   activeClassName?: string;
+  // A dot on the tile, with this as its spoken meaning ("Over budget").
+  badge?: string;
 } & ({ href: string; onSelect?: never } | { href?: never; onSelect: () => void });
 
 const BASE_SIZE = 42;
@@ -199,6 +201,12 @@ export function FloatingDock({
                 onAnimationEnd={() => setBouncing((current) => (current === item.key ? null : current))}
               >
                 <Icon className="size-[48%]" strokeWidth={1.9} />
+                {item.badge ? (
+                  <>
+                    <span aria-hidden className="absolute right-[18%] top-[18%] size-2 rounded-full bg-rose-500 ring-2 ring-background dark:bg-rose-400" />
+                    <span className="sr-only">{item.badge}</span>
+                  </>
+                ) : null}
               </span>
             );
             const select = () => {

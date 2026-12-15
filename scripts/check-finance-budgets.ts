@@ -9,7 +9,9 @@
 //   - clearing a budget that isn't there is not an error;
 //   - the Budgets page view carries the same budgets as the Overview's loader
 //     (so the totals match), and "Avg last 6 months" averages the six months
-//     before the viewed one.
+//     before the viewed one;
+//   - an expense that crosses 80% or 100% yields exactly one warning per
+//     crossing, the rail's over-budget flag follows the current month.
 // Works inside one temporary user (finance-budgets-<id>@example.invalid) whose
 // rows cascade away; it is deleted in `finally` even when a check fails.
 //
@@ -20,7 +22,7 @@ import { and, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { financeAccounts, financeBudgets, financeCategories, financeTransactions, user } from "@/lib/db/schema";
 import { getBudgetsForUser, getBudgetsViewForUser } from "@/lib/finance/budget-queries";
-import { summariseBudgets } from "@/lib/finance/budgets";
+import { budgetWarningFor, hasOverBudget, summariseBudgets } from "@/lib/finance/budgets";
 import { FinanceValidationError } from "@/lib/finance/errors";
 import { clearBudgetCore, setBudgetCore } from "@/lib/finance/mutations";
 
@@ -146,6 +148,30 @@ async function run(userId: string, strangerId: string) {
   report(travelOther?.suggestionMinor === 1_000_00, "travel's suggestion is its 6-month average", `got ${travelOther?.suggestionMinor}`);
   report(!view.others.some((item) => item.categoryId === snacks.id || item.categoryId === salary.id), "subcategories and income aren't offered a budget");
   report(view.isCurrentMonth, "2026-12 is the current month on 2026-12-14");
+
+  // --- Warnings ----------------------------------------------------------------
+  // Food: ₹9,000 budget, ₹6,000 spent in December.
+  const standing = async () => (await getBudgetsForUser(db, userId, "2026-12")).budgets.find((b) => b.categoryId === food.id)!;
+  const spend = async (amountMinor: number) => {
+    const before = await standing();
+    const warning = budgetWarningFor(before.name, before.budgetMinor, before.spentMinor, amountMinor);
+    await db.insert(financeTransactions).values({
+      userId,
+      kind: "expense",
+      accountId: bank.id,
+      categoryId: food.id,
+      amountMinor,
+      occurredOn: "2026-12-10",
+    });
+    return warning;
+  };
+  report((await spend(500_00)) === null, "₹6,500 of ₹9,000 (72%) gives no warning");
+  report((await spend(1_000_00))?.level === "warning", "crossing 80% warns once", "₹7,500 = 83%");
+  report((await spend(200_00)) === null, "staying between 80% and 100% doesn't warn again");
+  report((await spend(1_500_00))?.level === "over", "crossing 100% warns once", "₹9,200 = 102%");
+  report((await spend(300_00)) === null, "spending on while over doesn't warn again");
+  report(hasOverBudget((await getBudgetsForUser(db, userId, "2026-12")).budgets), "the rail flag is on while a category is over");
+  report(!hasOverBudget((await getBudgetsForUser(db, userId, "2026-11")).budgets), "…and off for a month with nothing over");
 }
 
 async function main() {

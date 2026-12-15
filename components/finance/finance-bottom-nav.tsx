@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { Ellipsis } from "lucide-react";
 
 import { FinanceMoreSheet } from "@/components/finance/finance-more-sheet";
+import { useFinanceShell } from "@/components/finance/finance-shell-context";
 import { useFinanceNavHref } from "@/components/finance/use-finance-nav-href";
 import { FloatingDock } from "@/components/floating-dock";
 import {
@@ -25,6 +26,7 @@ const moreItems = FINANCE_MORE_KEYS.map(getFinanceNavItem);
 export function FinanceBottomNav({ className }: { className?: string }) {
   const pathname = usePathname();
   const hrefFor = useFinanceNavHref();
+  const { overBudget } = useFinanceShell();
   const [moreOpen, setMoreOpen] = React.useState(false);
   const moreActive = moreItems.some((item) => isFinanceNavItemActive(item, pathname));
 
@@ -41,6 +43,7 @@ export function FinanceBottomNav({ className }: { className?: string }) {
             href: hrefFor(item),
             active: isFinanceNavItemActive(item, pathname),
             activeClassName: FINANCE_ACCENT_CLASSES[item.accent].soft,
+            badge: item.key === "budgets" && overBudget ? "Over budget" : undefined,
           })),
           {
             key: "more",

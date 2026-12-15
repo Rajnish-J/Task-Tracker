@@ -59,7 +59,10 @@ import {
 import { getFinanceUserId } from "@/lib/finance/session";
 import { getCarryForwardExplanation as loadCarryForwardExplanation, getTransactionsPage } from "@/lib/finance/data";
 import type { CarryForwardExplanation } from "@/lib/finance/carry-forward";
-import { isMonthKey } from "@/lib/finance/month";
+import { budgetWarningFor, type BudgetWarning } from "@/lib/finance/budgets";
+import { getBudgetsForUser } from "@/lib/finance/budget-queries";
+import { db } from "@/lib/db";
+import { currentMonth, isMonthKey, type MonthKey } from "@/lib/finance/month";
 import { decodeCursor, paramsFromSearch, parseTransactionFilters } from "@/lib/finance/transaction-filters";
 import type { TransactionPage } from "@/lib/finance/transaction-queries";
 import { createFinanceUndoToken, verifyFinanceUndoToken } from "@/lib/finance/undo-token";
@@ -178,15 +181,34 @@ export type TransactionFormInput = {
   description?: string;
 };
 
-export async function addTransaction(input: TransactionFormInput): Promise<FinanceActionResult<{ id: string }>> {
+export type AddTransactionResult = {
+  id: string;
+  // Set when an expense in the current month moved its category's budget past
+  // 80% or 100% (spec 8 FT-BUDGET-03); never for past months.
+  budget?: BudgetWarning;
+};
+
+export async function addTransaction(input: TransactionFormInput): Promise<FinanceActionResult<AddTransactionResult>> {
   const userId = await getFinanceUserId();
   const today = await getHealthToday();
   const parsed = transactionSchema(today).safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
-    const result = await createTransactionCore(userId, toTransactionInput(parsed.data));
+    const transaction = toTransactionInput(parsed.data);
+    // Only a current-month expense can cross a budget; read the standing
+    // before the insert so the warning is about this save, not an earlier one.
+    const month = currentMonth(today);
+    const watched =
+      transaction.kind === "expense" && transaction.occurredOn.startsWith(month)
+        ? await budgetStanding(userId, month, transaction.categoryId)
+        : null;
+    const result = await createTransactionCore(userId, transaction);
     revalidateFinance();
-    return { ok: true, data: result };
+    const budget =
+      watched && transaction.kind === "expense"
+        ? (budgetWarningFor(watched.name, watched.budgetMinor, watched.spentMinor, transaction.amountMinor) ?? undefined)
+        : undefined;
+    return { ok: true, data: budget ? { ...result, budget } : result };
   } catch (error) {
     return fromMutationError(error);
   }
@@ -205,6 +227,19 @@ export async function updateTransaction(
     return { ok: true, data: result };
   } catch (error) {
     return fromMutationError(error);
+  }
+}
+
+// The category's budget and spend this month, or null when it has no budget.
+// A failed read never blocks the save: the warning is skipped.
+async function budgetStanding(userId: string, month: MonthKey, categoryId: string) {
+  try {
+    const { budgets } = await getBudgetsForUser(db, userId, month);
+    const found = budgets.find((budget) => budget.categoryId === categoryId);
+    return found ? { name: found.name, budgetMinor: found.budgetMinor, spentMinor: found.spentMinor } : null;
+  } catch (error) {
+    console.error("[finance] budget standing failed", error);
+    return null;
   }
 }
 

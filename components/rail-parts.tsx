@@ -42,12 +42,15 @@ export function RailNavLink({
   icon: Icon,
   active,
   accent,
+  badge,
 }: {
   href: string;
   label: string;
   icon: LucideIcon;
   active: boolean;
   accent: { soft: string; solid: string };
+  // A dot on the icon, with this as its spoken meaning ("Over budget").
+  badge?: string;
 }) {
   const expanded = useRailExpanded();
 
@@ -68,7 +71,13 @@ export function RailNavLink({
             active ? "scale-y-100 opacity-100" : "scale-y-0 opacity-0",
           )}
         />
-        <Icon className="size-5 shrink-0" />
+        <span className="relative flex shrink-0">
+          <Icon className="size-5" />
+          {badge ? (
+            <span className="absolute -right-0.5 -top-0.5 size-2 rounded-full bg-rose-500 ring-2 ring-background dark:bg-rose-400" />
+          ) : null}
+        </span>
+        {badge ? <span className="sr-only">{badge}</span> : null}
         {expanded ? <span className="truncate">{label}</span> : null}
       </Link>
     </RailTooltip>

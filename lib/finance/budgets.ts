@@ -276,3 +276,62 @@ export function applyBudgetEdit(row: ResolvedBudget, edit: BudgetEdit): Resolved
     pct: (row.spentMinor / budgetMinor) * 100,
   };
 }
+
+// ---------------------------------------------------------------------------
+// Overspend warnings (spec 8 FT-BUDGET-03)
+// ---------------------------------------------------------------------------
+
+const LEVEL_RANK: Record<BudgetLevel, number> = { neutral: 0, warning: 1, over: 2 };
+
+// The level a change from `beforePct` to `afterPct` newly reaches, or null when
+// it stays where it was (or goes down). A save warns only on the crossing into
+// 80% or into over 100%, so each category warns once per level, not on every
+// expense after it.
+export function crossedBudgetLevel(beforePct: number, afterPct: number): Exclude<BudgetLevel, "neutral"> | null {
+  const before = budgetLevel(beforePct);
+  const after = budgetLevel(afterPct);
+  if (LEVEL_RANK[after] <= LEVEL_RANK[before]) return null;
+  return after === "neutral" ? null : after;
+}
+
+export type BudgetWarning = { categoryName: string; level: "warning" | "over"; pct: number };
+
+export function budgetWarningText(warning: BudgetWarning): string {
+  const pct = Math.round(warning.pct);
+  return warning.level === "over"
+    ? `Over budget: ${warning.categoryName} is at ${pct}% of its monthly budget.`
+    : `${warning.categoryName} has used ${pct}% of its monthly budget.`;
+}
+
+// The warning for adding `addedMinor` to a category that has spent
+// `spentMinor` of `budgetMinor`, or null when it doesn't cross a threshold.
+export function budgetWarningFor(
+  categoryName: string,
+  budgetMinor: number,
+  spentMinor: number,
+  addedMinor: number,
+): BudgetWarning | null {
+  if (budgetMinor <= 0) return null;
+  const before = (spentMinor / budgetMinor) * 100;
+  const after = ((spentMinor + addedMinor) / budgetMinor) * 100;
+  const level = crossedBudgetLevel(before, after);
+  return level ? { categoryName, level, pct: after } : null;
+}
+
+// "Food: ₹6,200 of ₹8,000 used · this makes it 84%". Without an amount yet
+// it just states where the category stands.
+export function budgetHintText(
+  categoryName: string,
+  budgetMinor: number,
+  spentMinor: number,
+  addedMinor: number | null,
+): { text: string; level: BudgetLevel } {
+  const base = `${categoryName}: ${formatMoney(spentMinor)} of ${formatMoney(budgetMinor)} used`;
+  if (addedMinor === null || addedMinor <= 0) return { text: base, level: budgetLevel((spentMinor / budgetMinor) * 100) };
+  const after = ((spentMinor + addedMinor) / budgetMinor) * 100;
+  return { text: `${base} · this makes it ${Math.round(after)}%`, level: budgetLevel(after) };
+}
+
+export function hasOverBudget(budgets: readonly ResolvedBudget[]): boolean {
+  return budgets.some((budget) => budgetLevel(budget.pct) === "over");
+}

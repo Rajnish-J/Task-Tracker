@@ -48,6 +48,9 @@ export type TransactionFormData = {
   // Up to 6 most frequent combinations of the last 60 days.
   recent: RecentCombo[];
   defaultAccountId: string | null;
+  // The current month's budgets by category, for the budget hint (spec 8
+  // FT-BUDGET-03). `month` is that month, so the form only hints for dates in it.
+  budgets: { month: MonthKey; byCategory: Record<string, { budgetMinor: number; spentMinor: number }> };
 };
 
 // Top-level categories of a kind, most used in the last 90 days first, then in

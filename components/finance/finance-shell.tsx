@@ -17,6 +17,7 @@ export function FinanceShell({
   user,
   unreadCount,
   today,
+  overBudget,
   formData,
   defaultRailOpen = true,
   children,
@@ -24,6 +25,7 @@ export function FinanceShell({
   user: FinanceShellUser;
   unreadCount: number;
   today: string;
+  overBudget: boolean;
   // What the add / edit transaction dialog offers (accounts, categories, …).
   formData: TransactionFormData;
   // The saved sidebar state (the `sidebar_state` cookie), so a reload keeps it.
@@ -31,7 +33,7 @@ export function FinanceShell({
   children: React.ReactNode;
 }) {
   return (
-    <FinanceShellProvider user={user} unreadCount={unreadCount} today={today}>
+    <FinanceShellProvider user={user} unreadCount={unreadCount} today={today} overBudget={overBudget}>
       <TransactionDialogProvider data={formData}>
       <SidebarProvider defaultOpen={defaultRailOpen} className="relative isolate flex-col bg-background">
         <GlowBackdrop tone="finance" />
