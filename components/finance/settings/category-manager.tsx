@@ -2,11 +2,29 @@
 
 import { useRouter } from "next/navigation";
 import * as React from "react";
-import { ChevronRight, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import {
+  closestCenter,
+  DndContext,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { Archive, ArchiveRestore, ChevronRight, GripVertical, MoreHorizontal, Merge, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
-import { deleteCategory } from "@/app/finance-actions";
+import { archiveCategory, deleteCategory, reorderCategories, unarchiveCategory } from "@/app/finance-actions";
 import { CategoryDialog, type CategoryDialogTarget } from "@/components/finance/settings/category-dialog";
+import { MergeCategoryDialog } from "@/components/finance/settings/merge-category-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -48,9 +66,68 @@ export function CategoryManager({ nodes }: { nodes: CategoryNode[] }) {
   const [expanded, setExpanded] = React.useState<ReadonlySet<string>>(new Set());
   const [dialog, setDialog] = React.useState<CategoryDialogTarget | null>(null);
   const [deleting, setDeleting] = React.useState<CategoryNode | null>(null);
+  const [merging, setMerging] = React.useState<CategoryNode | null>(null);
+  const router = useRouter();
 
-  const top = nodes.filter((node) => node.kind === kind && node.parentId === null);
-  const childrenOf = (id: string) => nodes.filter((node) => node.parentId === id);
+  // The order shown while a drag is being saved; the server's list takes over
+  // once it comes back.
+  const [order, setOrder] = React.useState<Record<string, string[]>>({});
+  const [seen, setSeen] = React.useState(nodes);
+  if (seen !== nodes) {
+    setSeen(nodes);
+    setOrder({});
+  }
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
+
+  // A sibling list in the saved order (`nodes` arrives sorted), or the order
+  // being saved after a drag.
+  const siblings = (groupKey: string, list: CategoryNode[]) => {
+    const pending = order[groupKey];
+    if (!pending) return list;
+    const byId = new Map(list.map((node) => [node.id, node]));
+    return pending.map((id) => byId.get(id)).filter((node): node is CategoryNode => node !== undefined);
+  };
+  const top = siblings(
+    `top-${kind}`,
+    nodes.filter((node) => node.kind === kind && node.parentId === null),
+  );
+  const childrenOf = (id: string) =>
+    siblings(
+      `sub-${id}`,
+      nodes.filter((node) => node.parentId === id),
+    );
+
+  async function handleDragEnd(groupKey: string, list: CategoryNode[], event: DragEndEvent) {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const ids = list.map((node) => node.id);
+    const next = arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id)));
+    setOrder((current) => ({ ...current, [groupKey]: next }));
+    const result = await reorderCategories({ orderedIds: next });
+    if (!result.ok) {
+      setOrder((current) => {
+        const copy = { ...current };
+        delete copy[groupKey];
+        return copy;
+      });
+      toast.error(result.message);
+      return;
+    }
+    router.refresh();
+  }
+
+  async function toggleArchive(node: CategoryNode) {
+    const result = node.archived ? await unarchiveCategory({ id: node.id }) : await archiveCategory({ id: node.id });
+    if (!result.ok) {
+      toast.error(result.message);
+      return;
+    }
+    toast.success(node.archived ? `${node.name} restored` : `${node.name} archived`);
+    router.refresh();
+  }
 
   function toggle(id: string) {
     setExpanded((current) => {
@@ -73,6 +150,16 @@ export function CategoryManager({ nodes }: { nodes: CategoryNode[] }) {
     };
   }
 
+  function rowActions(node: CategoryNode, canAddSub: boolean): RowActions {
+    return {
+      onEdit: () => setDialog(editTarget(node)),
+      onAddSub: canAddSub ? () => setDialog({ mode: "create", kind, parent: { id: node.id, name: node.name } }) : undefined,
+      onMerge: () => setMerging(node),
+      onArchive: () => toggleArchive(node),
+      onDelete: () => setDeleting(node),
+    };
+  }
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -91,41 +178,56 @@ export function CategoryManager({ nodes }: { nodes: CategoryNode[] }) {
       </div>
 
       <Card className="bg-card/80 backdrop-blur">
-        <CardContent className="divide-y p-0">
+        <CardContent className="p-0">
           {top.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-muted-foreground">
               No {CATEGORY_KIND_LABELS[kind].toLowerCase()} categories yet.
             </p>
           ) : (
-            top.map((node) => {
-              const children = childrenOf(node.id);
-              const open = expanded.has(node.id);
-              return (
-                <div key={node.id}>
-                  <Row
-                    node={node}
-                    expandable={children.length > 0}
-                    open={open}
-                    subCount={children.length}
-                    onToggle={() => toggle(node.id)}
-                    onEdit={() => setDialog(editTarget(node))}
-                    onAddSub={() => setDialog({ mode: "create", kind, parent: { id: node.id, name: node.name } })}
-                    onDelete={() => setDeleting(node)}
-                  />
-                  {open
-                    ? children.map((child) => (
+            <SortableGroup
+              id={`finance-categories-${kind}`}
+              ids={top.map((node) => node.id)}
+              sensors={sensors}
+              onDragEnd={(event) => handleDragEnd(`top-${kind}`, top, event)}
+            >
+              {top.map((node) => {
+                const children = childrenOf(node.id);
+                const open = expanded.has(node.id);
+                return (
+                  <SortableRow key={node.id} id={node.id} className="border-b last:border-b-0">
+                    {(handle) => (
+                      <>
                         <Row
-                          key={child.id}
-                          node={child}
-                          nested
-                          onEdit={() => setDialog(editTarget(child))}
-                          onDelete={() => setDeleting(child)}
+                          node={node}
+                          handle={handle}
+                          expandable={children.length > 0}
+                          open={open}
+                          subCount={children.length}
+                          onToggle={() => toggle(node.id)}
+                          actions={rowActions(node, true)}
                         />
-                      ))
-                    : null}
-                </div>
-              );
-            })
+                        {open ? (
+                          <SortableGroup
+                            id={`finance-subcategories-${node.id}`}
+                            ids={children.map((child) => child.id)}
+                            sensors={sensors}
+                            onDragEnd={(event) => handleDragEnd(`sub-${node.id}`, children, event)}
+                          >
+                            {children.map((child) => (
+                              <SortableRow key={child.id} id={child.id}>
+                                {(childHandle) => (
+                                  <Row node={child} nested handle={childHandle} actions={rowActions(child, false)} />
+                                )}
+                              </SortableRow>
+                            ))}
+                          </SortableGroup>
+                        ) : null}
+                      </>
+                    )}
+                  </SortableRow>
+                );
+              })}
+            </SortableGroup>
           )}
         </CardContent>
       </Card>
@@ -142,7 +244,24 @@ export function CategoryManager({ nodes }: { nodes: CategoryNode[] }) {
           key={deleting.id}
           node={deleting}
           subCount={childrenOfCount(nodes, deleting.id)}
+          onMerge={() => {
+            setDeleting(null);
+            setMerging(deleting);
+          }}
+          onArchive={() => {
+            const node = deleting;
+            setDeleting(null);
+            void toggleArchive(node);
+          }}
           onOpenChange={(open) => !open && setDeleting(null)}
+        />
+      ) : null}
+      {merging ? (
+        <MergeCategoryDialog
+          key={merging.id}
+          from={merging}
+          nodes={nodes}
+          onOpenChange={(open) => !open && setMerging(null)}
         />
       ) : null}
     </div>
@@ -153,29 +272,92 @@ function childrenOfCount(nodes: CategoryNode[], id: string): number {
   return nodes.filter((node) => node.parentId === id).length;
 }
 
+type RowActions = {
+  onEdit: () => void;
+  onAddSub?: () => void;
+  onMerge: () => void;
+  onArchive: () => void;
+  onDelete: () => void;
+};
+
+type DragHandle = React.ComponentProps<"button">;
+
+function SortableGroup({
+  id,
+  ids,
+  sensors,
+  onDragEnd,
+  children,
+}: {
+  id: string;
+  ids: string[];
+  sensors: ReturnType<typeof useSensors>;
+  onDragEnd: (event: DragEndEvent) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <DndContext id={id} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        {children}
+      </SortableContext>
+    </DndContext>
+  );
+}
+
+// A draggable row: `children` receives the props for its grip button.
+function SortableRow({
+  id,
+  className,
+  children,
+}: {
+  id: string;
+  className?: string;
+  children: (handle: DragHandle) => React.ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.6 : undefined,
+    position: isDragging ? "relative" : undefined,
+    zIndex: isDragging ? 10 : undefined,
+  };
+  return (
+    <div ref={setNodeRef} style={style} className={cn("bg-card", className)}>
+      {children({ ...attributes, ...listeners } as DragHandle)}
+    </div>
+  );
+}
+
 function Row({
   node,
+  handle,
   nested = false,
   expandable = false,
   open = false,
   subCount = 0,
   onToggle,
-  onEdit,
-  onAddSub,
-  onDelete,
+  actions,
 }: {
   node: CategoryNode;
+  handle: DragHandle;
   nested?: boolean;
   expandable?: boolean;
   open?: boolean;
   subCount?: number;
   onToggle?: () => void;
-  onEdit: () => void;
-  onAddSub?: () => void;
-  onDelete: () => void;
+  actions: RowActions;
 }) {
   return (
-    <div className={cn("flex items-center gap-2 px-3 py-2.5", nested && "bg-muted/30 pl-10")}>
+    <div className={cn("flex items-center gap-2 px-3 py-2.5", nested && "bg-muted/30 pl-8", node.archived && "opacity-60")}>
+      <button
+        type="button"
+        aria-label={`Drag to reorder ${node.name}`}
+        {...handle}
+        className="flex size-7 shrink-0 cursor-grab touch-none items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 active:cursor-grabbing"
+      >
+        <GripVertical className="size-4" />
+      </button>
       {nested ? null : (
         <button
           type="button"
@@ -217,19 +399,27 @@ function Row({
         <DropdownMenuContent align="end" className="w-52">
           <DropdownMenuGroup>
             <DropdownMenuLabel>{node.name}</DropdownMenuLabel>
-            <DropdownMenuItem onClick={onEdit}>
+            <DropdownMenuItem onClick={actions.onEdit}>
               <Pencil />
               Edit
             </DropdownMenuItem>
-            {onAddSub ? (
-              <DropdownMenuItem onClick={onAddSub}>
+            {actions.onAddSub ? (
+              <DropdownMenuItem onClick={actions.onAddSub}>
                 <Plus />
                 Add subcategory
               </DropdownMenuItem>
             ) : null}
+            <DropdownMenuItem onClick={actions.onMerge}>
+              <Merge />
+              Merge into…
+            </DropdownMenuItem>
+            <DropdownMenuItem onClick={actions.onArchive}>
+              {node.archived ? <ArchiveRestore /> : <Archive />}
+              {node.archived ? "Restore" : "Archive"}
+            </DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
-          <DropdownMenuItem variant="destructive" onClick={onDelete}>
+          <DropdownMenuItem variant="destructive" onClick={actions.onDelete}>
             <Trash2 />
             Delete
           </DropdownMenuItem>
@@ -242,10 +432,14 @@ function Row({
 function DeleteCategoryDialog({
   node,
   subCount,
+  onMerge,
+  onArchive,
   onOpenChange,
 }: {
   node: CategoryNode;
   subCount: number;
+  onMerge: () => void;
+  onArchive: () => void;
   onOpenChange: (open: boolean) => void;
 }) {
   const router = useRouter();
@@ -285,7 +479,18 @@ function DeleteCategoryDialog({
         </DialogHeader>
         <DialogFooter>
           <DialogClose render={<Button type="button" variant="outline" />}>{blocked ? "Close" : "Cancel"}</DialogClose>
-          {blocked ? null : (
+          {blocked ? (
+            <>
+              {node.archived ? null : (
+                <Button type="button" variant="secondary" onClick={onArchive}>
+                  Archive instead
+                </Button>
+              )}
+              <Button type="button" onClick={onMerge}>
+                Merge into…
+              </Button>
+            </>
+          ) : (
             <Button type="button" variant="destructive" disabled={pending} onClick={confirm}>
               {pending ? "Deleting…" : "Delete"}
             </Button>

@@ -7,10 +7,24 @@ import { createId } from "@paralleldrive/cuid2";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { financeAccounts, financeCategories, financeSettings, financeTransactions, user } from "@/lib/db/schema";
+import {
+  financeAccounts,
+  financeBudgets,
+  financeCategories,
+  financeCategoryMappings,
+  financeSettings,
+  financeTransactions,
+  user,
+} from "@/lib/db/schema";
+import { getLedgerForUser } from "@/lib/finance/ledger-queries";
 import { DEFAULT_CATEGORIES, categoryKey } from "@/lib/finance/default-categories";
 import { FinanceValidationError } from "@/lib/finance/errors";
 import {
+  archiveCategoryCore,
+  mergeCategoriesCore,
+  previewMergeCategoriesCore,
+  reorderCategoriesCore,
+  unarchiveCategoryCore,
   createCategoryCore,
   createCategoryInlineCore,
   deleteCategoryCore,
@@ -21,6 +35,7 @@ import {
   completeFinanceSetupCore,
   createTransactionCore,
   deleteAllFinanceDataCore,
+  setBudgetCore,
   updateFinanceSettingsCore,
 } from "@/lib/finance/mutations";
 import { categorySchema, completeSetupSchema, deleteAllDataSchema, updateSettingsSchema } from "@/lib/finance/schemas";
@@ -199,10 +214,108 @@ async function categoriesSection(userId: string) {
   report(stranger?.code === "not_found", "another user's category is not found");
 }
 
+async function mergeSection(userId: string) {
+  const all = () => db.select().from(financeCategories).where(eq(financeCategories.userId, userId));
+  const byName = async (name: string, parentName?: string) => {
+    const rows = await all();
+    const parent = parentName ? rows.find((row) => row.name === parentName && row.parentId === null) : undefined;
+    return rows.find((row) => row.name === name && row.parentId === (parent?.id ?? null) && row.kind === "expense")!;
+  };
+  const bank = (await db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)))[0];
+  const CURRENT = "2026-12";
+  const totals = async () => {
+    const ledger = await getLedgerForUser(db, userId, { from: "2026-10", to: CURRENT, currentMonth: CURRENT });
+    return JSON.stringify(ledger.total);
+  };
+
+  const fitness = await byName("Fitness");
+  const health = await byName("Health");
+  const gym = await byName("Gym fee", "Fitness");
+  const diet = await byName("Diet", "Fitness");
+  const medicine = await byName("Medicine", "Health");
+  const healthGeneral = await byName("General", "Health");
+  const add = (category: typeof fitness, sub: typeof gym | null, day: string, minor: number) =>
+    createTransactionCore(userId, { kind: "expense", accountId: bank.id, occurredOn: day, amountMinor: minor, categoryId: category.id, subcategoryId: sub?.id, description: "merge check" });
+  await add(fitness, gym, "2026-11-05", 1500_00);
+  await add(fitness, diet, "2026-11-20", 700_00);
+  await add(health, healthGeneral, "2026-12-01", 300_00);
+  await add(health, medicine, "2026-12-02", 120_00);
+  await setBudgetCore(userId, { categoryId: fitness.id, scope: "default", month: null, amountMinor: 3000_00 });
+  await setBudgetCore(userId, { categoryId: health.id, scope: "default", month: null, amountMinor: 5000_00 });
+  await setBudgetCore(userId, { categoryId: fitness.id, scope: "month", month: "2026-11", amountMinor: 900_00 });
+  await db.insert(financeCategoryMappings).values({ userId, kind: "expense", sourceCategoryNormalized: "gym", categoryId: fitness.id, subcategoryId: gym.id });
+
+  // --- Refusals -----------------------------------------------------------------
+  const incomeRow = (await all()).find((row) => row.kind === "income" && row.parentId === null)!;
+  report((await rejects(mergeCategoriesCore(userId, { fromId: fitness.id, intoId: fitness.id, confirmBudgets: true }))) !== null, "merging into itself is refused");
+  report((await rejects(mergeCategoriesCore(userId, { fromId: fitness.id, intoId: incomeRow.id, confirmBudgets: true }))) !== null, "merging across kinds is refused");
+  report((await rejects(mergeCategoriesCore(userId, { fromId: fitness.id, intoId: gym.id, confirmBudgets: true }))) !== null, "merging into its own subcategory is refused");
+  report((await rejects(mergeCategoriesCore(userId, { fromId: `x${createId()}`, intoId: health.id, confirmBudgets: true })))?.code === "not_found", "a missing or foreign category is not found");
+
+  // --- Preview and confirmation ----------------------------------------------------------
+  const preview = await previewMergeCategoriesCore(userId, fitness.id, health.id);
+  report(preview.transactions === 2 && preview.mappings === 1, "the preview counts transactions and mappings", JSON.stringify(preview));
+  report(preview.budgetConflicts.length === 1 && preview.budgetConflicts[0].totalMinor === 8000_00 && preview.budgetsMoved === 1, "…and shows the budget that adds up and the one that moves");
+  report(preview.subcategoriesMoved === 3 && preview.subcategoriesMerged === 0, "…and the subcategories that move", `${preview.subcategoriesMoved} moved`);
+  const unconfirmed = await rejects(mergeCategoriesCore(userId, { fromId: fitness.id, intoId: health.id, confirmBudgets: false }));
+  report(unconfirmed?.fieldErrors.confirmBudgets !== undefined, "a budget conflict needs confirmation");
+  report((await all()).some((row) => row.id === fitness.id), "…and an unconfirmed merge changes nothing");
+
+  // --- Merge: totals never change ---------------------------------------------------------
+  const before = await totals();
+  await mergeCategoriesCore(userId, { fromId: fitness.id, intoId: health.id, confirmBudgets: true });
+  const after = await totals();
+  report(before === after, "merging leaves every month's income, spent and carried forward unchanged");
+  report(!(await all()).some((row) => row.id === fitness.id), "the merged category is deleted");
+  const rows = await db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId));
+  report(rows.filter((row) => row.categoryId === health.id).length >= 4 && rows.every((row) => row.categoryId !== fitness.id), "its transactions now belong to the target");
+  const gymNow = (await all()).find((row) => row.id === gym.id)!;
+  report(gymNow.parentId === health.id, "its subcategories move under the target");
+  const budgets = await db.select().from(financeBudgets).where(eq(financeBudgets.userId, userId));
+  const healthDefault = budgets.find((row) => row.categoryId === health.id && row.month === null);
+  const healthNov = budgets.find((row) => row.categoryId === health.id && row.month === "2026-11-01");
+  report(healthDefault?.amountMinor === 8000_00, "budgets on both sides add up", String(healthDefault?.amountMinor));
+  report(healthNov?.amountMinor === 900_00, "a budget only the merged category had moves over");
+  const mapping = (await db.select().from(financeCategoryMappings).where(eq(financeCategoryMappings.userId, userId)))[0];
+  report(mapping?.categoryId === health.id && mapping.subcategoryId === gym.id, "saved import mappings follow the merge");
+
+  // --- Subcategory merges -------------------------------------------------------------------
+  await mergeCategoriesCore(userId, { fromId: diet.id, intoId: medicine.id });
+  const afterSub = await db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId));
+  report(afterSub.every((row) => row.subcategoryId !== diet.id) && afterSub.some((row) => row.subcategoryId === medicine.id && row.occurredOn === "2026-11-20"), "a subcategory merged into another moves its rows");
+  await mergeCategoriesCore(userId, { fromId: gym.id, intoId: health.id });
+  const plain = (await db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId))).find((row) => row.occurredOn === "2026-11-05")!;
+  report(plain.categoryId === health.id && plain.subcategoryId === null, "a subcategory merged into a category leaves its rows with no subcategory");
+  report((await totals()) === after, "…and totals are still unchanged");
+
+  // --- Reorder ---------------------------------------------------------------------------------
+  const expenseTop = (await all()).filter((row) => row.kind === "expense" && row.parentId === null).sort((a, b) => a.sortOrder - b.sortOrder);
+  const reversed = [...expenseTop].reverse().map((row) => row.id);
+  await reorderCategoriesCore(userId, reversed);
+  const reordered = (await all()).filter((row) => row.kind === "expense" && row.parentId === null).sort((a, b) => a.sortOrder - b.sortOrder);
+  report(reordered.map((row) => row.id).join() === reversed.join(), "reordering saves the new order");
+  const mixed = await rejects(reorderCategoriesCore(userId, [expenseTop[0].id, incomeRow.id]));
+  report(mixed !== null, "reordering across lists is refused");
+  report((await rejects(reorderCategoriesCore(userId, [expenseTop[0].id, `x${createId()}`])))?.code === "not_found", "reordering another user's category is refused");
+
+  // --- Archive -----------------------------------------------------------------------------------
+  const travel = await byName("Travel");
+  const travelSub = await byName("Gifts", "Travel");
+  await archiveCategoryCore(userId, travel.id);
+  const archived = (await all()).filter((row) => row.id === travel.id || row.parentId === travel.id);
+  report(archived.every((row) => row.archivedAt !== null), "archiving a category archives its subcategories too");
+  report((await db.select().from(financeCategories).where(eq(financeCategories.id, travel.id)))[0] !== undefined, "an archived category stays in the table for history");
+  const subFirst = await rejects(unarchiveCategoryCore(userId, travelSub.id));
+  report(subFirst !== null, "a subcategory can't be restored before its category");
+  await unarchiveCategoryCore(userId, travel.id);
+  report((await all()).filter((row) => row.id === travel.id || row.parentId === travel.id).every((row) => row.archivedAt === null), "restoring brings the category and its subcategories back");
+}
+
 async function run(userId: string, otherUserId: string) {
   await setupSection(userId);
   await settingsSection(userId, otherUserId);
   await categoriesSection(userId);
+  await mergeSection(userId);
   // The export section is added with its commit.
 }
 

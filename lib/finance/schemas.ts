@@ -625,6 +625,28 @@ export type InlineCategoryValues = z.output<typeof inlineCategorySchema>;
 
 export const categoryIdSchema = z.object({ id: financeIdSchema });
 
+export const mergeCategoriesSchema = z.object({
+  fromId: financeIdSchema,
+  intoId: z
+    .string({ error: "Choose the category to merge into." })
+    .trim()
+    .min(1, "Choose the category to merge into.")
+    .pipe(financeIdSchema),
+  // The person has seen that budgets on both sides will be added together.
+  confirmBudgets: z.boolean().optional().default(false),
+});
+export type MergeCategoriesValues = z.input<typeof mergeCategoriesSchema>;
+
+export const previewMergeSchema = mergeCategoriesSchema.pick({ fromId: true, intoId: true });
+
+export const reorderCategoriesSchema = z.object({
+  orderedIds: z
+    .array(financeIdSchema, { error: "Choose the categories to reorder." })
+    .min(1, "Choose the categories to reorder.")
+    .max(200, "Too many categories.")
+    .refine((ids) => new Set(ids).size === ids.length, "Each category can appear once."),
+});
+
 // ---------------------------------------------------------------------------
 // Budgets (spec 8 FT-BUDGET-01)
 // ---------------------------------------------------------------------------
