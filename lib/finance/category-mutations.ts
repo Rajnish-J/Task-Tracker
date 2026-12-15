@@ -36,7 +36,7 @@ function isUniqueViolation(error: unknown): boolean {
 }
 
 function duplicateNameError(name: string): FinanceValidationError {
-  return financeFieldError("invalid", "name", `You already have a category named ${name} here.`);
+  return financeFieldError("conflict", "name", `You already have a category named ${name} here.`);
 }
 
 export type OwnCategory = {
@@ -157,7 +157,7 @@ export async function createCategoryInlineCore(userId: string, values: InlineCat
       const existing = await findSibling(tx, userId, values.kind, values.parentId, values.name);
       if (existing) {
         if (existing.archivedAt) {
-          throw financeFieldError("invalid", "name", `${existing.name} is archived. Restore it in Settings → Categories.`);
+          throw financeFieldError("archived", "name", `${existing.name} is archived. Restore it in Settings → Categories.`);
         }
         return { id: existing.id };
       }
@@ -243,7 +243,7 @@ export async function deleteCategoryCore(userId: string, id: string): Promise<vo
     const used = describeUsage(references);
     if (used) {
       throw new FinanceValidationError(
-        "invalid",
+        "in_use",
         `${category.name} is used by ${used}. Merge it into another category, or archive it to hide it from pickers.`,
       );
     }

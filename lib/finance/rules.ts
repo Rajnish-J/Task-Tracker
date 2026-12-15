@@ -45,7 +45,7 @@ export function assertNotArchived(
 ): void {
   if (row.archivedAt && options.forNew) {
     throw financeFieldError(
-      "invalid",
+      "archived",
       options.field,
       `That ${options.noun} is archived. Choose another or restore it first.`,
     );

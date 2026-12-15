@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 
 import {
+  mapDatabaseError,
   toFinanceActionFailure,
   unknownFinanceFailure,
   type FinanceActionFailure,
@@ -131,8 +132,10 @@ function invalid(fieldErrors: FinanceFieldErrors, message = "Check the highlight
 function fromMutationError(error: unknown): FinanceActionFailure {
   unstable_rethrow(error);
   // A file the importer can't read: the message is written for the uploader.
-  if (error instanceof ImportError) return invalid({ file: error.message }, error.message);
-  const failure = toFinanceActionFailure(error);
+  if (error instanceof ImportError) {
+    return { ok: false, code: "import_file", fieldErrors: { file: error.message }, message: error.message };
+  }
+  const failure = toFinanceActionFailure(error) ?? toFinanceActionFailure(mapDatabaseError(error));
   if (failure) return failure;
   console.error("[finance] server action failed", error);
   return unknownFinanceFailure();
@@ -403,7 +406,7 @@ export async function undoDeleteTransactions(input: { token: string }): Promise<
   const parsed = undoDeleteSchema.safeParse(input);
   const payload = parsed.success ? verifyFinanceUndoToken(parsed.data.token, userId, undoSecret()) : null;
   if (!payload) {
-    return { ok: false, code: "invalid", fieldErrors: {}, message: "Undo is no longer available." };
+    return { ok: false, code: "undo_expired", fieldErrors: {}, message: "Undo is no longer available." };
   }
   try {
     const result = await restoreTransactionsCore(userId, payload.rows);

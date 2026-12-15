@@ -246,7 +246,7 @@ export async function postOccurrenceCore(
       throw new FinanceValidationError("not_found", "The item's account no longer exists.");
     }
     if (accounts.some((account) => account.archivedAt)) {
-      throw new FinanceValidationError("invalid", "The item's account is archived. Restore it or edit the item first.");
+      throw new FinanceValidationError("archived", "The item's account is archived. Restore it or edit the item first.");
     }
 
     const occurrenceId = await claimOccurrence(tx, userId, values, "posted");
@@ -795,7 +795,7 @@ export async function bulkUpdateTransactionsCore(userId: string, patch: BulkUpda
 const ACCOUNT_GONE = "That account no longer exists.";
 
 function duplicateNameError(name: string) {
-  return financeFieldError("invalid", "name", `You already have an account named ${name}`);
+  return financeFieldError("conflict", "name", `You already have an account named ${name}`);
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -975,7 +975,7 @@ export async function deleteAccountCore(userId: string, accountId: string): Prom
     const used = Number(transactions);
     if (used > 0) {
       throw new FinanceValidationError(
-        "invalid",
+        "in_use",
         `This account has ${plural(used, "transaction")}. Archive it instead, or move them to another account.`,
       );
     }
@@ -990,7 +990,7 @@ export async function deleteAccountCore(userId: string, accountId: string): Prom
       );
     if (Number(rules) > 0) {
       throw new FinanceValidationError(
-        "invalid",
+        "in_use",
         `This account is used by ${plural(Number(rules), "recurring item")}. Archive it instead, or change those items first.`,
       );
     }
@@ -1015,7 +1015,7 @@ export async function moveAccountTransactionsCore(
     const from = await loadOwnAccount(tx, userId, fromId);
     const to = await loadOwnAccount(tx, userId, toId);
     if (to.archivedAt) {
-      throw financeFieldError("invalid", "toAccountId", "That account is archived. Choose another or restore it first.");
+      throw financeFieldError("archived", "toAccountId", "That account is archived. Choose another or restore it first.");
     }
     const clashing = await tx
       .select({
@@ -1099,7 +1099,7 @@ async function assertBudgetCategory(executor: LedgerExecutor, userId: string, ca
     throw financeFieldError("invalid", "categoryId", "Budgets are set on top-level expense categories.");
   }
   if (category.archivedAt) {
-    throw financeFieldError("invalid", "categoryId", "That category is archived. Restore it to set a budget.");
+    throw financeFieldError("archived", "categoryId", "That category is archived. Restore it to set a budget.");
   }
 }
 
@@ -1299,7 +1299,7 @@ export async function updateFinanceSettingsCore(userId: string, values: UpdateSe
     await lockUserLedger(tx, userId);
     const account = await loadOwnAccount(tx, userId, values.defaultAccountId);
     if (account.archivedAt) {
-      throw financeFieldError("invalid", "defaultAccountId", "An archived account can't be the default. Restore it first.");
+      throw financeFieldError("archived", "defaultAccountId", "An archived account can't be the default. Restore it first.");
     }
     await tx.insert(financeSettings).values({ userId }).onConflictDoNothing();
     await tx
