@@ -20,7 +20,14 @@ import { planCopy, previousMonthOf, resolveBudgets, type CopyPlan } from "@/lib/
 import { getBudgetRows, getExpenseCategories } from "@/lib/finance/budget-queries";
 import { seedDefaultCategories } from "@/lib/finance/default-categories";
 import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors";
-import { openingDateError } from "@/lib/finance/accounts";
+import {
+  assertCategoryMatchesKind,
+  assertNotArchived,
+  assertOpeningDateBeforeFirstTxn,
+  assertOwnedAccounts,
+  assertSubcategoryOf,
+  assertTopLevelCategory,
+} from "@/lib/finance/rules";
 import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { formatMoney } from "@/lib/finance/money";
 import { compareMonths, currentMonth, type MonthKey } from "@/lib/finance/month";
@@ -434,18 +441,15 @@ async function assertReferences(
       .select({ id: financeAccounts.id, archivedAt: financeAccounts.archivedAt })
       .from(financeAccounts)
       .where(and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, accountIds)));
-    const byId = new Map(found.map((account) => [account.id, account]));
-    for (const [field, id] of [
+    const wanted = [
       ["accountId", refs.accountId],
       ["toAccountId", refs.toAccountId],
-    ] as const) {
+    ] as const;
+    const byId = assertOwnedAccounts(found, wanted);
+    for (const [field, id] of wanted) {
       if (!id) continue;
-      const account = byId.get(id);
-      if (!account) throw financeFieldError("not_found", field, "Account not found.");
       const alreadyUsed = id === existing?.accountId || id === existing?.toAccountId;
-      if (account.archivedAt && !alreadyUsed) {
-        throw financeFieldError("invalid", field, "That account is archived. Choose another or restore it first.");
-      }
+      assertNotArchived(byId.get(id)!, { field, noun: "account", forNew: !alreadyUsed });
     }
   }
 
@@ -462,7 +466,6 @@ async function assertReferences(
     .from(financeCategories)
     .where(and(eq(financeCategories.userId, userId), inArray(financeCategories.id, categoryIds)));
   const byId = new Map(found.map((category) => [category.id, category]));
-  const label = refs.kind === "income" ? "an income" : "an expense";
   for (const [field, id] of [
     ["categoryId", refs.categoryId],
     ["subcategoryId", refs.subcategoryId],
@@ -470,17 +473,11 @@ async function assertReferences(
     if (!id) continue;
     const category = byId.get(id);
     if (!category) throw financeFieldError("not_found", field, "Category not found.");
-    if (category.kind !== refs.kind) throw financeFieldError("invalid", field, `Choose ${label} category.`);
+    assertCategoryMatchesKind(category, refs.kind, field);
     const alreadyUsed = id === existing?.categoryId || id === existing?.subcategoryId;
-    if (category.archivedAt && !alreadyUsed) {
-      throw financeFieldError("invalid", field, "That category is archived. Choose another or restore it first.");
-    }
-    if (field === "categoryId" && category.parentId) {
-      throw financeFieldError("invalid", field, "Choose a top-level category, then its subcategory.");
-    }
-    if (field === "subcategoryId" && category.parentId !== refs.categoryId) {
-      throw financeFieldError("invalid", field, "That subcategory doesn't belong to the chosen category.");
-    }
+    assertNotArchived(category, { field, noun: "category", forNew: !alreadyUsed });
+    if (field === "categoryId") assertTopLevelCategory(category, field);
+    else assertSubcategoryOf(category, refs.categoryId, field);
   }
 }
 
@@ -827,8 +824,7 @@ async function assertOpeningDate(
 ) {
   if (!accountId || !openingDate) return;
   const [account] = await getLedgerAccounts(executor, userId, [accountId]);
-  const error = openingDateError(openingDate, account?.firstActivityOn ?? null);
-  if (error) throw financeFieldError("invalid", "openingDate", error);
+  assertOpeningDateBeforeFirstTxn(openingDate, account?.firstActivityOn ?? null);
 }
 
 // Creates an account at the end of the user's order. The first account becomes

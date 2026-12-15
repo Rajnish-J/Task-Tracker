@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { FinanceShell } from "@/components/finance/finance-shell";
 import { getFinanceSettings, getHasOverBudget, getTransactionFormData, runAutoRecurring } from "@/lib/finance/data";
 import { requireFinanceSession } from "@/lib/finance/session";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 import { getUnreadNotificationCount } from "@/lib/team-data";
 
 export const dynamic = "force-dynamic";
@@ -34,7 +34,7 @@ export default async function FinanceLayout({
   children: React.ReactNode;
 }>) {
   const session = await requireFinanceSession();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   // Auto-mode rules post themselves when the module is opened (no cron). It
   // runs before the form data and budget flag are read, so they include it.
   await runAutoRecurring(today);

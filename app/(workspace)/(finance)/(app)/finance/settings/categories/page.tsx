@@ -5,13 +5,13 @@ import { CategoryManager } from "@/components/finance/settings/category-manager"
 import { db } from "@/lib/db";
 import { getCategoryNodes } from "@/lib/finance/category-queries";
 import { getFinanceUserId } from "@/lib/finance/session";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const metadata: Metadata = { title: "Categories" };
 
 export default async function FinanceCategoriesPage() {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const nodes = await getCategoryNodes(db, userId, `${today.slice(0, 4)}-01-01`);
 
   return (

@@ -6,7 +6,7 @@ import { MonthsAccountFilter } from "@/components/finance/months/months-account-
 import { getFinanceAccounts, getLedgerStart, getVisibleLedger } from "@/lib/finance/data";
 import { currentMonth } from "@/lib/finance/month";
 import { buildChainRows, chainHasAdjustments, groupChainByYear, resolveAccountParam } from "@/lib/finance/months";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const metadata: Metadata = { title: "Months" };
 
@@ -18,7 +18,7 @@ export default async function FinanceMonthsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const params = await searchParams;
   const [accounts, start] = await Promise.all([getFinanceAccounts(), getLedgerStart()]);
   const { accountId, fellBack } = resolveAccountParam(

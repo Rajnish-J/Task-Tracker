@@ -4,7 +4,7 @@ import { BudgetTable } from "@/components/finance/budgets/budget-table";
 import { FinanceHeader } from "@/components/finance/finance-header";
 import { getBudgetsView } from "@/lib/finance/data";
 import { parseFinanceMonth } from "@/lib/finance/month";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const metadata: Metadata = { title: "Budgets" };
 
@@ -15,7 +15,7 @@ export default async function FinanceBudgetsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const { month } = parseFinanceMonth((await searchParams).month, today);
   const view = await getBudgetsView(month, today);
 

@@ -11,7 +11,7 @@ import { OverviewSectionError } from "@/components/finance/overview/section-erro
 import { SixMonthTrend } from "@/components/finance/overview/six-month-trend";
 import { parseFinanceMonth } from "@/lib/finance/month";
 import { getOverviewData } from "@/lib/finance/view-data";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const metadata: Metadata = { title: "Overview" };
 
@@ -23,7 +23,7 @@ export default async function FinanceOverviewPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const { month } = parseFinanceMonth((await searchParams).month, today);
   const data = await getOverviewData(month, today);
 

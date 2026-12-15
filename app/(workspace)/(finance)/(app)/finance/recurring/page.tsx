@@ -6,7 +6,7 @@ import { Suggestions } from "@/components/finance/recurring/suggestions";
 import { RulesTable } from "@/components/finance/recurring/rules-table";
 import { getRecurringPage } from "@/lib/finance/data";
 import { formatMoney } from "@/lib/finance/money";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const metadata: Metadata = { title: "Recurring" };
 
@@ -14,7 +14,7 @@ export const metadata: Metadata = { title: "Recurring" };
 // and from the Overview's "Due" card goes through the same actions. History
 // suggestions (FT-RECUR-04) show above the rules, and in the empty state.
 export default async function FinanceRecurringPage() {
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const page = await getRecurringPage(today);
   const { incomeMinor, expenseMinor } = page.commitment;
 

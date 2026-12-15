@@ -12,7 +12,8 @@ import {
   financeRecurringRules,
   financeTransactions,
 } from "@/lib/db/finance-schema";
-import { mergeRefusal, planBudgetMerge, splitChildren, type BudgetMergePlan } from "@/lib/finance/category-merge";
+import { planBudgetMerge, splitChildren, type BudgetMergePlan } from "@/lib/finance/category-merge";
+import { assertCategoryDepth, assertMergeCompatible } from "@/lib/finance/rules";
 import { FINANCE_LIMITS } from "@/lib/finance/constants";
 import { addUsage, EMPTY_USAGE, getCategoryUsage, type CategoryUsage } from "@/lib/finance/category-queries";
 import type { CategoryKind } from "@/lib/finance/constants";
@@ -95,12 +96,7 @@ async function resolveParent(
 ): Promise<OwnCategory | null> {
   if (parentId === null) return null;
   const parent = await loadOwnCategory(executor, userId, parentId);
-  if (parent.parentId !== null) {
-    throw financeFieldError("invalid", "parentId", "A subcategory can't have its own subcategories.");
-  }
-  if (parent.kind !== kind) {
-    throw financeFieldError("invalid", "kind", "A subcategory is always the same kind as its category.");
-  }
+  assertCategoryDepth(parent, kind);
   return parent;
 }
 
@@ -362,8 +358,7 @@ async function buildMergePlan(
   intoId: string,
 ): Promise<MergePlan> {
   const [from, into] = [await loadOwnCategory(executor, userId, fromId), await loadOwnCategory(executor, userId, intoId)];
-  const refusal = mergeRefusal(from, into);
-  if (refusal) throw financeFieldError("invalid", "intoId", refusal);
+  assertMergeCompatible(from, into);
 
   const childrenOf = (parentId: string) =>
     executor
