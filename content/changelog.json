@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.18.0",
+    "date": "2026-12-15",
+    "badge": "New",
+    "title": "Merge pull request #205 from Rajnish-J/feat/financial-tracker",
+    "commit": "d0cdf08"
+  },
+  {
     "version": "0.17.0",
     "date": "2026-12-14",
     "badge": "New",
