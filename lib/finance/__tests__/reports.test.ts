@@ -8,6 +8,7 @@ import {
   isCanonicalRange,
   parseReportRange,
   rangeStart,
+  shortMonthLabel,
   resolveReportRange,
   summariseRange,
 } from "@/lib/finance/reports";
@@ -146,5 +147,12 @@ describe("buildMonthlyPoints", () => {
     expect(points[0]).toMatchObject({ net: -2_000, savingsRate: -2, closing: -2_000 });
     expect(points[1]).toMatchObject({ income: 0, spent: 0, net: 0, savingsRate: null, isGap: true, closing: -2_000 });
     expect(points[2]).toMatchObject({ net: 1_000, savingsRate: 0.5, closing: -1_000 });
+  });
+});
+
+describe("shortMonthLabel", () => {
+  it("is the month name with a two-digit year", () => {
+    expect(shortMonthLabel("2026-02")).toBe("Feb 26");
+    expect(shortMonthLabel("2025-12")).toBe("Dec 25");
   });
 });

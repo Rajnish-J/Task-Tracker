@@ -1,7 +1,9 @@
+import type * as React from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { FinanceHeader } from "@/components/finance/finance-header";
+import { IncomeExpenseChart } from "@/components/finance/reports/income-expense-chart";
 import { ReportFilters } from "@/components/finance/reports/report-filters";
 import { ReportKpiRow } from "@/components/finance/reports/report-kpis";
 import { getFinanceAccounts, getReportData } from "@/lib/finance/data";
@@ -11,6 +13,16 @@ import { DEFAULT_REPORT_RANGE, isCanonicalRange, parseReportRange, REPORT_SECTIO
 import { getHealthToday } from "@/lib/health/today";
 
 export const metadata: Metadata = { title: "Reports" };
+
+// One anchored section (`#income-expense`, …) of the page.
+function ReportSection({ id, children }: { id: (typeof REPORT_SECTIONS)[number]["id"]; children?: React.ReactNode }) {
+  const label = REPORT_SECTIONS.find((section) => section.id === id)?.label;
+  return (
+    <section id={id} aria-label={label} className="scroll-mt-20">
+      {children}
+    </section>
+  );
+}
 
 type SearchParams = Record<string, string | string[] | undefined>;
 
@@ -78,9 +90,12 @@ export default async function FinanceReportsPage({ searchParams }: { searchParam
                 </a>
               ))}
             </nav>
-            {REPORT_SECTIONS.map((section) => (
-              <section key={section.id} id={section.id} aria-label={section.label} className="scroll-mt-20" />
-            ))}
+            <ReportSection id="income-expense">
+              <IncomeExpenseChart points={data.points} account={accountId} />
+            </ReportSection>
+            <ReportSection id="balance" />
+            <ReportSection id="categories" />
+            <ReportSection id="top-spends" />
           </>
         )}
       </div>

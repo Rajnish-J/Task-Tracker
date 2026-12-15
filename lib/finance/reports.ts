@@ -8,7 +8,7 @@
 
 import { REPORT_RANGE_VALUES, type ReportRange } from "@/lib/finance/constants";
 import { summarise, type LedgerMonth, type MonthSummary } from "@/lib/finance/ledger";
-import { addMonths, compareMonths, monthYear, toMonthKey, type MonthKey } from "@/lib/finance/month";
+import { addMonths, compareMonths, monthName, monthYear, toMonthKey, type MonthKey } from "@/lib/finance/month";
 
 // Sections of the page, in order. Each gets an anchor (`#income-expense`, …)
 // and a jump link under the filters.
@@ -171,3 +171,10 @@ export type CategoryMonthSum = {
   subcategoryId: string | null;
   amountMinor: number;
 };
+
+// "Mar 26": short enough for a crowded axis, with the year so a long range
+// stays readable.
+export function shortMonthLabel(month: MonthKey): string {
+  const { year, month: monthNumber } = monthYear(month);
+  return `${monthName(monthNumber)} ${String(year).slice(2)}`;
+}
