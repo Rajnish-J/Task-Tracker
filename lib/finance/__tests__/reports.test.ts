@@ -4,6 +4,10 @@ import { buildMonthlyLedger } from "@/lib/finance/ledger";
 import type { MonthKey } from "@/lib/finance/month";
 import {
   buildBalancePoints,
+  buildCategoryBreakdown,
+  buildCategoryTrend,
+  type CategoryInfo,
+  type CategoryMonthSum,
   buildKpis,
   buildMonthlyPoints,
   isCanonicalRange,
@@ -184,5 +188,84 @@ describe("buildBalancePoints", () => {
     const { points } = buildBalancePoints(total, { a1: total }, [{ id: "a1", name: "Cash" }], adjustments);
     expect(points[0].adjustments).toEqual([]);
     expect(points[2].adjustments).toEqual(adjustments);
+  });
+});
+
+describe("category breakdown and trend", () => {
+  const info = (id: string, name: string, extra: Partial<CategoryInfo> = {}): CategoryInfo => ({
+    id,
+    kind: "expense",
+    parentId: null,
+    name,
+    icon: null,
+    archived: false,
+    ...extra,
+  });
+  const categories: CategoryInfo[] = [
+    info("food", "Food"),
+    info("eat-out", "Eating out", { parentId: "food" }),
+    info("rent", "Rent"),
+    info("old", "Old hobby", { archived: true }),
+    info("salary", "Salary", { kind: "income" }),
+  ];
+  const sum = (
+    month: MonthKey,
+    categoryId: string | null,
+    amountMinor: number,
+    subcategoryId: string | null = null,
+    kind: "income" | "expense" = "expense",
+  ): CategoryMonthSum => ({ month, kind, categoryId, subcategoryId, amountMinor });
+  const sums = [
+    sum("2026-01", "food", 300, "eat-out"),
+    sum("2026-01", "food", 100),
+    sum("2026-02", "food", 200, "eat-out"),
+    sum("2026-01", "rent", 1_000),
+    sum("2026-02", "rent", 1_000),
+    sum("2026-02", "old", 50),
+    sum("2026-02", null, 25),
+    sum("2026-01", "salary", 5_000, null, "income"),
+  ];
+  const months: MonthKey[] = ["2026-01", "2026-02", "2026-03"];
+
+  it("adds the rows up to the total spent, income left out", () => {
+    const breakdown = buildCategoryBreakdown(sums, categories, "expense");
+    expect(breakdown.totalMinor).toBe(2_675);
+    expect(breakdown.rows.reduce((total, row) => total + row.totalMinor, 0)).toBe(2_675);
+    expect(breakdown.rows.map((row) => row.name)).toEqual(["Rent", "Food", "Old hobby", "Uncategorised"]);
+    expect(breakdown.rows[0].share).toBeCloseTo(2_000 / 2_675);
+  });
+  it("lists subcategories, and the part with none", () => {
+    const food = buildCategoryBreakdown(sums, categories, "expense").rows.find((row) => row.name === "Food");
+    expect(food?.totalMinor).toBe(600);
+    expect(food?.children).toEqual([
+      { id: "eat-out", name: "Eating out", archived: false, totalMinor: 500 },
+      { id: null, name: "No subcategory", archived: false, totalMinor: 100 },
+    ]);
+  });
+  it("keeps archived categories, flagged", () => {
+    const rows = buildCategoryBreakdown(sums, categories, "expense").rows;
+    expect(rows.find((row) => row.name === "Old hobby")?.archived).toBe(true);
+  });
+  it("folds everything past the top N into Other categories without losing money", () => {
+    const breakdown = buildCategoryBreakdown(sums, categories, "expense", 2);
+    expect(breakdown.rows.map((row) => row.name)).toEqual(["Rent", "Food", "Other categories"]);
+    expect(breakdown.rows[2]).toMatchObject({ totalMinor: 75, otherCount: 2 });
+    expect(breakdown.rows.reduce((total, row) => total + row.totalMinor, 0)).toBe(2_675);
+  });
+  it("breaks income down on its own", () => {
+    const breakdown = buildCategoryBreakdown(sums, categories, "income");
+    expect(breakdown.rows).toHaveLength(1);
+    expect(breakdown.rows[0]).toMatchObject({ name: "Salary", totalMinor: 5_000, share: 1 });
+  });
+  it("is empty without data", () => {
+    expect(buildCategoryBreakdown([], categories, "expense")).toEqual({ totalMinor: 0, rows: [] });
+  });
+  it("trends the top categories per month, every month present, parts adding to the month", () => {
+    const trend = buildCategoryTrend(sums, categories, "expense", months, 2);
+    expect(trend.series.map((s) => s.name)).toEqual(["Rent", "Food"]);
+    expect(trend.points.map((p) => p.month)).toEqual(months);
+    expect(trend.points[0]).toMatchObject({ cat0: 1_000, cat1: 400, other: 0, total: 1_400 });
+    expect(trend.points[1]).toMatchObject({ cat0: 1_000, cat1: 200, other: 75, total: 1_275 });
+    expect(trend.points[2]).toMatchObject({ cat0: 0, cat1: 0, other: 0, total: 0 });
   });
 });

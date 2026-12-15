@@ -219,3 +219,170 @@ export function buildBalancePoints(
   });
   return { points, series };
 }
+
+// ---------------------------------------------------------------------------
+// Category breakdown and trend (FT-REPORT-04)
+// ---------------------------------------------------------------------------
+
+export type CategoryKind = "income" | "expense";
+
+export const BREAKDOWN_TOP = 8;
+export const TREND_TOP = 5;
+export const UNCATEGORISED = "Uncategorised";
+
+export type SubcategoryRow = { id: string | null; name: string; archived: boolean; totalMinor: number };
+
+export type BreakdownRow = {
+  // null for "Uncategorised" and the "Other categories" bucket.
+  id: string | null;
+  name: string;
+  icon: string | null;
+  archived: boolean;
+  totalMinor: number;
+  // Of the kind's total, 0–1.
+  share: number;
+  children: SubcategoryRow[];
+  // Set on the "Other categories" bucket: how many categories it folds in.
+  otherCount?: number;
+};
+
+export type CategoryBreakdown = { totalMinor: number; rows: BreakdownRow[] };
+
+// The top-level category a sum belongs to. A sum filed straight under a
+// subcategory (should not happen) is lifted to its parent.
+function topLevel(
+  sum: CategoryMonthSum,
+  byId: ReadonlyMap<string, CategoryInfo>,
+): { id: string | null; sub: string | null } {
+  const category = sum.categoryId ? byId.get(sum.categoryId) : undefined;
+  if (category?.parentId) return { id: category.parentId, sub: category.id };
+  return { id: sum.categoryId, sub: sum.subcategoryId };
+}
+
+type Rolled = {
+  id: string | null;
+  totalMinor: number;
+  perMonth: Map<MonthKey, number>;
+  subs: Map<string | null, number>;
+};
+
+function rollUp(sums: readonly CategoryMonthSum[], categories: readonly CategoryInfo[], kind: CategoryKind) {
+  const byId = new Map(categories.map((c) => [c.id, c]));
+  const rolled = new Map<string | null, Rolled>();
+  let total = 0;
+  for (const sum of sums) {
+    if (sum.kind !== kind) continue;
+    const { id, sub } = topLevel(sum, byId);
+    let entry = rolled.get(id);
+    if (!entry) {
+      entry = { id, totalMinor: 0, perMonth: new Map(), subs: new Map() };
+      rolled.set(id, entry);
+    }
+    entry.totalMinor += sum.amountMinor;
+    entry.perMonth.set(sum.month, (entry.perMonth.get(sum.month) ?? 0) + sum.amountMinor);
+    entry.subs.set(sub, (entry.subs.get(sub) ?? 0) + sum.amountMinor);
+    total += sum.amountMinor;
+  }
+  const ordered = [...rolled.values()].sort(
+    (a, b) => b.totalMinor - a.totalMinor || (a.id ?? "").localeCompare(b.id ?? ""),
+  );
+  return { byId, ordered, total };
+}
+
+// Spend (or income) per category over the range, largest first: the top 8 and
+// one "Other categories" bucket for the rest, so the rows always add up to the
+// total. Archived categories stay in (their history is real) and are flagged.
+export function buildCategoryBreakdown(
+  sums: readonly CategoryMonthSum[],
+  categories: readonly CategoryInfo[],
+  kind: CategoryKind,
+  top = BREAKDOWN_TOP,
+): CategoryBreakdown {
+  const { byId, ordered, total } = rollUp(sums, categories, kind);
+  const share = (amount: number) => (total > 0 ? amount / total : 0);
+
+  const toRow = (entry: Rolled): BreakdownRow => {
+    const info = entry.id ? byId.get(entry.id) : undefined;
+    const children: SubcategoryRow[] = [...entry.subs.entries()]
+      .filter(([id]) => id !== null)
+      .map(([id, totalMinor]) => {
+        const sub = byId.get(id as string);
+        return { id, name: sub?.name ?? "Unknown", archived: sub?.archived ?? false, totalMinor };
+      })
+      .sort((a, b) => b.totalMinor - a.totalMinor || a.name.localeCompare(b.name));
+    const direct = entry.subs.get(null) ?? 0;
+    if (direct > 0 && children.length > 0) {
+      children.push({ id: null, name: "No subcategory", archived: false, totalMinor: direct });
+    }
+    return {
+      id: entry.id,
+      name: info?.name ?? (entry.id ? "Unknown" : UNCATEGORISED),
+      icon: info?.icon ?? null,
+      archived: info?.archived ?? false,
+      totalMinor: entry.totalMinor,
+      share: share(entry.totalMinor),
+      children,
+    };
+  };
+
+  const shown = ordered.slice(0, top).map(toRow);
+  const rest = ordered.slice(top);
+  if (rest.length > 0) {
+    const totalMinor = rest.reduce((sum, entry) => sum + entry.totalMinor, 0);
+    shown.push({
+      id: null,
+      name: "Other categories",
+      icon: null,
+      archived: false,
+      totalMinor,
+      share: share(totalMinor),
+      children: [],
+      otherCount: rest.length,
+    });
+  }
+  return { totalMinor: total, rows: shown };
+}
+
+export type TrendSeries = { key: string; id: string | null; name: string; archived: boolean };
+
+// A month of the trend: each top category's amount under its series key, the
+// rest under `other`, and the month's `total`.
+export type TrendPoint = { month: MonthKey; other: number; total: number; [seriesKey: string]: number | string };
+
+export type CategoryTrend = { series: TrendSeries[]; points: TrendPoint[] };
+
+// The top 5 categories (by total over the range) per month. Every month of the
+// range is a point, gap months included, and each point's parts add up to the
+// month's total.
+export function buildCategoryTrend(
+  sums: readonly CategoryMonthSum[],
+  categories: readonly CategoryInfo[],
+  kind: CategoryKind,
+  months: readonly MonthKey[],
+  top = TREND_TOP,
+): CategoryTrend {
+  const { byId, ordered } = rollUp(sums, categories, kind);
+  const picked = ordered.slice(0, top);
+  const series: TrendSeries[] = picked.map((entry, index) => {
+    const info = entry.id ? byId.get(entry.id) : undefined;
+    return {
+      key: `cat${index}`,
+      id: entry.id,
+      name: info?.name ?? (entry.id ? "Unknown" : UNCATEGORISED),
+      archived: info?.archived ?? false,
+    };
+  });
+  const points = months.map((month) => {
+    const point: TrendPoint = { month, other: 0, total: 0 };
+    let named = 0;
+    picked.forEach((entry, index) => {
+      const amount = entry.perMonth.get(month) ?? 0;
+      point[series[index].key] = amount;
+      named += amount;
+    });
+    for (const entry of ordered) point.total += entry.perMonth.get(month) ?? 0;
+    point.other = point.total - named;
+    return point;
+  });
+  return { series, points };
+}

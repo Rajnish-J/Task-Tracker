@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { FinanceHeader } from "@/components/finance/finance-header";
+import { CategoriesSection } from "@/components/finance/reports/categories-section";
 import { BalanceChart } from "@/components/finance/reports/balance-chart";
 import { IncomeExpenseChart } from "@/components/finance/reports/income-expense-chart";
 import { ReportFilters } from "@/components/finance/reports/report-filters";
@@ -10,7 +11,7 @@ import { ReportKpiRow } from "@/components/finance/reports/report-kpis";
 import { getFinanceAccounts, getReportData } from "@/lib/finance/data";
 import { formatMonth } from "@/lib/finance/month";
 import { resolveAccountParam } from "@/lib/finance/months";
-import { buildBalancePoints, DEFAULT_REPORT_RANGE, isCanonicalRange, parseReportRange, REPORT_SECTIONS } from "@/lib/finance/reports";
+import { buildBalancePoints, buildCategoryBreakdown, buildCategoryTrend, DEFAULT_REPORT_RANGE, isCanonicalRange, parseReportRange, REPORT_SECTIONS } from "@/lib/finance/reports";
 import { getHealthToday } from "@/lib/health/today";
 
 export const metadata: Metadata = { title: "Reports" };
@@ -49,6 +50,8 @@ export default async function FinanceReportsPage({ searchParams }: { searchParam
     accounts.map((account) => ({ id: account.id, archived: account.archivedAt !== null })),
   );
   const data = await getReportData(range, accountId, today);
+
+  const monthKeys = data ? data.months.map((month) => month.month) : [];
 
   return (
     <>
@@ -97,7 +100,20 @@ export default async function FinanceReportsPage({ searchParams }: { searchParam
             <ReportSection id="balance">
               <BalanceChart {...buildBalancePoints(data.months, data.byAccount, accounts, data.adjustments)} />
             </ReportSection>
-            <ReportSection id="categories" />
+            <ReportSection id="categories">
+              <CategoriesSection
+                reports={{
+                  expense: {
+                    breakdown: buildCategoryBreakdown(data.categorySums, data.categories, "expense"),
+                    trend: buildCategoryTrend(data.categorySums, data.categories, "expense", monthKeys),
+                  },
+                  income: {
+                    breakdown: buildCategoryBreakdown(data.categorySums, data.categories, "income"),
+                    trend: buildCategoryTrend(data.categorySums, data.categories, "income", monthKeys),
+                  },
+                }}
+              />
+            </ReportSection>
             <ReportSection id="top-spends" />
           </>
         )}
