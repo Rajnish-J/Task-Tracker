@@ -1,15 +1,89 @@
 import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
 import { FinanceHeader } from "@/components/finance/finance-header";
-import { FinancePagePlaceholder } from "@/components/finance/finance-page-placeholder";
+import { ReportFilters } from "@/components/finance/reports/report-filters";
+import { ReportKpiRow } from "@/components/finance/reports/report-kpis";
+import { getFinanceAccounts, getReportData } from "@/lib/finance/data";
+import { formatMonth } from "@/lib/finance/month";
+import { resolveAccountParam } from "@/lib/finance/months";
+import { DEFAULT_REPORT_RANGE, isCanonicalRange, parseReportRange, REPORT_SECTIONS } from "@/lib/finance/reports";
+import { getHealthToday } from "@/lib/health/today";
 
 export const metadata: Metadata = { title: "Reports" };
 
-export default function FinanceReportsPage() {
+type SearchParams = Record<string, string | string[] | undefined>;
+
+// Spec 10 FT-REPORT-01: the frame. `?range=` (3m|6m|12m|ytd|all, default 12m)
+// and `?account=` drive one loader, getReportData, and a bad value is
+// replaced by its canonical form instead of failing.
+export default async function FinanceReportsPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
+  const params = await searchParams;
+  const range = parseReportRange(params.range);
+  if (params.range !== undefined && !isCanonicalRange(params.range, range)) {
+    const next = new URLSearchParams();
+    if (range !== DEFAULT_REPORT_RANGE) next.set("range", range);
+    const account = Array.isArray(params.account) ? params.account[0] : params.account;
+    if (account) next.set("account", account);
+    const query = next.toString();
+    redirect(query ? `/finance/reports?${query}` : "/finance/reports");
+  }
+
+  const today = await getHealthToday();
+  const accounts = await getFinanceAccounts();
+  const { accountId, fellBack } = resolveAccountParam(
+    params.account,
+    accounts.map((account) => ({ id: account.id, archived: account.archivedAt !== null })),
+  );
+  const data = await getReportData(range, accountId, today);
+
   return (
     <>
-      <FinanceHeader title="Reports" description="Trends, category breakdowns and month comparisons." />
-      <FinancePagePlaceholder page="reports" message="Charts and their range controls arrive with spec 10." />
+      <FinanceHeader
+        title="Reports"
+        description="Where your money goes, and whether you're saving."
+        actions={
+          <ReportFilters
+            range={range}
+            accountId={accountId}
+            accounts={accounts.filter((a) => a.archivedAt === null).map((a) => ({ id: a.id, name: a.name }))}
+          />
+        }
+      />
+      <div className="flex flex-col gap-4">
+        {fellBack ? (
+          <p role="status" className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
+            That account isn&apos;t available, so all accounts are shown.
+          </p>
+        ) : null}
+        {data === null ? (
+          <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed py-14 text-center">
+            <p className="font-medium">No reports yet</p>
+            <p className="max-w-sm text-sm text-muted-foreground">
+              Add a transaction and your trends and category breakdowns show up here.
+            </p>
+          </div>
+        ) : (
+          <>
+            {data.resolved.startsAtHistory ? (
+              <p role="note" className="rounded-lg border border-dashed px-3 py-2 text-sm text-muted-foreground">
+                Your history starts in {formatMonth(data.resolved.from)}, so the charts begin there.
+              </p>
+            ) : null}
+            <ReportKpiRow kpis={data.kpis} />
+            <nav aria-label="Report sections" className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+              {REPORT_SECTIONS.map((section) => (
+                <a key={section.id} href={`#${section.id}`} className="text-muted-foreground hover:text-foreground">
+                  {section.label}
+                </a>
+              ))}
+            </nav>
+            {REPORT_SECTIONS.map((section) => (
+              <section key={section.id} id={section.id} aria-label={section.label} className="scroll-mt-20" />
+            ))}
+          </>
+        )}
+      </div>
     </>
   );
 }

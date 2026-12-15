@@ -132,6 +132,98 @@ export type TransactionRow = {
 
 export type TransactionPage = { rows: TransactionRow[]; nextCursor: string | null };
 
+// The columns a TransactionRow is built from, and the mapping to it. Shared by
+// the Transactions page and the Reports page's top spends.
+const ROW_FIELDS = {
+    id: t.id,
+    kind: t.kind,
+    amountMinor: t.amountMinor,
+    occurredOn: t.occurredOn,
+    description: t.description,
+    accountId: t.accountId,
+    accountName: financeAccounts.name,
+    toAccountId: t.toAccountId,
+    toAccountName: toAccount.name,
+    categoryId: t.categoryId,
+    categoryName: financeCategories.name,
+    categoryIcon: financeCategories.icon,
+    subcategoryId: t.subcategoryId,
+    subcategoryName: subcategory.name,
+    importBatchId: t.importBatchId,
+    recurringRuleId: t.recurringRuleId,
+    occurredAtText: sql<string | null>`${t.occurredAt}::text`,
+    createdAtText: sql<string>`${t.createdAt}::text`,
+};
+
+type RawRow = {
+  id: string;
+  kind: string;
+  amountMinor: string | number | bigint;
+  occurredOn: string;
+  description: string | null;
+  accountId: string;
+  accountName: string;
+  toAccountId: string | null;
+  toAccountName: string | null;
+  categoryId: string | null;
+  categoryName: string | null;
+  categoryIcon: string | null;
+  subcategoryId: string | null;
+  subcategoryName: string | null;
+  importBatchId: string | null;
+  recurringRuleId: string | null;
+};
+
+function toTransactionRow(row: RawRow): TransactionRow {
+  return {
+    id: row.id,
+    kind: row.kind as TransactionKind,
+    amountMinor: toMinor(row.amountMinor),
+    occurredOn: row.occurredOn,
+    description: row.description,
+    accountId: row.accountId,
+    accountName: row.accountName,
+    toAccountId: row.toAccountId,
+    toAccountName: row.toAccountName,
+    categoryId: row.categoryId,
+    categoryName: row.categoryName,
+    categoryIcon: row.categoryIcon,
+    subcategoryId: row.subcategoryId,
+    subcategoryName: row.subcategoryName,
+    imported: row.importBatchId !== null,
+    recurring: row.recurringRuleId !== null,
+  };
+}
+
+// The biggest expenses in [from, to] (transfers and adjustments are not
+// spending), largest first. `accountIds` narrows to those accounts.
+export async function getTopExpensesForUser(
+  executor: LedgerExecutor,
+  userId: string,
+  range: { from: string; to: string; accountIds?: readonly string[] },
+  limit: number,
+): Promise<TransactionRow[]> {
+  const conditions: (SQL | undefined)[] = [
+    eq(t.userId, userId),
+    eq(t.kind, "expense"),
+    between(t.occurredOn, range.from, range.to),
+  ];
+  if (range.accountIds) {
+    conditions.push(range.accountIds.length > 0 ? inArray(t.accountId, [...range.accountIds]) : sql`false`);
+  }
+  const rows = await executor
+    .select(ROW_FIELDS)
+    .from(t)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, t.accountId))
+    .leftJoin(toAccount, eq(toAccount.id, t.toAccountId))
+    .leftJoin(financeCategories, eq(financeCategories.id, t.categoryId))
+    .leftJoin(subcategory, eq(subcategory.id, t.subcategoryId))
+    .where(and(...conditions))
+    .orderBy(desc(t.amountMinor), desc(t.occurredOn), desc(t.id))
+    .limit(limit);
+  return rows.map(toTransactionRow);
+}
+
 // The filters as a WHERE clause, scoped to the user. Account filters match
 // either side of a transfer; a category filter matches the category or the
 // subcategory; search is a parameterised, case-insensitive ILIKE with `%`,
@@ -173,26 +265,7 @@ export async function getTransactionsForUser(
 ): Promise<TransactionPage> {
   const where = cursor ? and(filterWhere(userId, filters), afterCursor(cursor)) : filterWhere(userId, filters);
   const rows = await executor
-    .select({
-      id: t.id,
-      kind: t.kind,
-      amountMinor: t.amountMinor,
-      occurredOn: t.occurredOn,
-      description: t.description,
-      accountId: t.accountId,
-      accountName: financeAccounts.name,
-      toAccountId: t.toAccountId,
-      toAccountName: toAccount.name,
-      categoryId: t.categoryId,
-      categoryName: financeCategories.name,
-      categoryIcon: financeCategories.icon,
-      subcategoryId: t.subcategoryId,
-      subcategoryName: subcategory.name,
-      importBatchId: t.importBatchId,
-      recurringRuleId: t.recurringRuleId,
-      occurredAtText: sql<string | null>`${t.occurredAt}::text`,
-      createdAtText: sql<string>`${t.createdAt}::text`,
-    })
+    .select(ROW_FIELDS)
     .from(t)
     .innerJoin(financeAccounts, eq(financeAccounts.id, t.accountId))
     .leftJoin(toAccount, eq(toAccount.id, t.toAccountId))
@@ -206,24 +279,7 @@ export async function getTransactionsForUser(
   const page = hasMore ? rows.slice(0, pageSize) : rows;
   const last = page[page.length - 1];
   return {
-    rows: page.map((row) => ({
-      id: row.id,
-      kind: row.kind as TransactionKind,
-      amountMinor: toMinor(row.amountMinor),
-      occurredOn: row.occurredOn,
-      description: row.description,
-      accountId: row.accountId,
-      accountName: row.accountName,
-      toAccountId: row.toAccountId,
-      toAccountName: row.toAccountName,
-      categoryId: row.categoryId,
-      categoryName: row.categoryName,
-      categoryIcon: row.categoryIcon,
-      subcategoryId: row.subcategoryId,
-      subcategoryName: row.subcategoryName,
-      imported: row.importBatchId !== null,
-      recurring: row.recurringRuleId !== null,
-    })),
+    rows: page.map(toTransactionRow),
     nextCursor:
       hasMore && last
         ? encodeCursor({ on: last.occurredOn, at: last.occurredAtText, created: last.createdAtText, id: last.id })
