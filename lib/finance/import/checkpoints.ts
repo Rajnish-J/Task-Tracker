@@ -77,15 +77,16 @@ export function processCheckpoints(input: {
 }): CheckpointResult[] {
   const state = new Map(input.accounts.map((a) => [a.id, { ...a }]));
   // Effects per account, built once.
-  const effects = new Map<string, { date: string; amountMinor: number }[]>();
-  const add = (accountId: string, date: string, amountMinor: number) => {
+  const effects = new Map<string, { date: string; amountMinor: number; adjustment: boolean }[]>();
+  const add = (accountId: string, date: string, amountMinor: number, adjustment: boolean) => {
     const list = effects.get(accountId) ?? [];
-    list.push({ date, amountMinor });
+    list.push({ date, amountMinor, adjustment });
     effects.set(accountId, list);
   };
   for (const t of input.transactions) {
-    add(t.accountId, t.date, effect(t.kind, t.amountMinor, "from"));
-    if (t.toAccountId) add(t.toAccountId, t.date, effect(t.kind, t.amountMinor, "to"));
+    const adjustment = t.kind === "adjustment";
+    add(t.accountId, t.date, effect(t.kind, t.amountMinor, "from"), adjustment);
+    if (t.toAccountId) add(t.toAccountId, t.date, effect(t.kind, t.amountMinor, "to"), adjustment);
   }
 
   // Chronological, stable for the same day (input order).
@@ -117,16 +118,13 @@ export function processCheckpoints(input: {
     }
 
     // Start of the day: everything dated before it, plus the opening balance
-    // when it already applies, plus earlier adjustments posted for this day.
+    // when it already applies. An adjustment dated this very day also counts: a
+    // balance check posts it at the start of its day, so re-importing the same
+    // file finds the balance already matching instead of posting it again.
     const opening = account.openingDate === null || account.openingDate <= c.date ? account.openingBalanceMinor : 0;
     let computed = opening;
     for (const e of history) {
-      if (e.date < c.date && counts(e.date)) computed += e.amountMinor;
-    }
-    for (const earlier of results.values()) {
-      if (earlier.accountId === c.accountId && earlier.date === c.date && earlier.outcome === "adjustment") {
-        computed += earlier.differenceMinor;
-      }
+      if ((e.date < c.date || (e.date === c.date && e.adjustment)) && counts(e.date)) computed += e.amountMinor;
     }
     const difference = c.recordedMinor - computed;
     results.set(c.key, {
@@ -138,7 +136,7 @@ export function processCheckpoints(input: {
       outcome: difference === 0 ? "matches" : "adjustment",
       differenceMinor: difference,
     });
-    if (difference !== 0) add(c.accountId, c.date, difference);
+    if (difference !== 0) add(c.accountId, c.date, difference, true);
   }
   return input.checkpoints.map((c) => results.get(c.key) as CheckpointResult);
 }

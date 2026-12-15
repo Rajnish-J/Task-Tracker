@@ -18,6 +18,7 @@ import {
   type MappingKeyUsage,
   type MappingOrigin,
 } from "@/lib/finance/import/mapping";
+import { CREATE_ACCOUNT } from "@/lib/finance/import/decisions";
 import { formatMoney } from "@/lib/finance/money";
 
 // Step 3 of the import wizard (spec 12 FT-IMPORT-04). Controlled: the wizard
@@ -36,8 +37,6 @@ export type AccountMappingRow = {
   target: string | null;
   origin: "name" | "alias" | "unmapped";
 };
-
-export const CREATE_ACCOUNT = "create";
 
 const ORIGIN_LABEL: Record<MappingOrigin, string> = {
   saved: "Saved",

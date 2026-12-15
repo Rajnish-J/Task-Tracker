@@ -100,6 +100,11 @@ import {
   updateTransactionSchema,
 } from "@/lib/finance/schemas";
 import { getFinanceUserId } from "@/lib/finance/session";
+import { importDecisionsSchema } from "@/lib/finance/import/decisions-schema";
+import { ImportError } from "@/lib/finance/import/errors";
+import type { ImportPreview, ImportResult } from "@/lib/finance/import/preview-types";
+import { commitImport, previewImport } from "@/lib/finance/import/service";
+import { FINANCE_LIMITS } from "@/lib/finance/constants";
 import { getCarryForwardExplanation as loadCarryForwardExplanation, getTransactionsPage } from "@/lib/finance/data";
 import type { CarryForwardExplanation } from "@/lib/finance/carry-forward";
 import { budgetWarningFor, type BudgetWarning, type CopyPlan } from "@/lib/finance/budgets";
@@ -124,6 +129,8 @@ function invalid(fieldErrors: FinanceFieldErrors, message = "Check the highlight
 
 function fromMutationError(error: unknown): FinanceActionFailure {
   unstable_rethrow(error);
+  // A file the importer can't read: the message is written for the uploader.
+  if (error instanceof ImportError) return invalid({ file: error.message }, error.message);
   const failure = toFinanceActionFailure(error);
   if (failure) return failure;
   console.error("[finance] server action failed", error);
@@ -850,6 +857,68 @@ export async function mergeCategories(input: {
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
     const result = await mergeCategoriesCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Excel import (spec 12 FT-IMPORT-07)
+// ---------------------------------------------------------------------------
+
+// The wizard posts the file and its decisions as FormData. The server re-parses
+// the file on every call and trusts nothing but the decisions.
+async function readImportForm(formData: FormData) {
+  const file = formData.get("file");
+  if (!(file instanceof File) || file.size === 0) {
+    throw new ImportError("not_xlsx", "Choose an Excel workbook (.xlsx) to import.");
+  }
+  if (!/\.xlsx$/i.test(file.name)) {
+    throw new ImportError("not_xlsx", "Upload an Excel workbook (.xlsx). CSV and older .xls files aren't supported.");
+  }
+  if (file.size > FINANCE_LIMITS.importMaxBytes) {
+    throw new ImportError("too_large", `The file is larger than ${FINANCE_LIMITS.importMaxBytes / (1024 * 1024)} MB.`);
+  }
+  const raw = formData.get("decisions");
+  let decisions = null;
+  if (typeof raw === "string" && raw !== "") {
+    let json: unknown;
+    try {
+      json = JSON.parse(raw);
+    } catch {
+      throw new ImportError("corrupt", "Those import choices couldn't be read. Please re-upload.");
+    }
+    const parsed = importDecisionsSchema.safeParse(json);
+    if (!parsed.success) throw new ImportError("corrupt", "Those import choices couldn't be read. Please re-upload.");
+    decisions = parsed.data;
+  }
+  const hash = formData.get("fileHash");
+  return {
+    fileName: file.name,
+    buffer: await file.arrayBuffer(),
+    decisions,
+    fileHash: typeof hash === "string" ? hash : "",
+  };
+}
+
+export async function previewFinanceImport(formData: FormData): Promise<FinanceActionResult<ImportPreview>> {
+  const userId = await getFinanceUserId();
+  try {
+    const input = await readImportForm(formData);
+    return { ok: true, data: await previewImport(userId, input) };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function commitFinanceImport(formData: FormData): Promise<FinanceActionResult<ImportResult>> {
+  const userId = await getFinanceUserId();
+  try {
+    const input = await readImportForm(formData);
+    if (!input.decisions) throw new ImportError("corrupt", "Those import choices couldn't be read. Please re-upload.");
+    const result = await commitImport(userId, { ...input, decisions: input.decisions });
     revalidateFinance();
     return { ok: true, data: result };
   } catch (error) {
