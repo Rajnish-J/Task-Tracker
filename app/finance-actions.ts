@@ -14,6 +14,7 @@ import {
   archiveAccountCore,
   bulkUpdateTransactionsCore,
   clearBudgetCore,
+  completeFinanceSetupCore,
   copyBudgetsFromPreviousMonthCore,
   createAccountCore,
   createRuleCore,
@@ -25,6 +26,7 @@ import {
   moveAccountTransactionsCore,
   unarchiveAccountCore,
   type MoveResult,
+  type SetupResult,
   createTransactionCore,
   deleteTransactionsCore,
   postOccurrenceCore,
@@ -52,6 +54,7 @@ import {
   bulkBudgetsSchema,
   bulkUpdateTransactionsSchema,
   clearBudgetSchema,
+  completeSetupSchema,
   copyBudgetsSchema,
   deleteTransactionsSchema,
   occurrenceSchema,
@@ -619,6 +622,31 @@ export async function promoteBudgetsToDefaults(input: { month: string }): Promis
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
     const result = await promoteOverridesToDefaultsCore(userId, parsed.data.month);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// First-run setup (spec 11 FT-SET-01)
+// ---------------------------------------------------------------------------
+
+// Raw wizard values: balances are the text the person typed.
+export type SetupFormInput = {
+  mode: string;
+  accounts?: { name: string; type: string; openingBalance?: string; openingDate: string }[];
+  defaultIndex?: number;
+  categoryKeys?: string[];
+};
+
+export async function completeFinanceSetup(input: SetupFormInput): Promise<FinanceActionResult<SetupResult>> {
+  const userId = await getFinanceUserId();
+  const parsed = completeSetupSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await completeFinanceSetupCore(userId, parsed.data);
     revalidateFinance();
     return { ok: true, data: result };
   } catch (error) {

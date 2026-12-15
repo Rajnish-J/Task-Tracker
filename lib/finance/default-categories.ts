@@ -78,11 +78,22 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 // exist (same kind, parent and normalized name, archived or not) are left as
 // they are, so running it twice creates no duplicates. Returns categoryKey →
 // id for every category and subcategory the user now has, defaults or not.
-export async function seedDefaultCategories(tx: Tx, userId: string): Promise<Map<string, string>> {
+//
+// `only` limits the seed to those categories (by categoryKey of the top-level
+// row; subcategories come with their parent), for the setup wizard's "drop the
+// ones you don't want". Omitted = the whole set.
+export async function seedDefaultCategories(
+  tx: Tx,
+  userId: string,
+  only?: ReadonlySet<string>,
+): Promise<Map<string, string>> {
+  const chosen = DEFAULT_CATEGORIES.filter((category) => !only || only.has(categoryKey(category.kind, category.name)));
+  if (chosen.length === 0) return loadCategoryKeys(tx, userId);
+
   await tx
     .insert(financeCategories)
     .values(
-      DEFAULT_CATEGORIES.map((category, index) => ({
+      chosen.map((category, index) => ({
         userId,
         kind: category.kind,
         name: category.name,
@@ -95,7 +106,7 @@ export async function seedDefaultCategories(tx: Tx, userId: string): Promise<Map
 
   let ids = await loadCategoryKeys(tx, userId);
 
-  const children = DEFAULT_CATEGORIES.flatMap((category) => {
+  const children = chosen.flatMap((category) => {
     const parentId = ids.get(categoryKey(category.kind, category.name));
     if (parentId === undefined) return [];
     return category.subcategories.map((name, index) => ({

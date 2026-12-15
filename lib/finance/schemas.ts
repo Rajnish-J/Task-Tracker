@@ -506,6 +506,65 @@ export const moveAccountTransactionsSchema = z.object({
 });
 
 // ---------------------------------------------------------------------------
+// First-run setup (spec 11 FT-SET-01)
+// ---------------------------------------------------------------------------
+
+export const SETUP_MODE_VALUES = ["fresh", "import"] as const;
+export type SetupMode = (typeof SETUP_MODE_VALUES)[number];
+export const SETUP_MAX_ACCOUNTS = 12;
+
+const setupAccountSchema = z
+  .object({
+    name: accountNameSchema,
+    type: z.enum(ACCOUNT_TYPE_VALUES, { error: "Choose an account type." }),
+    openingBalance: openingBalanceSchema,
+    openingDate: z
+      .string({ error: "Choose a date." })
+      .trim()
+      .refine(isIsoDate, "Choose a valid date."),
+  })
+  .transform(({ openingBalance, ...rest }) => ({ ...rest, openingBalanceMinor: openingBalance }));
+
+// Accounts are ignored for the import path (it makes a "Bank" account itself),
+// so they may be empty there; the fresh path needs at least one.
+export const completeSetupSchema = z
+  .object({
+    mode: z.enum(SETUP_MODE_VALUES, { error: "Choose how to start." }),
+    accounts: z
+      .array(setupAccountSchema)
+      .max(SETUP_MAX_ACCOUNTS, `Add up to ${SETUP_MAX_ACCOUNTS} accounts now. You can add more later.`)
+      .default([]),
+    // Index into `accounts`; the first one when omitted.
+    defaultIndex: z.number().int().min(0).optional(),
+    // categoryKey of every top-level default to keep; omitted = all of them.
+    categoryKeys: z.array(z.string().max(120)).max(100).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.mode === "import") return;
+    if (value.accounts.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["accounts"], message: "Add at least one account." });
+      return;
+    }
+    const seen = new Set<string>();
+    for (const [index, account] of value.accounts.entries()) {
+      const key = normalizeFinanceName(account.name);
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["accounts", index, "name"],
+          message: "Each account needs its own name.",
+        });
+      }
+      seen.add(key);
+    }
+    if (value.defaultIndex !== undefined && value.defaultIndex >= value.accounts.length) {
+      ctx.addIssue({ code: "custom", path: ["defaultIndex"], message: "Choose one of your accounts as the default." });
+    }
+  });
+
+export type CompleteSetupValues = z.output<typeof completeSetupSchema>;
+
+// ---------------------------------------------------------------------------
 // Budgets (spec 8 FT-BUDGET-01)
 // ---------------------------------------------------------------------------
 

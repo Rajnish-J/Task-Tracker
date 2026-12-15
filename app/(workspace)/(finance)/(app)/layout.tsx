@@ -19,11 +19,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { viewportFit: "cover" };
 
 // Users without completed setup (FinanceSettings.setupCompletedAt) are sent
-// to /finance/setup. Off until spec 11 builds the setup wizard: with only a
-// placeholder there and no settings rows yet, the redirect would lock
-// everyone out of the module (as health did before its onboarding, health
-// spec 2 note 6). Spec 11 sets it to true together with the wizard.
-const FINANCE_SETUP_REQUIRED = false;
+// to /finance/setup (spec 11). The wizard lives in the sibling (setup) group, so
+// this redirect never runs on it.
+const FINANCE_SETUP_REQUIRED = true;
 
 // Every finance page except setup, which lives in the sibling (setup) group:
 // a layout can't see the pathname, so a single layout couldn't exempt

@@ -17,6 +17,7 @@ import {
 } from "@/lib/db/finance-schema";
 import { planCopy, previousMonthOf, resolveBudgets, type CopyPlan } from "@/lib/finance/budgets";
 import { getBudgetRows, getExpenseCategories } from "@/lib/finance/budget-queries";
+import { seedDefaultCategories } from "@/lib/finance/default-categories";
 import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors";
 import { openingDateError } from "@/lib/finance/accounts";
 import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
@@ -32,6 +33,7 @@ import type {
   BudgetValues,
   BulkBudgetValues,
   BulkUpdateValues,
+  CompleteSetupValues,
   OccurrenceValues,
   PostOccurrenceValues,
   ReconcilePreviewValues,
@@ -1209,4 +1211,81 @@ export async function promoteOverridesToDefaultsCore(userId: string, month: Mont
     }
     return { promoted: rows.length };
   });
+}
+
+// ---------------------------------------------------------------------------
+// First-run setup (spec 11 FT-SET-01)
+// ---------------------------------------------------------------------------
+
+export type SetupResult = { mode: "fresh" | "import"; alreadyDone: boolean };
+
+// Settings, accounts and seeded categories in one DB transaction under the
+// ledger lock. Idempotent: once setupCompletedAt is set, a second (or
+// concurrent) submit changes nothing. An account whose name already exists is
+// left alone rather than duplicated or overwritten, so someone who already
+// has data (before the setup gate existed) isn't doubled up.
+export async function completeFinanceSetupCore(userId: string, values: CompleteSetupValues): Promise<SetupResult> {
+  const accounts =
+    values.mode === "import"
+      ? [{ name: "Bank", type: "bank" as const, openingBalanceMinor: 0, openingDate: null as string | null }]
+      : values.accounts;
+  const defaultIndex = values.mode === "import" ? 0 : (values.defaultIndex ?? 0);
+
+  try {
+    return await db.transaction(async (tx) => {
+      await lockUserLedger(tx, userId);
+      await tx.insert(financeSettings).values({ userId }).onConflictDoNothing();
+      const [settings] = await tx
+        .select({ setupCompletedAt: financeSettings.setupCompletedAt })
+        .from(financeSettings)
+        .where(eq(financeSettings.userId, userId));
+      if (settings?.setupCompletedAt) return { mode: values.mode, alreadyDone: true };
+
+      const existing = await tx
+        .select({ id: financeAccounts.id, nameNormalized: financeAccounts.nameNormalized })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
+      const idByName = new Map(existing.map((row) => [row.nameNormalized, row.id]));
+      const [{ next }] = await tx
+        .select({ next: sql<number>`coalesce(max(${financeAccounts.sortOrder}), -1) + 1` })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
+
+      let order = Number(next);
+      let defaultAccountId: string | null = null;
+      for (const [index, account] of accounts.entries()) {
+        const key = normalizeFinanceName(account.name);
+        let accountId = idByName.get(key);
+        if (accountId === undefined) {
+          const [created] = await tx
+            .insert(financeAccounts)
+            .values({
+              userId,
+              name: account.name,
+              nameNormalized: key,
+              type: account.type,
+              openingBalanceMinor: account.openingBalanceMinor,
+              openingDate: account.openingDate,
+              sortOrder: order++,
+            })
+            .returning({ id: financeAccounts.id });
+          accountId = created.id;
+          idByName.set(key, accountId);
+        }
+        if (index === defaultIndex) defaultAccountId = accountId;
+      }
+
+      const only = values.mode === "import" || !values.categoryKeys ? undefined : new Set(values.categoryKeys);
+      await seedDefaultCategories(tx, userId, only);
+
+      await tx
+        .update(financeSettings)
+        .set({ defaultAccountId, setupCompletedAt: new Date() })
+        .where(eq(financeSettings.userId, userId));
+      return { mode: values.mode, alreadyDone: false };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new FinanceValidationError("invalid", "Those accounts clash with existing ones. Rename them and try again.");
+    throw error;
+  }
 }
