@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.18.1",
+    "date": "2026-12-15",
+    "badge": "Changed",
+    "title": "Merge pull request #206 from Rajnish-J/fix/transactions-all-time",
+    "commit": "6cd5ba2"
+  },
+  {
     "version": "0.18.0",
     "date": "2026-12-15",
     "badge": "New",
