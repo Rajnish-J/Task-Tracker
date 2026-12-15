@@ -4,7 +4,7 @@ import { FinanceHeader } from "@/components/finance/finance-header";
 import { ExportCard } from "@/components/finance/settings/export-card";
 import { FinanceSettingsView } from "@/components/finance/settings/finance-settings-view";
 import { getFinanceAccounts, getFinanceSettings, getLedgerStart } from "@/lib/finance/data";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const metadata: Metadata = { title: "Settings" };
 
@@ -13,7 +13,7 @@ export default async function FinanceSettingsPage() {
     getFinanceSettings(),
     getFinanceAccounts(),
     getLedgerStart(),
-    getHealthToday(),
+    getFinanceToday(),
   ]);
   const active = accounts.filter((account) => account.archivedAt === null);
 

@@ -14,7 +14,7 @@ import { getFinanceAccounts, getReportData } from "@/lib/finance/data";
 import { formatMonth } from "@/lib/finance/month";
 import { resolveAccountParam } from "@/lib/finance/months";
 import { buildBalancePoints, buildCategoryBreakdown, buildCategoryTrend, buildMonthComparison, DEFAULT_REPORT_RANGE, isCanonicalRange, parseReportRange, REPORT_SECTIONS } from "@/lib/finance/reports";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const metadata: Metadata = { title: "Reports" };
 
@@ -45,7 +45,7 @@ export default async function FinanceReportsPage({ searchParams }: { searchParam
     redirect(query ? `/finance/reports?${query}` : "/finance/reports");
   }
 
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const accounts = await getFinanceAccounts();
   const { accountId, fellBack } = resolveAccountParam(
     params.account,

@@ -8,8 +8,9 @@ name: CI
 
 on:
   pull_request:
-    # feat/health-tracker collects the health spec PRs before they reach main.
-    branches: [main, feat/health-tracker]
+    # feat/health-tracker and feat/financial-tracker collect their module's
+    # spec PRs before they reach main.
+    branches: [main, feat/health-tracker, feat/financial-tracker]
   push:
     branches: [main]
 
@@ -48,9 +49,11 @@ jobs:
       - name: Typecheck
         run: npx tsc --noEmit
 
-      # Unit tests with the coverage gate (spec 10 HT-VALID-05): health
-      # calculations, parsing, validation and rules must keep >= 80% line
-      # coverage. No database: the integration suite skips without
+      # Unit tests with the coverage gate (health spec 10 HT-VALID-05, finance
+      # spec 13 FT-VALID-05): health calculations, parsing, validation and
+      # rules keep >= 80% line coverage; the finance ledger and money helpers
+      # >= 95%; the import classifier and parsers and the finance schemas,
+      # rules and errors >= 90%. No database: the integration suite skips without
       # TEST_DATABASE_URL. A failing test or rule fails the check and, with
       # branch protection, blocks the merge.
       - name: Test

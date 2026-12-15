@@ -7,7 +7,7 @@ import { FinanceShellProvider } from "@/components/finance/finance-shell-context
 import { GlowBackdrop } from "@/components/glow-backdrop";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { requireFinanceSession } from "@/lib/finance/session";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 import { MODULE_ACCENTS } from "@/lib/modules";
 import { cn } from "@/lib/utils";
 
@@ -28,7 +28,7 @@ export default async function FinanceSetupLayout({
   children: React.ReactNode;
 }>) {
   const session = await requireFinanceSession("/finance/setup");
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
 
   return (
     <FinanceShellProvider

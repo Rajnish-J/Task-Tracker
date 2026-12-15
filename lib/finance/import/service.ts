@@ -134,7 +134,7 @@ function assertDecisionsMatch(parsed: ParsedSource, decisions: ImportDecisions):
     Object.keys(decisions.include).some((key) => !keys.has(key)) ||
     decisions.asIncome.some((key) => !keys.has(key)) ||
     decisions.options.sheets.some((name) => !known.has(name));
-  if (stray) throw new FinanceValidationError("invalid", CHANGED);
+  if (stray) throw new FinanceValidationError("import_changed", CHANGED);
 }
 
 // --- Preview --------------------------------------------------------------------
@@ -314,7 +314,7 @@ export async function commitImport(
   input: { fileName: string; buffer: ArrayBuffer; fileHash: string; decisions: ImportDecisions },
 ): Promise<ImportResult> {
   const { parsed, fileHash } = await parseUpload(input.buffer);
-  if (fileHash !== input.fileHash) throw new FinanceValidationError("invalid", CHANGED);
+  if (fileHash !== input.fileHash) throw new FinanceValidationError("import_changed", CHANGED);
   assertDecisionsMatch(parsed, input.decisions);
   const decisions = input.decisions;
 

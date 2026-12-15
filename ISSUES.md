@@ -213,8 +213,8 @@ Spec document: [`spec/finance/spec 1 - finance-database-and-data-model.md`](spec
 - [ ] FT-DB-01: `lib/finance/schemas.ts` must import the arrays from `lib/finance/constants.ts`. It's created in spec 5 / 13.
 - [ ] FT-DB-01: no finance UI file may hard-code a raw kind string such as `"expense"`. Check this from spec 2 onward.
 - [ ] FT-DB-03: the default category seed uses the proposed set. Revisit it when [#93](https://github.com/Rajnish-J/Task-Tracker/issues/93) is decided; this needs to happen before setup (spec 11) or import (spec 12) seeds real data.
-- [ ] Spec 13: map SQLSTATE `23001` (restrict_violation), not only `23503`, to "Reassign or archive instead". The `ON DELETE RESTRICT` FKs raise `23001`.
-- [ ] Spec 5 / 13: enforce in the mutation layer the rules the database can't check:
+- [x] Spec 13: map SQLSTATE `23001` (restrict_violation), not only `23503`, to "Reassign or archive instead". The `ON DELETE RESTRICT` FKs raise `23001`.
+- [x] Spec 5 / 13: enforce in the mutation layer the rules the database can't check:
   - category kind = transaction kind;
   - a subcategory belongs to its category;
   - only two category levels;

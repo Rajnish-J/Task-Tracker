@@ -13,14 +13,14 @@ import { summarise } from "@/lib/finance/ledger";
 import { formatMoney } from "@/lib/finance/money";
 import { addMonths, compareMonths, currentMonth, formatMonth, isSelectableMonth } from "@/lib/finance/month";
 import { buildStatement, resolveAccountParam } from "@/lib/finance/months";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 type Params = Promise<{ month: string }>;
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 export async function generateMetadata({ params }: { params: Params }): Promise<Metadata> {
   const { month } = await params;
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   return { title: isSelectableMonth(month, today) ? formatMonth(month) : "Month" };
 }
 
@@ -37,7 +37,7 @@ export default async function FinanceMonthStatementPage({
   searchParams: SearchParams;
 }) {
   const { month } = await params;
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   if (!isSelectableMonth(month, today)) notFound();
 
   const [start, accounts] = await Promise.all([getLedgerStart(), getFinanceAccounts()]);

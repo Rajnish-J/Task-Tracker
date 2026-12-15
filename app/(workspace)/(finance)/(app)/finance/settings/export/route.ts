@@ -8,7 +8,7 @@ import { clampLedgerRange } from "@/lib/finance/ledger";
 import { getLedgerAccounts, historyStartOf } from "@/lib/finance/ledger-queries";
 import { currentMonth } from "@/lib/finance/month";
 import { getFinanceApiUserId } from "@/lib/finance/session";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const dynamic = "force-dynamic";
 // exceljs needs Node APIs.
@@ -31,7 +31,7 @@ export async function GET(request: Request) {
   const userId = await getFinanceApiUserId();
   if (!userId) return fail("Sign in to export your data.", 401);
 
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const start = historyStartOf(await getLedgerAccounts(db, userId));
   const parsed = parseExportRequest(new URL(request.url).searchParams, { today, start });
   if (!parsed.ok) return fail(parsed.error, 400);

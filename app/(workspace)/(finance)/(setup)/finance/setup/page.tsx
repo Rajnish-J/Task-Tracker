@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { SetupWizard, type SetupCategoryPreview } from "@/components/finance/setup/setup-wizard";
 import { getFinanceSettings } from "@/lib/finance/data";
 import { categoryKey, DEFAULT_CATEGORIES } from "@/lib/finance/default-categories";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ export const metadata: Metadata = { title: "Set up finance" };
 export default async function FinanceSetupPage() {
   const settings = await getFinanceSettings();
   if (settings?.setupCompletedAt) redirect("/finance");
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const categories: SetupCategoryPreview[] = DEFAULT_CATEGORIES.map((category) => ({
     key: categoryKey(category.kind, category.name),
     kind: category.kind,

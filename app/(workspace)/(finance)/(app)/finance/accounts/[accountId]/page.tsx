@@ -24,7 +24,7 @@ import { formatMoney } from "@/lib/finance/money";
 import { addMonths, compareMonths, currentMonth, formatMonth } from "@/lib/finance/month";
 import { buildChainRows, chainHasAdjustments, groupChainByYear } from "@/lib/finance/months";
 import { parseTransactionFilters, searchFromParams } from "@/lib/finance/transaction-filters";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 import { cn } from "@/lib/utils";
 
 type Params = Promise<{ accountId: string }>;
@@ -49,7 +49,7 @@ export default async function FinanceAccountDetailPage({
 }) {
   const { accountId } = await params;
   const query = await searchParams;
-  const [account, today] = await Promise.all([getFinanceAccount(accountId), getHealthToday()]);
+  const [account, today] = await Promise.all([getFinanceAccount(accountId), getFinanceToday()]);
   if (!account) notFound();
 
   const thisMonth = currentMonth(today);

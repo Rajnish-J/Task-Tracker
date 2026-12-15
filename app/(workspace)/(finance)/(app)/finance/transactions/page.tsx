@@ -11,7 +11,7 @@ import {
   getTransactionTotals,
 } from "@/lib/finance/data";
 import { hasActiveFilters, parseTransactionFilters, searchFromParams } from "@/lib/finance/transaction-filters";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const metadata: Metadata = { title: "Transactions" };
 
@@ -23,7 +23,7 @@ export default async function FinanceTransactionsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const params = await searchParams;
   const filters = parseTransactionFilters(params, today);
   const filtered = hasActiveFilters(filters);

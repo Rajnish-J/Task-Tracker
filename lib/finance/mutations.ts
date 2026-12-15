@@ -20,7 +20,14 @@ import { planCopy, previousMonthOf, resolveBudgets, type CopyPlan } from "@/lib/
 import { getBudgetRows, getExpenseCategories } from "@/lib/finance/budget-queries";
 import { seedDefaultCategories } from "@/lib/finance/default-categories";
 import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors";
-import { openingDateError } from "@/lib/finance/accounts";
+import {
+  assertCategoryMatchesKind,
+  assertNotArchived,
+  assertOpeningDateBeforeFirstTxn,
+  assertOwnedAccounts,
+  assertSubcategoryOf,
+  assertTopLevelCategory,
+} from "@/lib/finance/rules";
 import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { formatMoney } from "@/lib/finance/money";
 import { compareMonths, currentMonth, type MonthKey } from "@/lib/finance/month";
@@ -213,7 +220,7 @@ async function insertRuleTransaction(
   await tx
     .update(financeRecurringOccurrences)
     .set({ transactionId: inserted.id })
-    .where(eq(financeRecurringOccurrences.id, occurrenceId));
+    .where(and(eq(financeRecurringOccurrences.id, occurrenceId), eq(financeRecurringOccurrences.userId, userId)));
   return inserted.id;
 }
 
@@ -239,7 +246,7 @@ export async function postOccurrenceCore(
       throw new FinanceValidationError("not_found", "The item's account no longer exists.");
     }
     if (accounts.some((account) => account.archivedAt)) {
-      throw new FinanceValidationError("invalid", "The item's account is archived. Restore it or edit the item first.");
+      throw new FinanceValidationError("archived", "The item's account is archived. Restore it or edit the item first.");
     }
 
     const occurrenceId = await claimOccurrence(tx, userId, values, "posted");
@@ -372,7 +379,7 @@ export async function pauseRuleCore(userId: string, values: RuleTargetValues): P
     await tx
       .update(financeRecurringRules)
       .set({ pausedAt: new Date() })
-      .where(eq(financeRecurringRules.id, rule.id));
+      .where(and(eq(financeRecurringRules.id, rule.id), eq(financeRecurringRules.userId, userId)));
   });
 }
 
@@ -389,7 +396,7 @@ export async function resumeRuleCore(userId: string, values: RuleTargetValues, t
     await tx
       .update(financeRecurringRules)
       .set({ pausedAt: null, startMonth })
-      .where(eq(financeRecurringRules.id, rule.id));
+      .where(and(eq(financeRecurringRules.id, rule.id), eq(financeRecurringRules.userId, userId)));
   });
 }
 
@@ -399,7 +406,7 @@ export async function deleteRuleCore(userId: string, values: RuleTargetValues): 
   await db.transaction(async (tx) => {
     await lockUserLedger(tx, userId);
     const rule = await loadRule(tx, userId, values.id);
-    await tx.delete(financeRecurringRules).where(eq(financeRecurringRules.id, rule.id));
+    await tx.delete(financeRecurringRules).where(and(eq(financeRecurringRules.id, rule.id), eq(financeRecurringRules.userId, userId)));
   });
 }
 
@@ -434,18 +441,15 @@ async function assertReferences(
       .select({ id: financeAccounts.id, archivedAt: financeAccounts.archivedAt })
       .from(financeAccounts)
       .where(and(eq(financeAccounts.userId, userId), inArray(financeAccounts.id, accountIds)));
-    const byId = new Map(found.map((account) => [account.id, account]));
-    for (const [field, id] of [
+    const wanted = [
       ["accountId", refs.accountId],
       ["toAccountId", refs.toAccountId],
-    ] as const) {
+    ] as const;
+    const byId = assertOwnedAccounts(found, wanted);
+    for (const [field, id] of wanted) {
       if (!id) continue;
-      const account = byId.get(id);
-      if (!account) throw financeFieldError("not_found", field, "Account not found.");
       const alreadyUsed = id === existing?.accountId || id === existing?.toAccountId;
-      if (account.archivedAt && !alreadyUsed) {
-        throw financeFieldError("invalid", field, "That account is archived. Choose another or restore it first.");
-      }
+      assertNotArchived(byId.get(id)!, { field, noun: "account", forNew: !alreadyUsed });
     }
   }
 
@@ -462,7 +466,6 @@ async function assertReferences(
     .from(financeCategories)
     .where(and(eq(financeCategories.userId, userId), inArray(financeCategories.id, categoryIds)));
   const byId = new Map(found.map((category) => [category.id, category]));
-  const label = refs.kind === "income" ? "an income" : "an expense";
   for (const [field, id] of [
     ["categoryId", refs.categoryId],
     ["subcategoryId", refs.subcategoryId],
@@ -470,17 +473,11 @@ async function assertReferences(
     if (!id) continue;
     const category = byId.get(id);
     if (!category) throw financeFieldError("not_found", field, "Category not found.");
-    if (category.kind !== refs.kind) throw financeFieldError("invalid", field, `Choose ${label} category.`);
+    assertCategoryMatchesKind(category, refs.kind, field);
     const alreadyUsed = id === existing?.categoryId || id === existing?.subcategoryId;
-    if (category.archivedAt && !alreadyUsed) {
-      throw financeFieldError("invalid", field, "That category is archived. Choose another or restore it first.");
-    }
-    if (field === "categoryId" && category.parentId) {
-      throw financeFieldError("invalid", field, "Choose a top-level category, then its subcategory.");
-    }
-    if (field === "subcategoryId" && category.parentId !== refs.categoryId) {
-      throw financeFieldError("invalid", field, "That subcategory doesn't belong to the chosen category.");
-    }
+    assertNotArchived(category, { field, noun: "category", forNew: !alreadyUsed });
+    if (field === "categoryId") assertTopLevelCategory(category, field);
+    else assertSubcategoryOf(category, refs.categoryId, field);
   }
 }
 
@@ -545,7 +542,7 @@ export async function updateTransactionCore(
       await tx
         .update(financeTransactions)
         .set({ ...next, importFingerprint: null })
-        .where(eq(financeTransactions.id, existing.id));
+        .where(and(eq(financeTransactions.id, existing.id), eq(financeTransactions.userId, userId)));
       return { id: existing.id, changed: true };
     }
 
@@ -564,7 +561,7 @@ export async function updateTransactionCore(
     await tx
       .update(financeTransactions)
       .set({ ...next, importFingerprint: null })
-      .where(eq(financeTransactions.id, existing.id));
+      .where(and(eq(financeTransactions.id, existing.id), eq(financeTransactions.userId, userId)));
     return { id: existing.id, changed: true };
   });
 }
@@ -798,7 +795,7 @@ export async function bulkUpdateTransactionsCore(userId: string, patch: BulkUpda
 const ACCOUNT_GONE = "That account no longer exists.";
 
 function duplicateNameError(name: string) {
-  return financeFieldError("invalid", "name", `You already have an account named ${name}`);
+  return financeFieldError("conflict", "name", `You already have an account named ${name}`);
 }
 
 function isUniqueViolation(error: unknown): boolean {
@@ -827,8 +824,7 @@ async function assertOpeningDate(
 ) {
   if (!accountId || !openingDate) return;
   const [account] = await getLedgerAccounts(executor, userId, [accountId]);
-  const error = openingDateError(openingDate, account?.firstActivityOn ?? null);
-  if (error) throw financeFieldError("invalid", "openingDate", error);
+  assertOpeningDateBeforeFirstTxn(openingDate, account?.firstActivityOn ?? null);
 }
 
 // Creates an account at the end of the user's order. The first account becomes
@@ -938,7 +934,7 @@ export async function archiveAccountCore(userId: string, accountId: string): Pro
     await lockUserLedger(tx, userId);
     const account = await loadOwnAccount(tx, userId, accountId);
     if (account.archivedAt) return;
-    await tx.update(financeAccounts).set({ archivedAt: new Date() }).where(eq(financeAccounts.id, accountId));
+    await tx.update(financeAccounts).set({ archivedAt: new Date() }).where(and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)));
     await tx
       .update(financeSettings)
       .set({ defaultAccountId: null })
@@ -979,7 +975,7 @@ export async function deleteAccountCore(userId: string, accountId: string): Prom
     const used = Number(transactions);
     if (used > 0) {
       throw new FinanceValidationError(
-        "invalid",
+        "in_use",
         `This account has ${plural(used, "transaction")}. Archive it instead, or move them to another account.`,
       );
     }
@@ -994,7 +990,7 @@ export async function deleteAccountCore(userId: string, accountId: string): Prom
       );
     if (Number(rules) > 0) {
       throw new FinanceValidationError(
-        "invalid",
+        "in_use",
         `This account is used by ${plural(Number(rules), "recurring item")}. Archive it instead, or change those items first.`,
       );
     }
@@ -1019,7 +1015,7 @@ export async function moveAccountTransactionsCore(
     const from = await loadOwnAccount(tx, userId, fromId);
     const to = await loadOwnAccount(tx, userId, toId);
     if (to.archivedAt) {
-      throw financeFieldError("invalid", "toAccountId", "That account is archived. Choose another or restore it first.");
+      throw financeFieldError("archived", "toAccountId", "That account is archived. Choose another or restore it first.");
     }
     const clashing = await tx
       .select({
@@ -1103,7 +1099,7 @@ async function assertBudgetCategory(executor: LedgerExecutor, userId: string, ca
     throw financeFieldError("invalid", "categoryId", "Budgets are set on top-level expense categories.");
   }
   if (category.archivedAt) {
-    throw financeFieldError("invalid", "categoryId", "That category is archived. Restore it to set a budget.");
+    throw financeFieldError("archived", "categoryId", "That category is archived. Restore it to set a budget.");
   }
 }
 
@@ -1303,7 +1299,7 @@ export async function updateFinanceSettingsCore(userId: string, values: UpdateSe
     await lockUserLedger(tx, userId);
     const account = await loadOwnAccount(tx, userId, values.defaultAccountId);
     if (account.archivedAt) {
-      throw financeFieldError("invalid", "defaultAccountId", "An archived account can't be the default. Restore it first.");
+      throw financeFieldError("archived", "defaultAccountId", "An archived account can't be the default. Restore it first.");
     }
     await tx.insert(financeSettings).values({ userId }).onConflictDoNothing();
     await tx

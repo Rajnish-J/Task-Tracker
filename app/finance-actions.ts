@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { unstable_rethrow } from "next/navigation";
 
 import {
+  mapDatabaseError,
   toFinanceActionFailure,
   unknownFinanceFailure,
   type FinanceActionFailure,
@@ -115,7 +116,7 @@ import { currentMonth, isMonthKey, type MonthKey } from "@/lib/finance/month";
 import { decodeCursor, paramsFromSearch, parseTransactionFilters } from "@/lib/finance/transaction-filters";
 import type { TransactionPage } from "@/lib/finance/transaction-queries";
 import { createFinanceUndoToken, verifyFinanceUndoToken } from "@/lib/finance/undo-token";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 import { undoSecret } from "@/lib/health/undo-token";
 
 // Server actions for the finance module. Thin wrappers over
@@ -131,8 +132,10 @@ function invalid(fieldErrors: FinanceFieldErrors, message = "Check the highlight
 function fromMutationError(error: unknown): FinanceActionFailure {
   unstable_rethrow(error);
   // A file the importer can't read: the message is written for the uploader.
-  if (error instanceof ImportError) return invalid({ file: error.message }, error.message);
-  const failure = toFinanceActionFailure(error);
+  if (error instanceof ImportError) {
+    return { ok: false, code: "import_file", fieldErrors: { file: error.message }, message: error.message };
+  }
+  const failure = toFinanceActionFailure(error) ?? toFinanceActionFailure(mapDatabaseError(error));
   if (failure) return failure;
   console.error("[finance] server action failed", error);
   return unknownFinanceFailure();
@@ -151,7 +154,7 @@ export async function previewReconcile(input: {
   onDate: string;
 }): Promise<FinanceActionResult<ReconcilePreview>> {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const parsed = reconcilePreviewSchema(today).safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
@@ -168,7 +171,7 @@ export async function reconcileAccount(input: {
   note?: string;
 }): Promise<FinanceActionResult<ReconcileResult>> {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const parsed = reconcileSchema(today).safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
@@ -190,7 +193,7 @@ export async function postOccurrence(input: {
   amountMinor?: number;
 }): Promise<FinanceActionResult<PostOccurrenceResult>> {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const parsed = postOccurrenceSchema.safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
@@ -204,7 +207,7 @@ export async function postOccurrence(input: {
 
 export async function skipOccurrence(input: { ruleId: string; month: string }): Promise<FinanceActionResult> {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const parsed = occurrenceSchema.safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
@@ -238,7 +241,7 @@ export type RuleFormInput = {
 
 export async function createRule(input: RuleFormInput): Promise<FinanceActionResult<{ id: string }>> {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const parsed = recurringRuleSchema(today).safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
@@ -252,7 +255,7 @@ export async function createRule(input: RuleFormInput): Promise<FinanceActionRes
 
 export async function updateRule(input: RuleFormInput & { id: string }): Promise<FinanceActionResult<{ id: string }>> {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const parsed = updateRecurringRuleSchema(today).safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
@@ -269,7 +272,7 @@ async function ruleAction(
   run: (userId: string, values: { id: string }, today: string) => Promise<void>,
 ): Promise<FinanceActionResult> {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const parsed = ruleTargetSchema.safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
@@ -318,7 +321,7 @@ export type AddTransactionResult = {
 
 export async function addTransaction(input: TransactionFormInput): Promise<FinanceActionResult<AddTransactionResult>> {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const parsed = transactionSchema(today).safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
@@ -346,7 +349,7 @@ export async function updateTransaction(
   input: TransactionFormInput & { id: string },
 ): Promise<FinanceActionResult<UpdateTransactionResult>> {
   const userId = await getFinanceUserId();
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const parsed = updateTransactionSchema(today).safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
@@ -403,7 +406,7 @@ export async function undoDeleteTransactions(input: { token: string }): Promise<
   const parsed = undoDeleteSchema.safeParse(input);
   const payload = parsed.success ? verifyFinanceUndoToken(parsed.data.token, userId, undoSecret()) : null;
   if (!payload) {
-    return { ok: false, code: "invalid", fieldErrors: {}, message: "Undo is no longer available." };
+    return { ok: false, code: "undo_expired", fieldErrors: {}, message: "Undo is no longer available." };
   }
   try {
     const result = await restoreTransactionsCore(userId, payload.rows);
@@ -442,7 +445,7 @@ export async function loadMoreTransactions(input: {
   const cursor = decodeCursor(input.cursor);
   if (!cursor) return { ok: false, code: "invalid", fieldErrors: {}, message: "Couldn't load more. Refresh the page." };
   try {
-    const today = await getHealthToday();
+    const today = await getFinanceToday();
     const filters = parseTransactionFilters(paramsFromSearch(String(input.search ?? "")), today);
     return { ok: true, data: await getTransactionsPage(filters, cursor) };
   } catch (error) {
@@ -458,7 +461,7 @@ export async function getCarryForwardExplanation(input: {
   await getFinanceUserId();
   if (!isMonthKey(input.month)) return { ok: false, code: "invalid", fieldErrors: {}, message: "That month isn't valid." };
   try {
-    const today = await getHealthToday();
+    const today = await getFinanceToday();
     return { ok: true, data: await loadCarryForwardExplanation(input.month, today) };
   } catch (error) {
     return fromMutationError(error);

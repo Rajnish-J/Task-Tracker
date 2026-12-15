@@ -176,7 +176,35 @@ function addFlatSheet(workbook: ExcelJS.Workbook, rows: readonly ExportRow[], us
 }
 
 // The workbook: Summary, one sheet per month that has transactions, and a flat
-// "All transactions" sheet. `today`'s month is the last month built.
+// "All transactions" sheet. Pure: the rows and the ledger months are already
+// loaded, so it can be tested without a database.
+export async function renderFinanceWorkbook(
+  rows: readonly ExportRow[],
+  months: readonly LedgerMonth[],
+  range: ExportRange,
+): Promise<ArrayBuffer | Buffer> {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = "Task Tracker";
+  workbook.created = new Date();
+  const used = new Set<string>();
+
+  addSummarySheet(workbook, months, range.accountIds !== undefined, used);
+
+  const byMonth = new Map<MonthKey, ExportRow[]>();
+  for (const row of rows) {
+    const key = row.date.slice(0, 7) as MonthKey;
+    const list = byMonth.get(key);
+    if (list) list.push(row);
+    else byMonth.set(key, [row]);
+  }
+  for (const month of monthRange(range.from, range.to).filter((key) => byMonth.has(key))) {
+    addMonthSheet(workbook, monthSheetName(month, used), byMonth.get(month) ?? []);
+  }
+  addFlatSheet(workbook, rows, used);
+  return workbook.xlsx.writeBuffer();
+}
+
+// `currentMonthKey` is the last month built.
 export async function buildFinanceWorkbook(
   executor: LedgerExecutor,
   userId: string,
@@ -192,24 +220,5 @@ export async function buildFinanceWorkbook(
       currentMonth: currentMonthKey,
     }),
   ]);
-
-  const workbook = new ExcelJS.Workbook();
-  workbook.creator = "Task Tracker";
-  workbook.created = new Date();
-  const used = new Set<string>();
-
-  addSummarySheet(workbook, ledger.total, range.accountIds !== undefined, used);
-
-  const byMonth = new Map<MonthKey, ExportRow[]>();
-  for (const row of rows) {
-    const key = row.date.slice(0, 7) as MonthKey;
-    const list = byMonth.get(key);
-    if (list) list.push(row);
-    else byMonth.set(key, [row]);
-  }
-  for (const month of monthRange(range.from, range.to).filter((key) => byMonth.has(key))) {
-    addMonthSheet(workbook, monthSheetName(month, used), byMonth.get(month) ?? []);
-  }
-  addFlatSheet(workbook, rows, used);
-  return workbook.xlsx.writeBuffer();
+  return renderFinanceWorkbook(rows, ledger.total, range);
 }

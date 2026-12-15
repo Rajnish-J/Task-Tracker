@@ -11,7 +11,7 @@ import {
 } from "@/lib/finance/data";
 import { buildAccountsOverview } from "@/lib/finance/accounts";
 import { currentMonth } from "@/lib/finance/month";
-import { getHealthToday } from "@/lib/health/today";
+import { getFinanceToday } from "@/lib/finance/today";
 
 export const metadata: Metadata = { title: "Accounts" };
 
@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: "Accounts" };
 // last six closings (spec 7 FT-ACCT-01). Balances come from the shared ledger,
 // so the total equals the Overview hero's Remaining for the current month.
 export default async function FinanceAccountsPage() {
-  const today = await getHealthToday();
+  const today = await getFinanceToday();
   const month = currentMonth(today);
   const [accounts, settings, start, firstActivity] = await Promise.all([
     getFinanceAccounts(),

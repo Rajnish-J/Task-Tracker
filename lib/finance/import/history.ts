@@ -144,7 +144,7 @@ export async function undoImportCore(userId: string, batchId: string): Promise<U
     await tx
       .update(financeImportBatches)
       .set({ status: "undone", undoneAt: new Date() })
-      .where(eq(financeImportBatches.id, batchId));
+      .where(and(eq(financeImportBatches.id, batchId), eq(financeImportBatches.userId, userId)));
     return { deleted: deleted.length, restoredOpenings: changes.length };
   });
 }
