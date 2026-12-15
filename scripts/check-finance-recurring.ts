@@ -27,6 +27,7 @@ import { FinanceValidationError } from "@/lib/finance/errors";
 import {
   createRuleCore,
   deleteRuleCore,
+  generateAutoOccurrencesCore,
   pauseRuleCore,
   postOccurrenceCore,
   resumeRuleCore,
@@ -141,6 +142,47 @@ async function run(userId: string, strangerId: string) {
     (await db.select().from(financeRecurringOccurrences).where(eq(financeRecurringOccurrences.ruleId, id))).length === 0,
     "its occurrences are removed",
   );
+
+  // --- Auto generation --------------------------------------------------------
+  const postedBy = async (ruleId: string) =>
+    (await db.select().from(financeTransactions).where(eq(financeTransactions.recurringRuleId, ruleId))).length;
+  const occurrencesOf = async (ruleId: string) =>
+    (await db.select().from(financeRecurringOccurrences).where(eq(financeRecurringOccurrences.ruleId, ruleId))).length;
+
+  // The 1st-of-month Bank → Wallet transfer made above is an auto rule from
+  // December; salary starts in October, so it has two missed months too.
+  const salaryRule = await createRuleCore(userId, {
+    kind: "income", amountMinor: 50_000_00, accountId: bank.id, categoryId: salary.id,
+    description: "Salary", dayOfMonth: 1, startMonth: "2026-10", endMonth: null, mode: "auto",
+  });
+  const counts = await Promise.all(Array.from({ length: 6 }, () => generateAutoOccurrencesCore(userId, TODAY)));
+  report(counts.reduce((a, b) => a + b, 0) === 4, "six concurrent runs post each item once", `posted ${counts.join("+")}`);
+  report((await postedBy(salaryRule.id)) === 3 && (await occurrencesOf(salaryRule.id)) === 3, "the salary rule posted Oct, Nov and Dec", `${await postedBy(salaryRule.id)}`);
+  report((await postedBy(transfer.id)) === 1, "the December transfer posted once");
+  report((await generateAutoOccurrencesCore(userId, TODAY)) === 0, "a later run posts nothing");
+
+  // A paused rule produces nothing, and resumed it doesn't back-fill.
+  const rent = await createRuleCore(userId, {
+    kind: "expense", amountMinor: 9_000_00, accountId: bank.id, categoryId: music.id,
+    description: "Rent", dayOfMonth: 2, startMonth: "2026-09", endMonth: null, mode: "auto",
+  });
+  await pauseRuleCore(userId, { id: rent.id });
+  report((await generateAutoOccurrencesCore(userId, TODAY)) === 0 && (await postedBy(rent.id)) === 0, "a paused rule posts nothing");
+  await resumeRuleCore(userId, { id: rent.id }, TODAY);
+  report((await generateAutoOccurrencesCore(userId, TODAY)) === 1 && (await postedBy(rent.id)) === 1, "a resumed rule posts only the current month");
+
+  // An auto rule on an archived account is left for the user to confirm.
+  const archivedAccount = (
+    await db
+      .insert(financeAccounts)
+      .values({ userId, name: "Old", nameNormalized: "old", type: "bank", openingBalanceMinor: 0, openingDate: "2026-10-01", archivedAt: new Date() })
+      .returning()
+  )[0];
+  await db.insert(financeRecurringRules).values({
+    userId, kind: "expense", accountId: archivedAccount.id, categoryId: music.id, amountMinor: 5_00,
+    dayOfMonth: 1, startMonth: "2026-12-01", mode: "auto",
+  });
+  report((await generateAutoOccurrencesCore(userId, TODAY)) === 0, "an auto rule on an archived account is not posted");
 }
 
 async function main() {

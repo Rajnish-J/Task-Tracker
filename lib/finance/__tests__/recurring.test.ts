@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  dueAutoOccurrences,
   dueDateIn,
   dueOccurrences,
+  isAutoRule,
   isDueMonth,
   nextDueDate,
   ordinal,
@@ -158,5 +160,38 @@ describe("startMonthFromTransaction", () => {
     expect(startMonthFromTransaction("2026-12-03", "2026-12-15")).toBe("2027-01");
     expect(startMonthFromTransaction("2026-11-27", "2026-12-15")).toBe("2026-12");
     expect(startMonthFromTransaction("2025-01-10", "2026-12-15")).toBe("2026-12");
+  });
+});
+
+describe("auto and confirm items", () => {
+  const auto = (extra: Partial<RecurringRuleInput> = {}) => rule({ id: "a1", mode: "auto", startMonth: "2026-11-01", ...extra });
+
+  it("splits rules by mode, each rule in exactly one list", () => {
+    const rules = [rule({ startMonth: "2026-12-01" }), auto({ startMonth: "2026-12-01" })];
+    expect(dueOccurrences(rules, [], "2026-12-14").map((i) => i.ruleId)).toEqual(["r1"]);
+    expect(dueAutoOccurrences(rules, [], "2026-12-14").map((i) => i.ruleId)).toEqual(["a1"]);
+  });
+
+  it("lists missed auto months, oldest first, dated on their due day", () => {
+    expect(dueAutoOccurrences([auto()], [], "2026-12-14")).toEqual([
+      { ruleId: "a1", month: "2026-11", dueOn: "2026-11-05" },
+      { ruleId: "a1", month: "2026-12", dueOn: "2026-12-05" },
+    ]);
+  });
+
+  it("skips handled months and paused or ended rules", () => {
+    expect(dueAutoOccurrences([auto()], [{ ruleId: "a1", month: "2026-11-01" }], "2026-12-14")).toEqual([
+      { ruleId: "a1", month: "2026-12", dueOn: "2026-12-05" },
+    ]);
+    expect(dueAutoOccurrences([auto({ paused: true })], [], "2026-12-14")).toEqual([]);
+    expect(dueAutoOccurrences([auto({ endMonth: "2026-11-01" })], [], "2026-12-14")).toHaveLength(1);
+  });
+
+  it("turns an auto rule on an archived account into a due item to confirm", () => {
+    const archived = auto({ accountArchived: true });
+    expect(isAutoRule(archived)).toBe(false);
+    expect(isAutoRule(auto())).toBe(true);
+    expect(dueAutoOccurrences([archived], [], "2026-12-14")).toEqual([]);
+    expect(dueOccurrences([archived], [], "2026-12-14").map((i) => i.month)).toEqual(["2026-11", "2026-12"]);
   });
 });

@@ -1,8 +1,8 @@
-// Recurring due items (spec 9 FT-RECUR-02, the confirm-mode read side). Pure:
+// Recurring due items (spec 9 FT-RECUR-02). Pure:
 // the SQL layer hands it the rules and their occurrence months, and it
-// returns what is due as of `today`. Nothing is written until the user posts
-// or skips an item; the (ruleId, month) unique occurrence makes either
-// action idempotent.
+// returns what is due as of `today`. Confirm items are written only when the
+// user posts or skips them; auto items are posted by generateAutoOccurrencesCore.
+// The (ruleId, month) unique occurrence makes every one of these idempotent.
 //
 // Due months for a rule: from max(startMonth, the month after its last
 // occurrence) to the current month (or endMonth, if earlier), where the due
@@ -20,6 +20,9 @@ export type RecurringRuleInput = {
   // First-of-month dates, "YYYY-MM-01".
   startMonth: string;
   endMonth: string | null;
+  // The rule's account (or transfer target) is archived: an auto rule then
+  // waits for confirmation instead of failing silently.
+  accountArchived?: boolean;
 };
 
 export type OccurrenceInput = { ruleId: string; month: string };
@@ -45,12 +48,17 @@ export function isDueMonth(rule: Pick<RecurringRuleInput, "dayOfMonth" | "startM
   return dueDateIn(month, rule.dayOfMonth) <= today;
 }
 
-// Confirm-mode items that are due as of `today`, oldest first. Paused rules
-// produce nothing; auto-mode rules are posted by spec 9's generator.
-export function dueOccurrences(
+// Whether the rule posts itself. An auto rule whose account is archived is
+// treated as confirm, so it shows up as due rather than failing.
+export function isAutoRule(rule: Pick<RecurringRuleInput, "mode" | "accountArchived">): boolean {
+  return rule.mode === "auto" && !rule.accountArchived;
+}
+
+function dueFor(
   rules: readonly RecurringRuleInput[],
   occurrences: readonly OccurrenceInput[],
   today: string,
+  auto: boolean,
 ): DueItem[] {
   const taken = new Set<string>();
   const lastByRule = new Map<string, MonthKey>();
@@ -64,7 +72,7 @@ export function dueOccurrences(
   const thisMonth = currentMonth(today);
   const due: DueItem[] = [];
   for (const rule of rules) {
-    if (rule.mode !== "confirm" || rule.paused) continue;
+    if (isAutoRule(rule) !== auto || rule.paused) continue;
     const start = toMonthKey(rule.startMonth);
     const last = lastByRule.get(rule.id);
     let month = last && compareMonths(addMonths(last, 1), start) > 0 ? addMonths(last, 1) : start;
@@ -78,6 +86,26 @@ export function dueOccurrences(
     }
   }
   return due.sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : a.ruleId < b.ruleId ? -1 : 1));
+}
+
+// Items for the user to confirm, as of `today`, oldest first: confirm-mode
+// rules, plus auto rules whose account is archived. Paused rules produce
+// nothing.
+export function dueOccurrences(
+  rules: readonly RecurringRuleInput[],
+  occurrences: readonly OccurrenceInput[],
+  today: string,
+): DueItem[] {
+  return dueFor(rules, occurrences, today, false);
+}
+
+// Items an auto rule posts by itself as of `today`, oldest first.
+export function dueAutoOccurrences(
+  rules: readonly RecurringRuleInput[],
+  occurrences: readonly OccurrenceInput[],
+  today: string,
+): DueItem[] {
+  return dueFor(rules, occurrences, today, true);
 }
 
 // ---------------------------------------------------------------------------

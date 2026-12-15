@@ -15,6 +15,7 @@ import {
   historyStartOf,
 } from "@/lib/finance/ledger-queries";
 import { addMonths, compareMonths, currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
+import { generateAutoOccurrencesCore } from "@/lib/finance/mutations";
 import { getDueRecurringForUser, getRuleRowsForUser, type DueRecurring, type RuleRow } from "@/lib/finance/recurring-queries";
 import { RECENT_DAYS, RECENT_LIMIT, usableRecent, type TransactionFormData } from "@/lib/finance/transaction-form";
 import type { TransactionCursor, TransactionFilters } from "@/lib/finance/transaction-filters";
@@ -172,6 +173,19 @@ export const getBudgetsView = cache(async (month: MonthKey, today: string): Prom
 export const getDueRecurring = cache(async (today: string): Promise<DueRecurring> => {
   const userId = await getFinanceUserId();
   return getDueRecurringForUser(db, userId, today);
+});
+
+// Posts what the user's auto-mode rules have come due since the last visit
+// (spec 9 FT-RECUR-02). Lazy, idempotent and never fatal: a failure is logged
+// and the page renders without it.
+export const runAutoRecurring = cache(async (today: string): Promise<number> => {
+  try {
+    const userId = await getFinanceUserId();
+    return await generateAutoOccurrencesCore(userId, today);
+  } catch (error) {
+    console.error("[finance] auto recurring generation failed", error);
+    return 0;
+  }
 });
 
 // Every recurring rule with its status and next due date (spec 9).

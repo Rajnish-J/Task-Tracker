@@ -31,6 +31,8 @@ export type RecurringRuleView = {
   endMonth: string | null;
   accountId: string;
   accountName: string;
+  // The rule's account, or its transfer target, is archived.
+  accountArchived: boolean;
   toAccountId: string | null;
   toAccountName: string | null;
   categoryId: string | null;
@@ -53,6 +55,8 @@ export async function getRecurringRules(executor: LedgerExecutor, userId: string
       endMonth: r.endMonth,
       accountId: r.accountId,
       accountName: financeAccounts.name,
+      accountArchivedAt: financeAccounts.archivedAt,
+      toAccountArchivedAt: toAccount.archivedAt,
       toAccountId: r.toAccountId,
       toAccountName: toAccount.name,
       categoryId: r.categoryId,
@@ -65,8 +69,9 @@ export async function getRecurringRules(executor: LedgerExecutor, userId: string
     .leftJoin(toAccount, eq(toAccount.id, r.toAccountId))
     .leftJoin(financeCategories, eq(financeCategories.id, r.categoryId))
     .where(eq(r.userId, userId));
-  return rows.map(({ pausedAt, ...row }) => ({
+  return rows.map(({ pausedAt, accountArchivedAt, toAccountArchivedAt, ...row }) => ({
     ...row,
+    accountArchived: accountArchivedAt !== null || toAccountArchivedAt !== null,
     kind: row.kind as RecurringKind,
     paused: pausedAt !== null,
     amountMinor: toMinor(row.amountMinor),
