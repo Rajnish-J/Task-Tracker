@@ -10,6 +10,9 @@
 //   - the Budgets page view carries the same budgets as the Overview's loader
 //     (so the totals match), and "Avg last 6 months" averages the six months
 //     before the viewed one;
+//   - copying last month writes overrides equal to its effective budgets, asks
+//     before changing an existing override, and "make these the defaults"
+//     promotes overrides; "edit all" is all-or-nothing in one transaction;
 //   - an expense that crosses 80% or 100% yields exactly one warning per
 //     crossing, the rail's over-budget flag follows the current month.
 // Works inside one temporary user (finance-budgets-<id>@example.invalid) whose
@@ -24,7 +27,14 @@ import { financeAccounts, financeBudgets, financeCategories, financeTransactions
 import { getBudgetsForUser, getBudgetsViewForUser } from "@/lib/finance/budget-queries";
 import { budgetWarningFor, hasOverBudget, summariseBudgets } from "@/lib/finance/budgets";
 import { FinanceValidationError } from "@/lib/finance/errors";
-import { clearBudgetCore, setBudgetCore } from "@/lib/finance/mutations";
+import {
+  clearBudgetCore,
+  copyBudgetsFromPreviousMonthCore,
+  previewCopyBudgetsCore,
+  promoteOverridesToDefaultsCore,
+  setBudgetCore,
+  setBudgetsBulkCore,
+} from "@/lib/finance/mutations";
 
 let failures = 0;
 
@@ -172,6 +182,73 @@ async function run(userId: string, strangerId: string) {
   report((await spend(300_00)) === null, "spending on while over doesn't warn again");
   report(hasOverBudget((await getBudgetsForUser(db, userId, "2026-12")).budgets), "the rail flag is on while a category is over");
   report(!hasOverBudget((await getBudgetsForUser(db, userId, "2026-11")).budgets), "…and off for a month with nothing over");
+
+  // --- Copy, promote, bulk -----------------------------------------------------
+  // Start from a clean slate in January: Dec 2025 = defaults only.
+  await db.delete(financeBudgets).where(eq(financeBudgets.userId, userId));
+  await setBudgetCore(userId, { categoryId: food.id, scope: "default", month: null, amountMinor: 8_000_00 });
+  await setBudgetCore(userId, { categoryId: travel.id, scope: "default", month: null, amountMinor: 2_000_00 });
+  await setBudgetCore(userId, { categoryId: food.id, scope: "month", month: "2026-11", amountMinor: 7_000_00 });
+  const preview = await previewCopyBudgetsCore(userId, "2026-12");
+  report(
+    preview.toCreate.length === 1 && preview.toCreate[0].categoryId === food.id && preview.unchanged === 1,
+    "the preview lists Food (₹7,000 vs the ₹8,000 default) and skips Travel, already ₹2,000",
+  );
+  const copied = await copyBudgetsFromPreviousMonthCore(userId, { month: "2026-12" });
+  const decFood = (await getBudgetsForUser(db, userId, "2026-12")).budgets.find((b) => b.categoryId === food.id);
+  report(copied.created === 1 && decFood?.budgetMinor === 7_000_00 && decFood.source === "override", "copy writes November's effective ₹7,000 as December's override");
+
+  await setBudgetCore(userId, { categoryId: food.id, scope: "month", month: "2026-12", amountMinor: 5_000_00 });
+  const refusedCopy = await rejects(copyBudgetsFromPreviousMonthCore(userId, { month: "2026-12" }));
+  report(refusedCopy !== null, "copying over a different override is refused without confirmation", refusedCopy?.message);
+  report(
+    (await getBudgetsForUser(db, userId, "2026-12")).budgets.find((b) => b.categoryId === food.id)?.budgetMinor === 5_000_00,
+    "…and writes nothing",
+  );
+  const overwritten = await copyBudgetsFromPreviousMonthCore(userId, { month: "2026-12", overwrite: true });
+  report(overwritten.overwritten === 1, "with confirmation it overwrites that one override");
+
+  const promoted = await promoteOverridesToDefaultsCore(userId, "2026-12");
+  const defaults = await db.select().from(financeBudgets).where(and(eq(financeBudgets.userId, userId)));
+  report(promoted.promoted >= 1, "promote reports the overrides it turned into defaults");
+  report(
+    defaults.filter((row) => row.month === "2026-12-01").length === 0 &&
+      defaults.some((row) => row.categoryId === food.id && row.month === null && Number(row.amountMinor) === 7_000_00),
+    "promote moves December's override into the default and removes the override",
+  );
+
+  const beforeBulk = (await db.select().from(financeBudgets).where(eq(financeBudgets.userId, userId))).length;
+  const bulkRefused = await rejects(
+    setBudgetsBulkCore(userId, {
+      scope: "default",
+      month: null,
+      items: [
+        { categoryId: travel.id, amountMinor: 3_000_00 },
+        { categoryId: snacks.id, amountMinor: 1_00 },
+      ],
+    }),
+  );
+  const afterBulk = await db.select().from(financeBudgets).where(eq(financeBudgets.userId, userId));
+  report(
+    bulkRefused !== null &&
+      afterBulk.length === beforeBulk &&
+      afterBulk.some((row) => row.categoryId === travel.id && row.month === null && Number(row.amountMinor) === 2_000_00),
+    "edit all with one invalid row writes nothing",
+  );
+  await setBudgetsBulkCore(userId, {
+    scope: "default",
+    month: null,
+    items: [
+      { categoryId: travel.id, amountMinor: 3_000_00 },
+      { categoryId: food.id, amountMinor: 9_500_00 },
+    ],
+  });
+  const bulked = await db.select().from(financeBudgets).where(and(eq(financeBudgets.userId, userId)));
+  report(
+    bulked.some((row) => row.categoryId === travel.id && row.month === null && Number(row.amountMinor) === 3_000_00) &&
+      bulked.some((row) => row.categoryId === food.id && row.month === null && Number(row.amountMinor) === 9_500_00),
+    "edit all saves every row together",
+  );
 }
 
 async function main() {

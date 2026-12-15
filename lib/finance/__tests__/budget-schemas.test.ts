@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { clearBudgetSchema, setBudgetSchema, toFinanceFieldErrors } from "@/lib/finance/schemas";
+import { bulkBudgetsSchema, clearBudgetSchema, copyBudgetsSchema, promoteBudgetsSchema, setBudgetSchema, toFinanceFieldErrors } from "@/lib/finance/schemas";
 
 function errors(schema: { safeParse: (value: unknown) => unknown }, input: unknown) {
   const result = schema.safeParse(input) as { success: boolean; error?: Parameters<typeof toFinanceFieldErrors>[0] };
@@ -74,5 +74,38 @@ describe("clearBudgetSchema", () => {
 
   it("needs a month for an override", () => {
     expect(errors(clearBudgetSchema, { categoryId: "c", scope: "month" })).toHaveProperty("month");
+  });
+});
+
+describe("copy and promote schemas", () => {
+  it("need a valid month", () => {
+    expect(copyBudgetsSchema.parse({ month: "2026-12", overwrite: true })).toEqual({ month: "2026-12", overwrite: true });
+    expect(errors(copyBudgetsSchema, { month: "soon" })).toEqual({ month: "Choose a valid month." });
+    expect(errors(promoteBudgetsSchema, {})).toHaveProperty("month");
+  });
+});
+
+describe("bulkBudgetsSchema", () => {
+  it("parses amounts into paise for the scope", () => {
+    expect(
+      bulkBudgetsSchema.parse({ scope: "month", month: "2026-12", items: [{ categoryId: "a", amount: "1,000" }, { categoryId: "b", amount: "50.5" }] }),
+    ).toEqual({
+      scope: "month",
+      month: "2026-12",
+      items: [
+        { categoryId: "a", amountMinor: 1_000_00 },
+        { categoryId: "b", amountMinor: 50_50 },
+      ],
+    });
+    expect(bulkBudgetsSchema.parse({ scope: "default", month: "2026-12", items: [{ categoryId: "a", amount: "1" }] }).month).toBeNull();
+  });
+
+  it("refuses an empty list, a repeat, a bad amount and a missing month", () => {
+    expect(errors(bulkBudgetsSchema, { scope: "default", items: [] })).toHaveProperty("items");
+    expect(
+      errors(bulkBudgetsSchema, { scope: "default", items: [{ categoryId: "a", amount: "1" }, { categoryId: "a", amount: "2" }] }),
+    ).toHaveProperty("items");
+    expect(errors(bulkBudgetsSchema, { scope: "default", items: [{ categoryId: "a", amount: "0" }] })).toHaveProperty("items");
+    expect(errors(bulkBudgetsSchema, { scope: "month", items: [{ categoryId: "a", amount: "1" }] })).toHaveProperty("month");
   });
 });

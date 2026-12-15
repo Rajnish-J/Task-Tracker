@@ -15,10 +15,13 @@ import {
   financeSettings,
   financeTransactions,
 } from "@/lib/db/finance-schema";
+import { planCopy, previousMonthOf, resolveBudgets, type CopyPlan } from "@/lib/finance/budgets";
+import { getBudgetRows, getExpenseCategories } from "@/lib/finance/budget-queries";
 import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors";
 import { openingDateError } from "@/lib/finance/accounts";
 import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { formatMoney } from "@/lib/finance/money";
+import type { MonthKey } from "@/lib/finance/month";
 import { isPostableDifference, reconcileDifference } from "@/lib/finance/reconcile";
 import { dueDateIn, isDueMonth } from "@/lib/finance/recurring";
 import { normalizeFinanceName } from "@/lib/finance/text";
@@ -26,6 +29,7 @@ import type {
   AccountValues,
   BudgetTarget,
   BudgetValues,
+  BulkBudgetValues,
   BulkUpdateValues,
   OccurrenceValues,
   PostOccurrenceValues,
@@ -966,5 +970,75 @@ export async function clearBudgetCore(userId: string, target: BudgetTarget): Pro
   await db.transaction(async (tx) => {
     await lockUserLedger(tx, userId);
     await tx.delete(financeBudgets).where(budgetRowFilter(userId, target));
+  });
+}
+
+// Many amounts at once ("Edit all"): every row or none, in one transaction.
+export async function setBudgetsBulkCore(userId: string, values: BulkBudgetValues): Promise<{ saved: number }> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    for (const item of values.items) {
+      await assertBudgetCategory(tx, userId, item.categoryId);
+      await upsertBudget(tx, userId, { categoryId: item.categoryId, scope: values.scope, month: values.month, amountMinor: item.amountMinor });
+    }
+    return { saved: values.items.length };
+  });
+}
+
+// What copying last month into `month` would change, for the preview.
+async function planCopyFor(executor: LedgerExecutor, userId: string, month: MonthKey): Promise<CopyPlan> {
+  const [categories, previousRows, currentRows] = await Promise.all([
+    getExpenseCategories(executor, userId),
+    getBudgetRows(executor, userId, previousMonthOf(month)),
+    getBudgetRows(executor, userId, month),
+  ]);
+  const previous = resolveBudgets({ month: previousMonthOf(month), budgets: previousRows, categories, spendByCategory: {} });
+  const current = resolveBudgets({ month, budgets: currentRows, categories, spendByCategory: {} });
+  const overrides = new Map(
+    currentRows.filter((row) => row.month === `${month}-01`).map((row) => [row.categoryId, row.amountMinor] as const),
+  );
+  return planCopy(previous.budgets, current.budgets, overrides);
+}
+
+export async function previewCopyBudgetsCore(userId: string, month: MonthKey): Promise<CopyPlan> {
+  return planCopyFor(db, userId, month);
+}
+
+// Writes last month's effective budgets as `month` overrides. Overrides that
+// would change are only replaced with `overwrite`; otherwise nothing is written.
+export async function copyBudgetsFromPreviousMonthCore(
+  userId: string,
+  values: { month: MonthKey; overwrite?: boolean },
+): Promise<{ created: number; overwritten: number }> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const plan = await planCopyFor(tx, userId, values.month);
+    if (plan.toOverwrite.length > 0 && !values.overwrite) {
+      throw new FinanceValidationError(
+        "invalid",
+        `${plan.toOverwrite.length === 1 ? "1 category already has" : `${plan.toOverwrite.length} categories already have`} its own amount for this month. Confirm to overwrite.`,
+      );
+    }
+    for (const item of [...plan.toCreate, ...plan.toOverwrite]) {
+      await upsertBudget(tx, userId, { categoryId: item.categoryId, scope: "month", month: values.month, amountMinor: item.amountMinor });
+    }
+    return { created: plan.toCreate.length, overwritten: plan.toOverwrite.length };
+  });
+}
+
+// "Make these the defaults": each of the month's overrides becomes the default
+// and the override goes, so every month now uses it.
+export async function promoteOverridesToDefaultsCore(userId: string, month: MonthKey): Promise<{ promoted: number }> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const rows = await tx
+      .select({ id: financeBudgets.id, categoryId: financeBudgets.categoryId, amountMinor: financeBudgets.amountMinor })
+      .from(financeBudgets)
+      .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, `${month}-01`)));
+    for (const row of rows) {
+      await upsertBudget(tx, userId, { categoryId: row.categoryId, scope: "default", month: null, amountMinor: Number(row.amountMinor) });
+      await tx.delete(financeBudgets).where(and(eq(financeBudgets.id, row.id), eq(financeBudgets.userId, userId)));
+    }
+    return { promoted: rows.length };
   });
 }

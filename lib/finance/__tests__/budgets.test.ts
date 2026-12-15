@@ -10,6 +10,8 @@ import {
   crossedBudgetLevel,
   daysLeftHint,
   hasOverBudget,
+  planCopy,
+  previousMonthOf,
   resolveBudgets,
   suggestBudget,
   summariseBudgets,
@@ -367,5 +369,38 @@ describe("hasOverBudget", () => {
     expect(hasOverBudget([row({ pct: 100 }), row({ pct: 99 })])).toBe(false);
     expect(hasOverBudget([row({ pct: 100.5 })])).toBe(true);
     expect(hasOverBudget([])).toBe(false);
+  });
+});
+
+describe("planCopy", () => {
+  const prev = [row({ categoryId: "food", name: "Food", budgetMinor: 8_000_00 }), row({ categoryId: "rent", name: "Rent", budgetMinor: 9_000_00 })];
+
+  it("creates an override for each category without one", () => {
+    const plan = planCopy(prev, [], new Map());
+    expect(plan.toCreate.map((item) => [item.categoryId, item.amountMinor])).toEqual([
+      ["food", 8_000_00],
+      ["rent", 9_000_00],
+    ]);
+    expect(plan.toOverwrite).toEqual([]);
+    expect(plan.unchanged).toBe(0);
+  });
+
+  it("lists existing overrides that would change, with the old amount", () => {
+    const plan = planCopy(prev, [row({ categoryId: "food", budgetMinor: 5_000_00 })], new Map([["food", 5_000_00]]));
+    expect(plan.toOverwrite).toMatchObject([{ categoryId: "food", fromMinor: 5_000_00, amountMinor: 8_000_00 }]);
+    expect(plan.toCreate.map((item) => item.categoryId)).toEqual(["rent"]);
+  });
+
+  it("writes nothing where this month already pays the same amount", () => {
+    const plan = planCopy(
+      prev,
+      [row({ categoryId: "food", budgetMinor: 8_000_00 }), row({ categoryId: "rent", budgetMinor: 9_000_00 })],
+      new Map([["rent", 9_000_00]]),
+    );
+    expect(plan).toEqual({ toCreate: [], toOverwrite: [], unchanged: 2 });
+  });
+
+  it("finds the previous month, across a year", () => {
+    expect(previousMonthOf("2026-01")).toBe("2025-12");
   });
 });

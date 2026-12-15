@@ -6,6 +6,8 @@ import { Pencil, PiggyBank, Plus, TriangleAlert } from "lucide-react";
 import { toast } from "sonner";
 
 import { setBudget } from "@/app/finance-actions";
+import { BudgetEditAll, type EditAllEntry } from "@/components/finance/budgets/budget-edit-all";
+import { BudgetToolbar } from "@/components/finance/budgets/budget-toolbar";
 import { BudgetDialog, type BudgetDialogTarget } from "@/components/finance/budgets/budget-dialog";
 import { BudgetMeter, BUDGET_PCT_TEXT } from "@/components/finance/budgets/budget-meter";
 import { Button } from "@/components/ui/button";
@@ -30,6 +32,15 @@ function transactionsHref(view: BudgetsView, categoryId: string) {
   if (!view.isCurrentMonth) params.set("month", view.month);
   params.set("category", categoryId);
   return `/finance/transactions?${params.toString()}`;
+}
+
+// Opens the add dialog on this page for the category (the ?add= deep link).
+function addHref(view: BudgetsView, categoryId: string) {
+  const params = new URLSearchParams();
+  if (!view.isCurrentMonth) params.set("month", view.month);
+  params.set("add", "expense");
+  params.set("category", categoryId);
+  return `/finance/budgets?${params.toString()}`;
 }
 
 function Name({ icon, name }: { icon: string | null; name: string }) {
@@ -65,6 +76,7 @@ export function BudgetTable({ view, today }: { view: BudgetsView; today: string 
   );
   const [dialog, setDialog] = React.useState<{ key: number; target: BudgetDialogTarget } | null>(null);
   const [suggesting, startSuggest] = React.useTransition();
+  const [editingAll, setEditingAll] = React.useState(false);
 
   const summary = summariseBudgets(rows);
   const hint = daysLeftHint(view.month, today, summary.remainingMinor);
@@ -93,9 +105,24 @@ export function BudgetTable({ view, today }: { view: BudgetsView; today: string 
   }
 
   const hasAnything = rows.length > 0 || view.unbudgeted.length > 0 || view.others.length > 0;
+  const overrideCount = rows.filter((row) => row.source === "override").length;
+
+  if (editingAll) {
+    const entries: EditAllEntry[] = [
+      ...rows.map((row) => ({ categoryId: row.categoryId, name: row.name, icon: row.icon, currentMinor: row.budgetMinor })),
+      ...view.unbudgeted.map((item) => ({ categoryId: item.categoryId, name: item.name, icon: item.icon, currentMinor: null })),
+      ...view.others.map((item) => ({ categoryId: item.categoryId, name: item.name, icon: item.icon, currentMinor: null })),
+    ];
+    return (
+      <BudgetEditAll month={view.month} entries={entries} hasOverrides={overrideCount > 0} onDone={() => setEditingAll(false)} />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
+      {hasAnything ? (
+        <BudgetToolbar month={view.month} isCurrentMonth={view.isCurrentMonth} overrideCount={overrideCount} onEditAll={() => setEditingAll(true)} />
+      ) : null}
       {rows.length > 0 ? (
         <section aria-label={`${formatMonth(view.month)} summary`} className="rounded-xl border bg-card/80 p-4 backdrop-blur">
           <dl className="grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -158,17 +185,27 @@ export function BudgetTable({ view, today }: { view: BudgetsView; today: string 
                   </p>
                 </div>
 
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="relative z-10 self-start md:self-center"
-                  onClick={() => openDialog(targetOf(row))}
-                  aria-label={`Edit ${row.name} budget`}
-                >
-                  <Pencil aria-hidden />
-                  Edit
-                </Button>
+                <div className="relative z-10 flex gap-1 self-start md:self-center">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    nativeButton={false}
+                    render={<Link href={addHref(view, row.categoryId)} scroll={false} aria-label={`Add ${row.name} expense`} />}
+                  >
+                    <Plus aria-hidden />
+                    Add
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openDialog(targetOf(row))}
+                    aria-label={`Edit ${row.name} budget`}
+                  >
+                    <Pencil aria-hidden />
+                    Edit
+                  </Button>
+                </div>
               </li>
             );
           })}

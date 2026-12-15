@@ -13,7 +13,7 @@ import {
   type BudgetLevel,
 } from "@/lib/finance/constants";
 import { formatMoney, sumMinor } from "@/lib/finance/money";
-import { currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
+import { addMonths, currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
 
 export type BudgetRow = {
   categoryId: string;
@@ -334,4 +334,49 @@ export function budgetHintText(
 
 export function hasOverBudget(budgets: readonly ResolvedBudget[]): boolean {
   return budgets.some((budget) => budgetLevel(budget.pct) === "over");
+}
+
+// ---------------------------------------------------------------------------
+// Copy last month (spec 8 FT-BUDGET-04)
+// ---------------------------------------------------------------------------
+
+export type CopyItem = { categoryId: string; name: string; icon: string | null; amountMinor: number };
+export type CopyOverwrite = CopyItem & { fromMinor: number };
+
+export type CopyPlan = {
+  // Categories with no override this month: one is created.
+  toCreate: CopyItem[];
+  // Categories that already have an override with a different amount.
+  toOverwrite: CopyOverwrite[];
+  // Categories whose amount this month already equals last month's.
+  unchanged: number;
+};
+
+// What "Copy from last month" would do: a month override equal to last
+// month's effective budget for each category. Where this month already pays
+// that amount, by an override or by the default, nothing is written.
+export function planCopy(
+  previous: readonly ResolvedBudget[],
+  current: readonly ResolvedBudget[],
+  currentOverrides: ReadonlyMap<string, number>,
+): CopyPlan {
+  const standing = new Map(current.map((budget) => [budget.categoryId, budget.budgetMinor]));
+  const plan: CopyPlan = { toCreate: [], toOverwrite: [], unchanged: 0 };
+  for (const budget of previous) {
+    const item = { categoryId: budget.categoryId, name: budget.name, icon: budget.icon, amountMinor: budget.budgetMinor };
+    const override = currentOverrides.get(budget.categoryId);
+    if (override !== undefined) {
+      if (override === budget.budgetMinor) plan.unchanged += 1;
+      else plan.toOverwrite.push({ ...item, fromMinor: override });
+    } else if (standing.get(budget.categoryId) === budget.budgetMinor) {
+      plan.unchanged += 1;
+    } else {
+      plan.toCreate.push(item);
+    }
+  }
+  return plan;
+}
+
+export function previousMonthOf(month: MonthKey): MonthKey {
+  return addMonths(month, -1);
 }

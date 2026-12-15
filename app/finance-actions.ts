@@ -14,6 +14,7 @@ import {
   archiveAccountCore,
   bulkUpdateTransactionsCore,
   clearBudgetCore,
+  copyBudgetsFromPreviousMonthCore,
   createAccountCore,
   deleteAccountCore,
   moveAccountTransactionsCore,
@@ -22,11 +23,14 @@ import {
   createTransactionCore,
   deleteTransactionsCore,
   postOccurrenceCore,
+  previewCopyBudgetsCore,
   previewReconcileCore,
+  promoteOverridesToDefaultsCore,
   reconcileAccountCore,
   reorderAccountsCore,
   restoreTransactionsCore,
   setBudgetCore,
+  setBudgetsBulkCore,
   skipOccurrenceCore,
   updateAccountCore,
   updateTransactionCore,
@@ -40,11 +44,14 @@ import {
   accountIdSchema,
   accountSchema,
   moveAccountTransactionsSchema,
+  bulkBudgetsSchema,
   bulkUpdateTransactionsSchema,
   clearBudgetSchema,
+  copyBudgetsSchema,
   deleteTransactionsSchema,
   occurrenceSchema,
   postOccurrenceSchema,
+  promoteBudgetsSchema,
   reconcilePreviewSchema,
   reconcileSchema,
   reorderAccountsSchema,
@@ -59,7 +66,7 @@ import {
 import { getFinanceUserId } from "@/lib/finance/session";
 import { getCarryForwardExplanation as loadCarryForwardExplanation, getTransactionsPage } from "@/lib/finance/data";
 import type { CarryForwardExplanation } from "@/lib/finance/carry-forward";
-import { budgetWarningFor, type BudgetWarning } from "@/lib/finance/budgets";
+import { budgetWarningFor, type BudgetWarning, type CopyPlan } from "@/lib/finance/budgets";
 import { getBudgetsForUser } from "@/lib/finance/budget-queries";
 import { db } from "@/lib/db";
 import { currentMonth, isMonthKey, type MonthKey } from "@/lib/finance/month";
@@ -471,6 +478,63 @@ export async function clearBudget(input: {
     await clearBudgetCore(userId, parsed.data);
     revalidateFinance();
     return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function setBudgetsBulk(input: {
+  scope: string;
+  month?: string | null;
+  items: { categoryId: string; amount: string }[];
+}): Promise<FinanceActionResult<{ saved: number }>> {
+  const userId = await getFinanceUserId();
+  const parsed = bulkBudgetsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await setBudgetsBulkCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function previewCopyBudgets(input: { month: string }): Promise<FinanceActionResult<CopyPlan>> {
+  const userId = await getFinanceUserId();
+  const parsed = promoteBudgetsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    return { ok: true, data: await previewCopyBudgetsCore(userId, parsed.data.month) };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function copyBudgetsFromLastMonth(input: {
+  month: string;
+  overwrite?: boolean;
+}): Promise<FinanceActionResult<{ created: number; overwritten: number }>> {
+  const userId = await getFinanceUserId();
+  const parsed = copyBudgetsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await copyBudgetsFromPreviousMonthCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function promoteBudgetsToDefaults(input: { month: string }): Promise<FinanceActionResult<{ promoted: number }>> {
+  const userId = await getFinanceUserId();
+  const parsed = promoteBudgetsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await promoteOverridesToDefaultsCore(userId, parsed.data.month);
+    revalidateFinance();
+    return { ok: true, data: result };
   } catch (error) {
     return fromMutationError(error);
   }

@@ -437,3 +437,37 @@ export const clearBudgetSchema = z
   .object({ categoryId: categoryRef, scope: budgetScopeSchema, month: budgetMonthSchema })
   .superRefine(requireMonthForOverride)
   .transform((parsed): BudgetTarget => toBudgetTarget(parsed));
+
+// Copy last month's effective budgets into `month` as overrides. Without
+// `overwrite` the core refuses when an override would change.
+const monthRequired = z
+  .string({ error: "Choose a month." })
+  .refine(isMonthKey, "Choose a valid month.")
+  .transform((value) => value as MonthKey);
+
+export const copyBudgetsSchema = z.object({ month: monthRequired, overwrite: z.boolean().optional() });
+export const promoteBudgetsSchema = z.object({ month: monthRequired });
+
+// "Edit all": many amounts in one save. Blank rows are not sent.
+export const bulkBudgetsSchema = z
+  .object({
+    scope: budgetScopeSchema,
+    month: budgetMonthSchema,
+    items: z
+      .array(z.object({ categoryId: categoryRef, amount: amountSchema }), { error: "Enter at least one amount." })
+      .min(1, "Enter at least one amount.")
+      .max(200, "Too many categories.")
+      .refine((items) => new Set(items.map((item) => item.categoryId)).size === items.length, "Each category can appear once."),
+  })
+  .superRefine(requireMonthForOverride)
+  .transform((parsed) => ({
+    scope: parsed.scope,
+    month: parsed.scope === "month" ? (parsed.month ?? null) : null,
+    items: parsed.items.map((item) => ({ categoryId: item.categoryId, amountMinor: item.amount })),
+  }));
+
+export type BulkBudgetValues = {
+  scope: BudgetScope;
+  month: MonthKey | null;
+  items: { categoryId: string; amountMinor: number }[];
+};
