@@ -15,6 +15,24 @@ import {
   historyStartOf,
 } from "@/lib/finance/ledger-queries";
 import { addMonths, compareMonths, currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
+import {
+  getAdjustmentsForUser,
+  getCategoryInfosForUser,
+  getCategoryMonthSumsForUser,
+  type AdjustmentRow,
+} from "@/lib/finance/report-queries";
+import {
+  buildKpis,
+  buildMonthlyPoints,
+  resolveReportRange,
+  type CategoryInfo,
+  type CategoryMonthSum,
+  type MonthlyPoint,
+  type ReportKpis,
+  type ResolvedRange,
+} from "@/lib/finance/reports";
+import type { ReportRange } from "@/lib/finance/constants";
+import type { LedgerMonth } from "@/lib/finance/ledger";
 import { generateAutoOccurrencesCore } from "@/lib/finance/mutations";
 import { getDueRecurringForUser, getRecurringPageForUser, type DueRecurring, type RecurringPage } from "@/lib/finance/recurring-queries";
 import { RECENT_DAYS, RECENT_LIMIT, usableRecent, type TransactionFormData } from "@/lib/finance/transaction-form";
@@ -24,6 +42,7 @@ import {
   getRecentCombosForUser,
   getRecentDescriptionsForUser,
   getRecentTransactionsForUser,
+  getTopExpensesForUser,
   getTransactionsForUser,
   getTransactionTotalsForUser,
   type TransactionListItem,
@@ -343,3 +362,62 @@ export async function getCarryForwardExplanation(month: MonthKey, today: string)
       .sort((a, b) => a.date.localeCompare(b.date)),
   });
 }
+
+// ---------------------------------------------------------------------------
+// The Reports page (spec 10)
+// ---------------------------------------------------------------------------
+
+export type ReportData = {
+  range: ReportRange;
+  resolved: ResolvedRange;
+  kpis: ReportKpis;
+  // The total chain over the range, oldest first, gap months included.
+  months: LedgerMonth[];
+  points: MonthlyPoint[];
+  // Per account, for the balance chart (just the one account when filtered).
+  byAccount: Record<string, LedgerMonth[]>;
+  categorySums: CategoryMonthSum[];
+  categories: CategoryInfo[];
+  adjustments: AdjustmentRow[];
+  topSpends: TransactionRow[];
+};
+
+export const TOP_SPENDS_LIMIT = 10;
+
+// Everything the Reports page draws, in one Promise.all after the range is
+// known: the ledger over the range, the category totals per month and the top
+// spends. Null when the user has no history yet.
+export const getReportData = cache(
+  async (range: ReportRange, accountId: string | null, today: string): Promise<ReportData | null> => {
+    const userId = await getFinanceUserId();
+    const thisMonth = currentMonth(today);
+    const resolved = resolveReportRange(range, thisMonth, await getLedgerStart());
+    if (!resolved) return null;
+    const accountIds = accountId ? [accountId] : undefined;
+    const request = { from: resolved.from, to: resolved.to, accountIds };
+    const [ledger, categorySums, categories, adjustments, topSpends] = await Promise.all([
+      getLedger(request, today),
+      getCategoryMonthSumsForUser(db, userId, request),
+      getCategoryInfosForUser(db, userId),
+      getAdjustmentsForUser(db, userId, request),
+      getTopExpensesForUser(
+        db,
+        userId,
+        { from: monthBounds(resolved.from).from, to: monthBounds(resolved.to).to, accountIds },
+        TOP_SPENDS_LIMIT,
+      ),
+    ]);
+    return {
+      range,
+      resolved,
+      kpis: buildKpis(ledger.total),
+      months: ledger.total,
+      points: buildMonthlyPoints(ledger.total),
+      byAccount: ledger.byAccount,
+      categorySums,
+      categories,
+      adjustments,
+      topSpends,
+    };
+  },
+);

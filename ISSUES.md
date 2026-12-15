@@ -432,17 +432,28 @@ Spec document: [`spec/finance/spec 9 - finance-recurring.md`](spec/finance/spec%
 - [ ] Post all uses each rule's amount; amounts edited in a card are not used.
 - [ ] Which rules start as auto is still undecided ([#94](https://github.com/Rajnish-J/Task-Tracker/issues/94)); new rules default to confirm.
 
-### [Finance Spec 10 · Reports Page](https://github.com/Rajnish-J/Task-Tracker/issues/106) · #106 · ⬜ Open
+### [Finance Spec 10 · Reports Page](https://github.com/Rajnish-J/Task-Tracker/issues/106) · #106 · ✅ Closed
 
 Spec document: [`spec/finance/spec 10 - finance-reports.md`](spec/finance/spec%2010%20-%20finance-reports.md)
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
-| [#161](https://github.com/Rajnish-J/Task-Tracker/issues/161) | FT-REPORT-01 · Reports page frame, range and account filters | P0 | ⬜ Open |
-| [#162](https://github.com/Rajnish-J/Task-Tracker/issues/162) | FT-REPORT-02 · Income vs expense and savings-rate chart | P0 | ⬜ Open |
-| [#163](https://github.com/Rajnish-J/Task-Tracker/issues/163) | FT-REPORT-03 · Balance over time chart | P1 | ⬜ Open |
-| [#164](https://github.com/Rajnish-J/Task-Tracker/issues/164) | FT-REPORT-04 · Category breakdown and category trend | P0 | ⬜ Open |
-| [#165](https://github.com/Rajnish-J/Task-Tracker/issues/165) | FT-REPORT-05 · Top spends and month comparison | P1 | ⬜ Open |
+| [#161](https://github.com/Rajnish-J/Task-Tracker/issues/161) | FT-REPORT-01 · Reports page frame, range and account filters | P0 | ✅ Closed |
+| [#162](https://github.com/Rajnish-J/Task-Tracker/issues/162) | FT-REPORT-02 · Income vs expense and savings-rate chart | P0 | ✅ Closed |
+| [#163](https://github.com/Rajnish-J/Task-Tracker/issues/163) | FT-REPORT-03 · Balance over time chart | P1 | ✅ Closed |
+| [#164](https://github.com/Rajnish-J/Task-Tracker/issues/164) | FT-REPORT-04 · Category breakdown and category trend | P0 | ✅ Closed |
+| [#165](https://github.com/Rajnish-J/Task-Tracker/issues/165) | FT-REPORT-05 · Top spends and month comparison | P1 | ✅ Closed |
+
+**Built** on `feat/finance-reports`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+- `/finance/reports`: `?range=3m|6m|12m|ytd|all` (default 12m, a bad value is redirected to its canonical form) and `?account=`, both in the URL. One loader, `getReportData`, runs the ledger, the category sums per month, the adjustments and the top spends in one `Promise.all`. A range longer than history starts at the first month and says so.
+- KPI row: income, spent, net saved, savings rate, average monthly spend, balance now, all summed from the ledger months the Months page lists.
+- Charts (recharts, one blue/orange palette, tooltips, a screen-reader table each): income vs expense with a net line (a month opens on click, gap months stay as zero bars); balance over time with a "By account" toggle, ringed adjustment points and a zero line; category breakdown (top 8 + Other, subcategories expand, Spending / Income tab, archived hint) and a top-5 stacked trend that a category click filters; top 10 spends (each opens the edit dialog) and this month vs the average of the earlier months, hidden under 2 months.
+- `npm run db:finance:reports` passes on the dev DB (KPIs = Months rows, category totals = spent, transfers and adjustments excluded, account filter, ownership). The pure logic is in `lib/finance/reports.ts`.
+
+**Gaps (do later):**
+
+- [ ] Browser check, signed in: the page at desktop and phone widths and in dark mode, range switching with back/forward, the deficit month, chart click-through, the By account toggle, and a top spend opening its edit dialog.
+- [ ] The comparison averages the months before the current one in the range, not the range including it (the spec's wording is ambiguous).
 
 ### [Finance Spec 11 · Settings, Categories, Setup & Export](https://github.com/Rajnish-J/Task-Tracker/issues/107) · #107 · ⬜ Open
 
