@@ -89,10 +89,10 @@ describe("readWorkbook", () => {
   });
 });
 
-// The two real workbooks sit at the repo root on the developer's machine.
+// The two anonymised workbooks (scripts/make-import-fixtures.ts).
 const root = process.cwd();
-const fileA = join(root, "Complete_Income_Expense_Tracker_By_Month.xlsx");
-const fileB = join(root, "Money_Manager_28-11-26.xlsx");
+const fileA = join(root, "lib/finance/__tests__/import/fixtures/monthly-sheets.xlsx");
+const fileB = join(root, "lib/finance/__tests__/import/fixtures/money-manager.xlsx");
 
 function load(path: string): ArrayBuffer {
   const bytes = readFileSync(path);

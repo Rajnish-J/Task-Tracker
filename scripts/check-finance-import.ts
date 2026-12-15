@@ -1,5 +1,5 @@
 // Checks finance spec 12 (Excel import) against a live database and the two
-// real workbooks at the repo root. Works inside one temporary user
+// anonymised workbooks in lib/finance/__tests__/import/fixtures. Works inside one temporary user
 // (finance-import-<id>@example.invalid) whose rows cascade away; it is deleted
 // in `finally` even when a check fails.
 //
@@ -17,7 +17,8 @@ import { FinanceValidationError } from "@/lib/finance/errors";
 import type { ImportPreview } from "@/lib/finance/import/preview-types";
 import { getImportHistory, undoImportCore } from "@/lib/finance/import/history";
 import { commitImport, previewImport } from "@/lib/finance/import/service";
-import { getAccountBalancesForUser } from "@/lib/finance/ledger-queries";
+import { buildFinanceWorkbook } from "@/lib/finance/export";
+import { getAccountBalancesForUser, getLedgerForUser } from "@/lib/finance/ledger-queries";
 import { completeFinanceSetupCore } from "@/lib/finance/mutations";
 import { completeSetupSchema } from "@/lib/finance/schemas";
 import { normalizeFinanceName } from "@/lib/finance/text";
@@ -30,12 +31,14 @@ function report(ok: boolean, label: string, detail = "") {
 }
 
 const root = process.cwd();
-const FILE_A = "Complete_Income_Expense_Tracker_By_Month.xlsx";
-const FILE_B = "Money_Manager_28-11-26.xlsx";
+// The anonymised copies of the two workbooks (scripts/make-import-fixtures.ts).
+const FIXTURES = "lib/finance/__tests__/import/fixtures";
+const FILE_A = `${FIXTURES}/monthly-sheets.xlsx`;
+const FILE_B = `${FIXTURES}/money-manager.xlsx`;
 
 function load(name: string) {
   const bytes = readFileSync(join(root, name));
-  return { fileName: name, buffer: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer };
+  return { fileName: name.split("/").pop() as string, buffer: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer };
 }
 
 async function counts(userId: string) {
@@ -109,6 +112,15 @@ async function run(userId: string) {
   report(closing.Bank === 26_317_000, "Bank closing balance ₹2,63,170.00", String(closing.Bank));
   report(closing.Cash === 254_900, "Cash closing balance ₹2,549.00", String(closing.Cash));
 
+  // --- The Months ledger: Oct 2024 to Feb 2025 is a gap with ₹174 carried through ---
+  const ledger = await getLedgerForUser(db, userId, { from: "2024-08", to: "2026-11", currentMonth: "2026-12" });
+  const gaps = ledger.total.filter((m) => m.month >= "2024-10" && m.month <= "2025-02");
+  report(
+    gaps.length === 5 && gaps.every((m) => m.isGap && m.opening === 17_400 && m.closing === 17_400),
+    "Oct 2024 to Feb 2025 are gap months carrying ₹174",
+    JSON.stringify(gaps.map((m) => [m.month, m.isGap, m.closing])),
+  );
+
   // --- Saved mappings ------------------------------------------------------------
   const saved = await db.select().from(financeCategoryMappings).where(eq(financeCategoryMappings.userId, userId));
   report(saved.length > 10, "the mappings used were saved", `${saved.length} saved`);
@@ -135,6 +147,22 @@ async function run(userId: string) {
     .from(financeAccounts)
     .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.name, "Cash")));
   report(openings?.balance === 475_000 && openings?.date === "2026-08-01", "Cash opening balance ₹4,750 on 2026-08-01");
+
+  // --- Round trip: export, then import the export (FT-SET-05 / FT-IMPORT-06) ---------
+  const exported = await buildFinanceWorkbook(db, userId, { from: "2024-08", to: "2026-11" }, "2026-12");
+  const exportBytes = new Uint8Array(exported as ArrayBuffer);
+  const exportFile = {
+    fileName: "export.xlsx",
+    buffer: exportBytes.buffer.slice(exportBytes.byteOffset, exportBytes.byteOffset + exportBytes.byteLength) as ArrayBuffer,
+  };
+  const exportPreview = await previewImport(userId, { ...exportFile, decisions: null });
+  const exportReview = await previewImport(userId, { ...exportFile, decisions: exportPreview.decisions });
+  report(exportPreview.format === "monthly_sheets", "the app's own export is detected as monthly sheets");
+  report(
+    exportReview.blockers.length === 0 && exportReview.counts.newRows === 0 && exportReview.counts.errors === 0,
+    "re-importing an export inserts 0 rows",
+    JSON.stringify(exportReview.counts),
+  );
 
   await undoSection(userId, resultA.batchId, resultB.batchId);
 }

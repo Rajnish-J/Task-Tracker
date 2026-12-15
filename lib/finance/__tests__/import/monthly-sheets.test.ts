@@ -122,7 +122,7 @@ describe("parseMonthlySheets", () => {
   });
 });
 
-const fileA = join(process.cwd(), "Complete_Income_Expense_Tracker_By_Month.xlsx");
+const fileA = join(process.cwd(), "lib/finance/__tests__/import/fixtures/monthly-sheets.xlsx");
 
 describe.skipIf(!existsSync(fileA))("File A", () => {
   it("958 rows: 913 expense, 45 income, no errors", async () => {

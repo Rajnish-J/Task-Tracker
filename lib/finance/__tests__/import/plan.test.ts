@@ -20,8 +20,8 @@ const categories: CategoryRef[] = DEFAULT_CATEGORIES.flatMap((c, i) => [
 const mapping: MappingContext = { categories, saved: [] };
 
 const root = process.cwd();
-const fileA = join(root, "Complete_Income_Expense_Tracker_By_Month.xlsx");
-const fileB = join(root, "Money_Manager_28-11-26.xlsx");
+const fileA = join(root, "lib/finance/__tests__/import/fixtures/monthly-sheets.xlsx");
+const fileB = join(root, "lib/finance/__tests__/import/fixtures/money-manager.xlsx");
 
 async function load(path: string) {
   const bytes = readFileSync(path);

@@ -76,7 +76,7 @@ describe("parseMoneyManager", () => {
   });
 });
 
-const fileB = join(process.cwd(), "Money_Manager_28-11-26.xlsx");
+const fileB = join(process.cwd(), "lib/finance/__tests__/import/fixtures/money-manager.xlsx");
 
 describe.skipIf(!existsSync(fileB))("File B", () => {
   it("208 rows: 192 expense, 14 income, 2 transfers, two accounts, no errors", async () => {
