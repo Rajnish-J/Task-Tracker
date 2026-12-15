@@ -8,6 +8,7 @@ import { and, asc, between, eq, inArray, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { financeAccounts, financeCategories, financeTransactions } from "@/lib/db/finance-schema";
+import { buildCsv } from "@/lib/finance/export-csv";
 import {
   accountLabel,
   monthSheetName,
@@ -65,6 +66,11 @@ export async function getExportRows(executor: LedgerExecutor, userId: string, ra
     kind: TRANSACTION_KIND_VALUES.includes(row.kind as TransactionKind) ? (row.kind as TransactionKind) : "expense",
     amountMinor: Number(row.amountMinor),
   }));
+}
+
+// The CSV text for the range (UTF-8 BOM first).
+export async function buildFinanceCsv(executor: LedgerExecutor, userId: string, range: ExportRange): Promise<string> {
+  return buildCsv(await getExportRows(executor, userId, range));
 }
 
 const MONEY_FORMAT = '"₹"#,##0.00;[Red]-"₹"#,##0.00';

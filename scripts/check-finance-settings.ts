@@ -18,7 +18,7 @@ import {
 } from "@/lib/db/schema";
 import ExcelJS from "exceljs";
 
-import { buildFinanceWorkbook, getExportRows } from "@/lib/finance/export";
+import { buildFinanceCsv, buildFinanceWorkbook, getExportRows } from "@/lib/finance/export";
 import { getLedgerForUser } from "@/lib/finance/ledger-queries";
 import { DEFAULT_CATEGORIES, categoryKey } from "@/lib/finance/default-categories";
 import { FinanceValidationError } from "@/lib/finance/errors";
@@ -377,6 +377,20 @@ async function exportSection(userId: string) {
   const flat = book.getWorksheet("All transactions")!;
   report(flat.rowCount - 1 === all.length && flat.getRow(2).getCell(1).value === rows[0].date, "the flat sheet has ISO dates and every row");
   report(elapsed < 3000, "a small export builds well under 3 seconds", `${elapsed} ms`);
+
+  // --- CSV (FT-SET-06) -------------------------------------------------------------------
+  const csv = await buildFinanceCsv(db, userId, range);
+  const lines = csv.slice(1).split("\r\n").filter(Boolean);
+  report(csv.charCodeAt(0) === 0xfeff && lines[0] === "date,kind,account,to_account,category,subcategory,description,amount", "the CSV starts with a BOM and the agreed header");
+  report(lines.length - 1 === rows.length, "…and has a line per transaction", `${lines.length - 1} lines`);
+  const teaLine = lines.find((line) => line.includes("Tea, with comma"));
+  report(teaLine?.includes('"Tea, with comma"') === true && teaLine.endsWith(",-17.50"), "an expense is a negative decimal and a comma is quoted", teaLine);
+  const formulaLine = lines.find((line) => line.includes("SUM(A1)"));
+  report(formulaLine?.includes("'=SUM(A1)") === true && formulaLine.endsWith(",70792.00"), "a leading = is neutralised and income is positive", formulaLine);
+  const transferLine = lines.find((line) => line.includes(",transfer,"));
+  report(transferLine?.startsWith("2026-11-10,transfer,Bank,Cash,") === true && transferLine.endsWith(",-500.00"), "a transfer has both accounts and is negative", transferLine);
+  const csvCash = await buildFinanceCsv(db, userId, { ...range, accountIds: [cashAccount.id] });
+  report(csvCash.slice(1).split("\r\n").filter(Boolean).length - 1 === 2, "the CSV honours the account filter");
 }
 
 async function run(userId: string, otherUserId: string) {

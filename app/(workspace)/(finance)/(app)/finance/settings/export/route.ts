@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { financeAccounts } from "@/lib/db/finance-schema";
-import { buildFinanceWorkbook } from "@/lib/finance/export";
+import { buildFinanceCsv, buildFinanceWorkbook } from "@/lib/finance/export";
 import { exportFileName, parseExportRequest } from "@/lib/finance/export-format";
 import { clampLedgerRange } from "@/lib/finance/ledger";
 import { getLedgerAccounts, historyStartOf } from "@/lib/finance/ledger-queries";
@@ -20,8 +20,9 @@ function fail(message: string, status: number) {
   return Response.json({ error: message }, { status, headers: NO_STORE });
 }
 
-// Downloads the signed-in user's finance data (spec 11 FT-SET-05).
+// Downloads the signed-in user's finance data (spec 11 FT-SET-05 / FT-SET-06).
 //   ?format=xlsx   (default) Summary, one sheet per month, All transactions
+//   ?format=csv    one flat table (spec 11 FT-SET-06)
 //   ?from=YYYY-MM &to=YYYY-MM   default: the start of history → this month
 //   ?account=<id>  repeat to limit to some accounts
 // Only the caller's own rows are read.
@@ -60,5 +61,11 @@ export async function GET(request: Request) {
       },
     });
   }
-  return fail("CSV export isn't available yet.", 400);
+  return new Response(await buildFinanceCsv(db, userId, range), {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${fileName}"`,
+      ...NO_STORE,
+    },
+  });
 }

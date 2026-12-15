@@ -13,7 +13,14 @@ import { cn } from "@/lib/utils";
 
 export type ExportAccount = { id: string; name: string; archived: boolean };
 
+type Format = "xlsx" | "csv";
+
 type Preset = "month" | "3m" | "year" | "all" | "custom";
+
+const FORMAT_ITEMS: { value: Format; label: string }[] = [
+  { value: "xlsx", label: "Excel (.xlsx)" },
+  { value: "csv", label: "CSV (.csv)" },
+];
 
 const PRESET_ITEMS: { value: Preset; label: string }[] = [
   { value: "all", label: "All history" },
@@ -36,7 +43,7 @@ function presetRange(preset: Exclude<Preset, "custom">, now: MonthKey, start: Mo
   }
 }
 
-// Download your data as Excel (spec 11 FT-SET-05): a range and, optionally,
+// Download your data as Excel or CSV (spec 11 FT-SET-05 / FT-SET-06): a range and, optionally,
 // some of your accounts. It is a plain link to the export route, so the browser
 // handles the download.
 export function ExportCard({
@@ -53,6 +60,7 @@ export function ExportCard({
   const [preset, setPreset] = React.useState<Preset>("all");
   const [customFrom, setCustomFrom] = React.useState<string>(start ?? now);
   const [customTo, setCustomTo] = React.useState<string>(now);
+  const [format, setFormat] = React.useState<Format>("xlsx");
   const [chosen, setChosen] = React.useState<ReadonlySet<string>>(new Set());
 
   const range =
@@ -65,7 +73,7 @@ export function ExportCard({
 
   let href: string | null = null;
   if (!invalid && range) {
-    const params = new URLSearchParams({ format: "xlsx", from: range.from, to: range.to });
+    const params = new URLSearchParams({ format, from: range.from, to: range.to });
     for (const id of chosen) params.append("account", id);
     href = `/finance/settings/export?${params.toString()}`;
   }
@@ -84,7 +92,8 @@ export function ExportCard({
       <CardHeader>
         <CardTitle>Export</CardTitle>
         <CardDescription>
-          An Excel workbook with a Summary, one sheet per month and a flat list of every transaction.
+          Excel gives a Summary, one sheet per month and a flat list of every transaction. CSV is one flat table for
+          other tools.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -99,6 +108,23 @@ export function ExportCard({
               </SelectTrigger>
               <SelectContent>
                 {PRESET_ITEMS.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="w-36 space-y-1.5">
+            <span id="export-format-label" className="text-sm font-medium">
+              Format
+            </span>
+            <Select items={FORMAT_ITEMS} value={format} onValueChange={(next) => setFormat((next as Format) ?? "xlsx")}>
+              <SelectTrigger aria-labelledby="export-format-label" className="h-9 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {FORMAT_ITEMS.map((item) => (
                   <SelectItem key={item.value} value={item.value}>
                     {item.label}
                   </SelectItem>
@@ -148,7 +174,7 @@ export function ExportCard({
           aria-disabled={href === null}
           className={cn(buttonVariants(), href === null && "pointer-events-none opacity-50")}
         >
-          <Download className="size-4" /> Download Excel
+          <Download className="size-4" /> Download {format === "csv" ? "CSV" : "Excel"}
         </a>
       </CardContent>
     </Card>
