@@ -13,6 +13,8 @@ import {
   scheduleLabel,
   startMonthFromTransaction,
   upcomingOccurrences,
+  suggestRules,
+  type HistoryRow,
   type RecurringRuleInput,
 } from "@/lib/finance/recurring";
 
@@ -232,5 +234,84 @@ describe("monthlyCommitment", () => {
         { kind: "income", amountMinor: 100_00, status: "ended" },
       ]),
     ).toEqual({ incomeMinor: 50_000_00, expenseMinor: 9_119_00 });
+  });
+});
+
+describe("suggestRules", () => {
+  const norm = (value: string) => value.trim().toLowerCase();
+  const row = (occurredOn: string, extra: Partial<HistoryRow> = {}): HistoryRow => ({
+    kind: "expense",
+    amountMinor: 119_00,
+    occurredOn,
+    description: "Spotify",
+    accountId: "bank",
+    categoryId: "music",
+    subcategoryId: null,
+    ...extra,
+  });
+  const today = "2026-12-15";
+
+  it("suggests a payment seen in 3 of the last 6 months, with the median amount and typical day", () => {
+    const history = [row("2026-10-27"), row("2026-11-26", { amountMinor: 129_00 }), row("2026-12-28", { amountMinor: 119_00 })];
+    expect(suggestRules(history, [], today, norm)).toEqual([
+      {
+        key: "expense|music|spotify",
+        kind: "expense",
+        description: "Spotify",
+        accountId: "bank",
+        categoryId: "music",
+        subcategoryId: null,
+        amountMinor: 119_00,
+        dayOfMonth: 27,
+        monthsSeen: 3,
+        windowMonths: 6,
+      },
+    ]);
+  });
+
+  it("needs 3 months: two, or three rows in one month, are not enough", () => {
+    expect(suggestRules([row("2026-11-27"), row("2026-12-27")], [], today, norm)).toEqual([]);
+    expect(suggestRules([row("2026-12-01"), row("2026-12-10"), row("2026-12-20")], [], today, norm)).toEqual([]);
+  });
+
+  it("ignores rows older than six months", () => {
+    expect(suggestRules([row("2026-06-27"), row("2026-07-27"), row("2026-12-27")], [], today, norm)).toEqual([]);
+    expect(suggestRules([row("2026-07-27"), row("2026-09-27"), row("2026-12-27")], [], today, norm)).toHaveLength(1);
+  });
+
+  it("rejects an amount that varies by more than 20% and a day that moves by more than 7", () => {
+    const varying = [row("2026-10-27"), row("2026-11-27", { amountMinor: 160_00 }), row("2026-12-27")];
+    expect(suggestRules(varying, [], today, norm)).toEqual([]);
+    const edge = [row("2026-10-27"), row("2026-11-27", { amountMinor: 142_00 }), row("2026-12-27")];
+    expect(suggestRules(edge, [], today, norm)).toHaveLength(1);
+    const moving = [row("2026-10-20"), row("2026-11-27"), row("2026-12-28")];
+    expect(suggestRules(moving, [], today, norm)).toEqual([]);
+    const near = [row("2026-10-21"), row("2026-11-27"), row("2026-12-28")];
+    expect(suggestRules(near, [], today, norm)).toHaveLength(1);
+  });
+
+  it("groups by normalised description and category, and skips transfers and undescribed rows", () => {
+    const history = [
+      row("2026-10-27", { description: "Spotify " }),
+      row("2026-11-27", { description: "spotify" }),
+      row("2026-12-27", { categoryId: "other" }),
+      row("2026-10-05", { kind: "transfer", description: "Move" }),
+      row("2026-11-05", { description: null }),
+    ];
+    expect(suggestRules(history, [], today, norm)).toEqual([]);
+  });
+
+  it("doesn't suggest what a rule already covers, and orders by months seen", () => {
+    const history = [
+      row("2026-10-27"), row("2026-11-27"), row("2026-12-27"),
+      row("2026-08-01", { description: "Salary", categoryId: "pay", kind: "income", amountMinor: 50_000_00 }),
+      row("2026-09-01", { description: "Salary", categoryId: "pay", kind: "income", amountMinor: 50_000_00 }),
+      row("2026-10-01", { description: "Salary", categoryId: "pay", kind: "income", amountMinor: 50_000_00 }),
+      row("2026-11-01", { description: "Salary", categoryId: "pay", kind: "income", amountMinor: 50_000_00 }),
+    ];
+    expect(suggestRules(history, [], today, norm).map((s) => s.description)).toEqual(["Salary", "Spotify"]);
+    expect(
+      suggestRules(history, [{ kind: "expense", description: " SPOTIFY", categoryId: "music" }], today, norm).map((s) => s.description),
+    ).toEqual(["Salary"]);
   });
 });

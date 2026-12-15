@@ -33,6 +33,7 @@ import {
   resumeRuleCore,
   updateRuleCore,
 } from "@/lib/finance/mutations";
+import { getRecurringPageForUser } from "@/lib/finance/recurring-queries";
 
 let failures = 0;
 
@@ -183,6 +184,28 @@ async function run(userId: string, strangerId: string) {
     dayOfMonth: 1, startMonth: "2026-12-01", mode: "auto",
   });
   report((await generateAutoOccurrencesCore(userId, TODAY)) === 0, "an auto rule on an archived account is not posted");
+
+  // --- Suggestions ------------------------------------------------------------
+  const [phone] = await db
+    .insert(financeCategories)
+    .values({ userId, kind: "expense", name: "Phone", nameNormalized: "phone" })
+    .returning();
+  await db.insert(financeTransactions).values(
+    ["2026-09-27", "2026-10-26", "2026-11-28", "2026-12-26"].flatMap((occurredOn) => [
+      { userId, kind: "expense", accountId: bank.id, categoryId: phone.id, amountMinor: 299_00, occurredOn, description: "Mobile recharge" },
+      { userId, kind: "expense", accountId: bank.id, categoryId: phone.id, amountMinor: occurredOn < "2026-11" ? 50_00 : 900_00, occurredOn: occurredOn.slice(0, 8) + "10", description: "Cab" },
+    ]),
+  );
+  const page = await getRecurringPageForUser(db, userId, TODAY);
+  const names = page.suggestions.map((s) => s.description);
+  report(names.includes("Mobile recharge"), "a payment seen in 3+ months is suggested", names.join(", "));
+  report(!names.includes("Cab"), "a payment whose amount varies a lot is not suggested");
+  await createRuleCore(userId, {
+    kind: "expense", amountMinor: 299_00, accountId: bank.id, categoryId: phone.id,
+    description: "mobile recharge", dayOfMonth: 27, startMonth: "2027-01", endMonth: null, mode: "confirm",
+  });
+  const after = await getRecurringPageForUser(db, userId, TODAY);
+  report(!after.suggestions.some((s) => s.description === "Mobile recharge"), "a payment that already has a rule is not suggested again");
 }
 
 async function main() {

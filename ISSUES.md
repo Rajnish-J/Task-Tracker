@@ -293,14 +293,14 @@ Spec document: [`spec/finance/spec 4 - finance-overview-page.md`](spec/finance/s
 
 **Built ahead of its own spec** (so specs 8 and 9 reuse it; their pages, set/clear budgets and auto-posting are still to do):
 - Spec 8: `resolveBudgets`, `getBudgets` and the 80% / 100% thresholds in `constants.ts`.
-- Spec 9: `dueOccurrences`, `postOccurrenceCore` and `skipOccurrenceCore` with their actions. Auto-mode generation is not built.
+- Spec 9: `dueOccurrences`, `postOccurrenceCore` and `skipOccurrenceCore` with their actions. Auto-mode generation arrived with spec 9.
 
 **Gaps (do later):**
 
 - [x] FT-TXN-02 (spec 5): "Add transaction" and "Transfer" in the account menu open the add dialog with that account chosen.
 - [ ] FT-TXN-05 (spec 5): a recent row on the Overview still opens the Transactions page for the month instead of the edit dialog. `TransactionListItem` has no ids yet.
 - [x] Spec 9: deleting a posted transaction marks its occurrence `skipped` (spec 5), and undo marks it posted again.
-- [ ] Spec 9: auto-mode rules are never posted yet.
+- [x] Spec 9: auto-mode rules are posted by the layout (spec 9).
 - [x] Spec 8: the Budgets page and set/clear budget actions (done in spec 8; the Overview's "Set monthly budgets" link now opens the page).
 - [ ] Browser check, signed in: the hero against the Months row, month switching without a reload, Post / Skip refreshing every widget, the empty state, a bar click on the trend, and a phone width.
 
@@ -328,7 +328,7 @@ Spec document: [`spec/finance/spec 5 - finance-transactions.md`](spec/finance/sp
 **Gaps (do later):**
 
 - [ ] FT-SET-03 (spec 11): the "+ New category" chip in the add dialog needs the categories core. Categories come from the default seed until then.
-- [ ] FT-RECUR-01 (spec 9): the row menu's "Make recurring".
+- [x] FT-RECUR-01 (spec 9): the row menu's "Make recurring".
 - [ ] Browser check, signed in: add in four interactions, `/finance/budgets?add=expense&category=<id>` and Back, an edit moving Feb's carry-forward, delete + Undo, shift-click, filters across reload, and the phone layout (card list, the dialog footer above the dock).
 - [x] Spec 8: budget rows link to `?add=expense&category=<id>` (the Add button on each row).
 
@@ -408,16 +408,29 @@ Spec document: [`spec/finance/spec 8 - finance-budgets.md`](spec/finance/spec%20
 - [ ] Editing a transaction does not warn (only adds do), and the toast is decided before the insert, so two adds at once could both warn.
 - [ ] Budget rollover and subcategory budgets are out of scope (pending #95).
 
-### [Finance Spec 9 · Recurring Page](https://github.com/Rajnish-J/Task-Tracker/issues/105) · #105 · ⬜ Open
+### [Finance Spec 9 · Recurring Page](https://github.com/Rajnish-J/Task-Tracker/issues/105) · #105 · ✅ Closed
 
 Spec document: [`spec/finance/spec 9 - finance-recurring.md`](spec/finance/spec%209%20-%20finance-recurring.md)
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
-| [#157](https://github.com/Rajnish-J/Task-Tracker/issues/157) | FT-RECUR-01 · Recurring rules CRUD and "make recurring" | P0 | ⬜ Open |
-| [#158](https://github.com/Rajnish-J/Task-Tracker/issues/158) | FT-RECUR-02 · Idempotent monthly generation | P0 | ⬜ Open |
-| [#159](https://github.com/Rajnish-J/Task-Tracker/issues/159) | FT-RECUR-03 · Recurring page and due list | P0 | ⬜ Open |
-| [#160](https://github.com/Rajnish-J/Task-Tracker/issues/160) | FT-RECUR-04 · Suggestions from history | P1 | ⬜ Open |
+| [#157](https://github.com/Rajnish-J/Task-Tracker/issues/157) | FT-RECUR-01 · Recurring rules CRUD and "make recurring" | P0 | ✅ Closed |
+| [#158](https://github.com/Rajnish-J/Task-Tracker/issues/158) | FT-RECUR-02 · Idempotent monthly generation | P0 | ✅ Closed |
+| [#159](https://github.com/Rajnish-J/Task-Tracker/issues/159) | FT-RECUR-03 · Recurring page and due list | P0 | ✅ Closed |
+| [#160](https://github.com/Rajnish-J/Task-Tracker/issues/160) | FT-RECUR-04 · Suggestions from history | P1 | ✅ Closed |
+
+**Built** on `feat/finance-recurring`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+- Rules: `createRule`, `updateRule`, `pauseRule`, `resumeRule`, `deleteRule` through Zod and cores (the session user's own accounts and categories only). Editing never changes what a rule already posted; deleting keeps posted transactions with the recurring link cleared; resuming starts from the current month, so nothing is back-filled. "Make recurring" in the transaction row menu prefills the rule dialog (next month, or this month for an older row).
+- Generation is lazy: `generateAutoOccurrencesCore` runs from the finance layout, claims each (rule, month) with ON CONFLICT DO NOTHING under the ledger lock, and posts missed months too. An auto rule on an archived account becomes a confirm item. Confirm items are posted or skipped from the Recurring page or the Overview card, which share one row component.
+- `/finance/recurring`: monthly commitment line, Due this month (Post, Skip, confirmed Post all), Upcoming (30 days, read-only), Looks recurring (suggestions: ≥3 of the last 6 months, amount within 20%, day within 7; Create rule prefills the dialog, Dismiss is kept in localStorage) and the rules table.
+- `npm run db:finance:recurring` passes on the dev DB (CRUD, ownership, concurrent generation, no back-fill, suggestions). The pure logic is in `lib/finance/recurring.ts`.
+
+**Gaps (do later):**
+
+- [ ] Browser check, signed in: the page at desktop and phone widths and in dark mode, the rule dialog, "Make recurring", Post all, and suggestions with the imported data (salary, Spotify and mobile recharge should appear).
+- [ ] Auto items are posted while the layout renders, so a page rendered in the same request may not show them until the next navigation.
+- [ ] Post all uses each rule's amount; amounts edited in a card are not used.
+- [ ] Which rules start as auto is still undecided ([#94](https://github.com/Rajnish-J/Task-Tracker/issues/94)); new rules default to confirm.
 
 ### [Finance Spec 10 · Reports Page](https://github.com/Rajnish-J/Task-Tracker/issues/106) · #106 · ⬜ Open
 

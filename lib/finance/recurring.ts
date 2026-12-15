@@ -217,3 +217,100 @@ export function monthlyCommitment(
   }
   return { incomeMinor, expenseMinor };
 }
+
+// ---------------------------------------------------------------------------
+// Suggestions from history (spec 9 FT-RECUR-04)
+// ---------------------------------------------------------------------------
+
+export const SUGGESTION_WINDOW_MONTHS = 6;
+const SUGGESTION_MIN_MONTHS = 3;
+const SUGGESTION_MAX_VARIANCE = 0.2;
+const SUGGESTION_MAX_DAY_SPREAD = 7;
+
+export type HistoryRow = {
+  kind: string;
+  amountMinor: number;
+  occurredOn: string;
+  description: string | null;
+  accountId: string;
+  categoryId: string | null;
+  subcategoryId: string | null;
+};
+
+export type RuleSuggestion = {
+  // Stable across visits, for remembering a dismissal.
+  key: string;
+  kind: "income" | "expense";
+  description: string;
+  accountId: string;
+  categoryId: string;
+  subcategoryId: string | null;
+  amountMinor: number;
+  dayOfMonth: number;
+  monthsSeen: number;
+  windowMonths: number;
+};
+
+function median(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 === 1 ? sorted[mid] : Math.round((sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+// Likely recurring payments in the last six months: the same description and
+// category in at least 3 of them, an amount within 20% (spread over the
+// median) and a day of month within 7 days. Existing rules (same description
+// and category) are not suggested again. `normalize` makes "Spotify " and
+// "spotify" one group.
+export function suggestRules(
+  history: readonly HistoryRow[],
+  existingRules: readonly { kind: string; description: string | null; categoryId: string | null }[],
+  today: string,
+  normalize: (value: string) => string,
+): RuleSuggestion[] {
+  const thisMonth = currentMonth(today);
+  const earliest = addMonths(thisMonth, -(SUGGESTION_WINDOW_MONTHS - 1));
+  const covered = new Set(
+    existingRules.map((rule) => `${rule.kind}|${rule.categoryId ?? ""}|${normalize(rule.description ?? "")}`),
+  );
+
+  // group key → month → that month's latest row
+  const groups = new Map<string, Map<MonthKey, HistoryRow>>();
+  for (const row of history) {
+    if ((row.kind !== "income" && row.kind !== "expense") || !row.categoryId) continue;
+    const description = normalize(row.description ?? "");
+    const month = row.occurredOn.slice(0, 7) as MonthKey;
+    if (!description || compareMonths(month, earliest) < 0 || compareMonths(month, thisMonth) > 0) continue;
+    const key = `${row.kind}|${row.categoryId}|${description}`;
+    if (covered.has(key)) continue;
+    const months = groups.get(key) ?? new Map<MonthKey, HistoryRow>();
+    const kept = months.get(month);
+    if (!kept || row.occurredOn > kept.occurredOn) months.set(month, row);
+    groups.set(key, months);
+  }
+
+  const suggestions: RuleSuggestion[] = [];
+  for (const [key, months] of groups) {
+    if (months.size < SUGGESTION_MIN_MONTHS) continue;
+    const rows = [...months.values()];
+    const amounts = rows.map((row) => row.amountMinor);
+    const mid = median(amounts);
+    if ((Math.max(...amounts) - Math.min(...amounts)) / mid > SUGGESTION_MAX_VARIANCE) continue;
+    const days = rows.map((row) => Number(row.occurredOn.slice(8)));
+    if (Math.max(...days) - Math.min(...days) > SUGGESTION_MAX_DAY_SPREAD) continue;
+    const latest = rows.reduce((a, b) => (b.occurredOn > a.occurredOn ? b : a));
+    suggestions.push({
+      key,
+      kind: latest.kind as "income" | "expense",
+      description: latest.description!.trim(),
+      accountId: latest.accountId,
+      categoryId: latest.categoryId!,
+      subcategoryId: latest.subcategoryId,
+      amountMinor: mid,
+      dayOfMonth: median(days),
+      monthsSeen: months.size,
+      windowMonths: SUGGESTION_WINDOW_MONTHS,
+    });
+  }
+  return suggestions.sort((a, b) => b.monthsSeen - a.monthsSeen || b.amountMinor - a.amountMinor || (a.key < b.key ? -1 : 1));
+}
