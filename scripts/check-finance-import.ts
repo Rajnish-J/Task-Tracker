@@ -15,6 +15,7 @@ import { financeAccounts, financeImportBatches, financeTransactions, financeCate
 import { CREATE_ACCOUNT, type ImportDecisions } from "@/lib/finance/import/decisions";
 import { FinanceValidationError } from "@/lib/finance/errors";
 import type { ImportPreview } from "@/lib/finance/import/preview-types";
+import { getImportHistory, undoImportCore } from "@/lib/finance/import/history";
 import { commitImport, previewImport } from "@/lib/finance/import/service";
 import { getAccountBalancesForUser } from "@/lib/finance/ledger-queries";
 import { completeFinanceSetupCore } from "@/lib/finance/mutations";
@@ -134,6 +135,61 @@ async function run(userId: string) {
     .from(financeAccounts)
     .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.name, "Cash")));
   report(openings?.balance === 475_000 && openings?.date === "2026-08-01", "Cash opening balance ₹4,750 on 2026-08-01");
+
+  await undoSection(userId, resultA.batchId, resultB.batchId);
+}
+
+async function rejectsWith(promise: Promise<unknown>, pattern: RegExp): Promise<boolean> {
+  try {
+    await promise;
+    return false;
+  } catch (error) {
+    return error instanceof FinanceValidationError && pattern.test(error.message);
+  }
+}
+
+// --- History and undo (FT-IMPORT-08) ----------------------------------------------
+async function undoSection(userId: string, batchA: string, batchB: string) {
+  const history = await getImportHistory(db, userId);
+  const itemA = history.find((h) => h.id === batchA);
+  const itemB = history.find((h) => h.id === batchB);
+  report(itemA?.liveTransactions === 955 && itemB?.liveTransactions === 207, "history counts what undo would delete", `${itemA?.liveTransactions}/${itemB?.liveTransactions}`);
+  report(itemA?.blockedBy?.id === batchB && itemB?.blockedBy === null, "File A can't be undone while File B depends on it");
+  report(await rejectsWith(undoImportCore(userId, batchA), /Undo .* first/), "undoing File A first is refused");
+
+  // An edit clears the fingerprint; the history warns about it.
+  const [edited] = await db
+    .select({ id: financeTransactions.id })
+    .from(financeTransactions)
+    .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.importBatchId, batchB), eq(financeTransactions.kind, "expense")))
+    .limit(1);
+  await db.update(financeTransactions).set({ description: "edited", importFingerprint: null }).where(eq(financeTransactions.id, edited.id));
+  const afterEdit = (await getImportHistory(db, userId)).find((h) => h.id === batchB);
+  report(afterEdit?.editedTransactions === 1, "history warns that 1 transaction was edited after import");
+
+  const undoB = await undoImportCore(userId, batchB);
+  report(undoB.deleted === 207 && undoB.restoredOpenings === 1, "undo File B deletes 207 rows (the edited one too) and restores 1 opening", JSON.stringify(undoB));
+  const [cash] = await db.select().from(financeAccounts).where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.name, "Cash")));
+  report(cash.openingBalanceMinor === 0 && cash.openingDate === null, "Cash opening balance restored to none");
+  report((await counts(userId)) === 955, "the ledger is back to File A's 955 rows");
+  const [batchRow] = await db.select().from(financeImportBatches).where(eq(financeImportBatches.id, batchB));
+  report(batchRow.status === "undone" && batchRow.undoneAt !== null, "the batch is marked undone");
+  report(await rejectsWith(undoImportCore(userId, batchB), /already undone/), "undoing twice is refused");
+  const saved = await db.select().from(financeCategoryMappings).where(eq(financeCategoryMappings.userId, userId));
+  report(saved.length > 10, "saved category mappings survive an undo");
+
+  const undoA = await undoImportCore(userId, batchA);
+  report(undoA.deleted === 955, "undo File A deletes 955 rows", JSON.stringify(undoA));
+  report((await counts(userId)) === 0, "every transaction from both imports is gone");
+  const [bankAfter] = await db.select().from(financeAccounts).where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.name, "Bank")));
+  report(bankAfter.openingBalanceMinor === 0 && bankAfter.openingDate === null, "Bank's opening balance is untouched");
+
+  // The same file imports again cleanly after an undo.
+  const a = load(FILE_A);
+  const preview = await previewImport(userId, { ...a, decisions: null });
+  const decisions = withSheets(preview, {}, ["Aug 2026"]);
+  const review = await previewImport(userId, { ...a, decisions });
+  report(review.counts.newRows === 952 && review.counts.alreadyImported === 0, "after undo, File A is all new again", JSON.stringify(review.counts));
 }
 
 async function main() {

@@ -103,6 +103,7 @@ import { getFinanceUserId } from "@/lib/finance/session";
 import { importDecisionsSchema } from "@/lib/finance/import/decisions-schema";
 import { ImportError } from "@/lib/finance/import/errors";
 import type { ImportPreview, ImportResult } from "@/lib/finance/import/preview-types";
+import { undoImportCore, type UndoResult } from "@/lib/finance/import/history";
 import { commitImport, previewImport } from "@/lib/finance/import/service";
 import { FINANCE_LIMITS } from "@/lib/finance/constants";
 import { getCarryForwardExplanation as loadCarryForwardExplanation, getTransactionsPage } from "@/lib/finance/data";
@@ -919,6 +920,19 @@ export async function commitFinanceImport(formData: FormData): Promise<FinanceAc
     const input = await readImportForm(formData);
     if (!input.decisions) throw new ImportError("corrupt", "Those import choices couldn't be read. Please re-upload.");
     const result = await commitImport(userId, { ...input, decisions: input.decisions });
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function undoFinanceImport(input: { batchId: string }): Promise<FinanceActionResult<UndoResult>> {
+  const userId = await getFinanceUserId();
+  const batchId = typeof input?.batchId === "string" ? input.batchId : "";
+  if (!/^[a-z0-9]{1,64}$/.test(batchId)) return invalid({}, "That import no longer exists.");
+  try {
+    const result = await undoImportCore(userId, batchId);
     revalidateFinance();
     return { ok: true, data: result };
   } catch (error) {

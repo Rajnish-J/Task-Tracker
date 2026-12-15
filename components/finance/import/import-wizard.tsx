@@ -6,6 +6,7 @@ import { CheckCircle2, FileSpreadsheet, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 
 import { commitFinanceImport, previewFinanceImport } from "@/app/finance-actions";
+import { UndoImportDialog } from "@/components/finance/import/import-history";
 import { MappingStep, type AccountMappingRow, type CategoryMappingRow } from "@/components/finance/import/mapping-step";
 import { ReviewStep } from "@/components/finance/import/review-step";
 import { buttonVariants, Button } from "@/components/ui/button";
@@ -304,7 +305,7 @@ export function ImportWizard() {
         </section>
       ) : null}
 
-      {step === 5 && result ? <ResultCard result={result} /> : null}
+      {step === 5 && result ? <ResultCard result={result} onUndone={() => { setResult(null); setPreview(null); setFile(null); setStep(1); }} /> : null}
 
       {step > 1 && step < 5 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
@@ -330,7 +331,8 @@ export function ImportWizard() {
   );
 }
 
-function ResultCard({ result }: { result: ImportResult }) {
+function ResultCard({ result, onUndone }: { result: ImportResult; onUndone: () => void }) {
+  const [undoing, setUndoing] = React.useState(false);
   return (
     <section aria-labelledby="import-done" className="space-y-4 rounded-xl border p-6">
       <div className="flex items-center gap-2">
@@ -353,7 +355,23 @@ function ResultCard({ result }: { result: ImportResult }) {
         <Link href="/finance/transactions" className={buttonVariants()}>
           View transactions
         </Link>
+        <Button type="button" variant="outline" onClick={() => setUndoing(true)}>
+          Undo import
+        </Button>
       </div>
+      {undoing ? (
+        <UndoImportDialog
+          batch={{
+            id: result.batchId,
+            fileName: result.fileName,
+            createdAt: new Date().toISOString(),
+            liveTransactions: result.inserted + result.adjustments,
+            editedTransactions: 0,
+          }}
+          onOpenChange={setUndoing}
+          onDone={onUndone}
+        />
+      ) : null}
     </section>
   );
 }
