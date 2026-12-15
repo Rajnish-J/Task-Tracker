@@ -134,5 +134,6 @@ export const FINANCE_LIMITS = {
   maxNameLength: 60,
   maxYearsBack: 10,
   importMaxRows: 20_000,
+  importMaxSheets: 60,
   importMaxBytes: 5 * 1024 * 1024,
 } as const;

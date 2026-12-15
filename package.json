@@ -32,7 +32,8 @@
     "db:finance:budgets": "tsx --env-file=.env scripts/check-finance-budgets.ts",
     "db:finance:recurring": "tsx --env-file=.env scripts/check-finance-recurring.ts",
     "db:finance:reports": "tsx --env-file=.env scripts/check-finance-reports.ts",
-    "db:finance:settings": "tsx --env-file=.env scripts/check-finance-settings.ts"
+    "db:finance:settings": "tsx --env-file=.env scripts/check-finance-settings.ts",
+    "db:finance:import": "tsx --env-file=.env scripts/check-finance-import.ts"
   },
   "dependencies": {
     "@ai-sdk/groq": "^4.0.41",

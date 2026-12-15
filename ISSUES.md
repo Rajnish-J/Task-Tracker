@@ -480,26 +480,44 @@ Spec document: [`spec/finance/spec 11 - finance-settings-setup-and-export.md`](s
 
 - [ ] Browser check, signed in: the setup wizard (both paths) at desktop and phone widths and in dark mode, the categories tree with drag to reorder, the merge dialog, the "+ New category" chip, and the export downloads opening in Excel.
 - [ ] "Show paise" on Settings is not built: it needs a column on `FinanceSettings` and `formatMoney` is used by server and client code.
-- [ ] The round-trip test (re-importing an exported file creates 0 rows) waits for the importer in spec 12. Its month sheets add an Account column to the monthly-sheets layout, which the importer's header detection must accept.
+- [x] The round-trip test (re-importing an exported file creates 0 rows) is in `npm run db:finance:import` (spec 12). Its month sheets add an Account column to the monthly-sheets layout, which the importer's header detection must accept.
 - [ ] Archived categories show in the manager (dimmed, with a badge); there is no "hide archived" filter.
 - [ ] Merge has no undo, by design: the confirmation shows every count.
 - [ ] The default category set is still the proposed one ([#93](https://github.com/Rajnish-J/Task-Tracker/issues/93)); the wizard seeds it.
 
-### [Finance Spec 12 · Excel Import Page](https://github.com/Rajnish-J/Task-Tracker/issues/108) · #108 · ⬜ Open
+### [Finance Spec 12 · Excel Import Page](https://github.com/Rajnish-J/Task-Tracker/issues/108) · #108 · ✅ Closed
 
 Spec document: [`spec/finance/spec 12 - finance-excel-import.md`](spec/finance/spec%2012%20-%20finance-excel-import.md)
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
-| [#172](https://github.com/Rajnish-J/Task-Tracker/issues/172) | FT-IMPORT-01 · xlsx parsing service | P0 | ⬜ Open |
-| [#173](https://github.com/Rajnish-J/Task-Tracker/issues/173) | FT-IMPORT-02 · Format detection and monthly-sheets adapter | P0 | ⬜ Open |
-| [#174](https://github.com/Rajnish-J/Task-Tracker/issues/174) | FT-IMPORT-03 · Money Manager adapter | P0 | ⬜ Open |
-| [#175](https://github.com/Rajnish-J/Task-Tracker/issues/175) | FT-IMPORT-04 · Category and account mapping | P0 | ⬜ Open |
-| [#176](https://github.com/Rajnish-J/Task-Tracker/issues/176) | FT-IMPORT-05 · Checkpoints: opening balances and adjustments | P0 | ⬜ Open |
-| [#177](https://github.com/Rajnish-J/Task-Tracker/issues/177) | FT-IMPORT-06 · Duplicate and re-import detection | P0 | ⬜ Open |
-| [#178](https://github.com/Rajnish-J/Task-Tracker/issues/178) | FT-IMPORT-07 · Import wizard UI | P0 | ⬜ Open |
-| [#179](https://github.com/Rajnish-J/Task-Tracker/issues/179) | FT-IMPORT-08 · Import history and undo import | P1 | ⬜ Open |
-| [#180](https://github.com/Rajnish-J/Task-Tracker/issues/180) | FT-IMPORT-09 · Initial load runbook for the two workbooks | P0 | ⬜ Open |
+| [#172](https://github.com/Rajnish-J/Task-Tracker/issues/172) | FT-IMPORT-01 · xlsx parsing service | P0 | ✅ Closed |
+| [#173](https://github.com/Rajnish-J/Task-Tracker/issues/173) | FT-IMPORT-02 · Format detection and monthly-sheets adapter | P0 | ✅ Closed |
+| [#174](https://github.com/Rajnish-J/Task-Tracker/issues/174) | FT-IMPORT-03 · Money Manager adapter | P0 | ✅ Closed |
+| [#175](https://github.com/Rajnish-J/Task-Tracker/issues/175) | FT-IMPORT-04 · Category and account mapping | P0 | ✅ Closed |
+| [#176](https://github.com/Rajnish-J/Task-Tracker/issues/176) | FT-IMPORT-05 · Checkpoints: opening balances and adjustments | P0 | ✅ Closed |
+| [#177](https://github.com/Rajnish-J/Task-Tracker/issues/177) | FT-IMPORT-06 · Duplicate and re-import detection | P0 | ✅ Closed |
+| [#178](https://github.com/Rajnish-J/Task-Tracker/issues/178) | FT-IMPORT-07 · Import wizard UI | P0 | ✅ Closed |
+| [#179](https://github.com/Rajnish-J/Task-Tracker/issues/179) | FT-IMPORT-08 · Import history and undo import | P1 | ✅ Closed |
+| [#180](https://github.com/Rajnish-J/Task-Tracker/issues/180) | FT-IMPORT-09 · Initial load runbook for the two workbooks | P0 | ✅ Closed |
+
+**Built** on `feat/finance-excel-import`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+- Parsing: `readWorkbook` wraps exceljs (server only) and returns rows of primitive cells. A CSV, a password-protected file, a corrupt zip, more than 5 MB, 20,000 rows or 60 sheets each give a typed `ImportError` with a message, not a 500. `detectFormat` picks `monthly_sheets` or `money_manager`; headers match ignoring case, spacing and punctuation. The monthly adapter also reads this app's own export (Account column, signed amounts, `Bank → Cash` transfers).
+- Mapping: the default table is data in `lib/finance/import/mapping.ts`; resolution is saved, then default, then exact name, then unmapped. A default whose target category the user deleted becomes unmapped. Used mappings are saved on commit (`ON CONFLICT DO UPDATE`). "Create account" for a name that already exists reuses that account.
+- Checkpoints: income rows whose category says "carry forward" or whose description says "previous/last month balance", "carried forwarded" or "remaining cash forwarded". Each is compared with the computed balance at the start of its date (earlier rows, plus an adjustment already posted that day, so re-importing the same file matches instead of posting again).
+- Duplicates: sha256 fingerprint of date, kind, amount, mapped accounts, normalized description and occurrence index, stored on the transaction. A fingerprint hit is "already imported"; a same account, kind and amount within one day is a "possible duplicate", excluded by default.
+- Wizard: five steps; the file and decisions stay in the browser and are re-sent on every change; the server re-parses and calls the one pure `buildPlan`, so the review is exactly what a commit writes. Commit also checks the file's sha256 ("The file changed since preview. Please re-upload."). One transaction under the ledger lock. The server-action body limit is now 6 MB.
+- History and undo: `/finance/import` lists batches; undo deletes the batch's rows (edited ones too, with a warning), restores opening balances it set, keeps saved mappings and created accounts, and is blocked while a later import's adjustments or opening balances were built on it.
+- `npm run db:finance:import` passes on the dev DB with the anonymised fixtures (`lib/finance/__tests__/import/fixtures`, made by `scripts/make-import-fixtures.ts`): File A 952 new / 4 checkpoints, File B 206 new / 2 checkpoints, Bank ₹2,63,170.00, Cash ₹2,549.00, Oct 2024 to Feb 2025 as gap months carrying ₹174, re-importing either file or the app's own export inserts 0 rows, undo restores everything.
+
+**Gaps (do later):**
+
+- [ ] Browser check, signed in: the wizard at desktop and phone widths and in dark mode, drag and drop, the mapping pickers with "Create", the Review list with a large file, the leave-page prompt, and the undo dialog.
+- [ ] The Review row list pages ("Show 200 more") inside a `ScrollArea` instead of virtualising, because the `ScrollArea` doesn't expose scroll position. Fine for the 20,000-row cap, not as smooth as true virtualisation.
+- [ ] Possible duplicates show the matching transaction as text, not a side-by-side card.
+- [ ] Reconciliation ([#92](https://github.com/Rajnish-J/Task-Tracker/issues/92)): differences post as adjustments. If "Savings account" is chosen they would become transfers of the same amounts.
+- [ ] The default category mapping ([#93](https://github.com/Rajnish-J/Task-Tracker/issues/93)) is still the proposed table.
+- [ ] Real-data run: import the real workbooks in the app and compare with the Money Manager app's balances (any difference is a real-world reconciliation, FT-LEDGER-04).
 
 ### [Finance Spec 13 · Finance Validation & Quality](https://github.com/Rajnish-J/Task-Tracker/issues/109) · #109 · ⬜ Open
 
