@@ -14,7 +14,7 @@ import type { RecurringKind } from "@/lib/finance/constants";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { toMinor } from "@/lib/finance/money";
 import type { MonthKey } from "@/lib/finance/month";
-import { dueOccurrences } from "@/lib/finance/recurring";
+import { dueOccurrences, nextDueDate, ruleStatus, type RuleStatus } from "@/lib/finance/recurring";
 
 const r = financeRecurringRules;
 const toAccount = alias(financeAccounts, "toAccount");
@@ -31,7 +31,10 @@ export type RecurringRuleView = {
   endMonth: string | null;
   accountId: string;
   accountName: string;
+  toAccountId: string | null;
   toAccountName: string | null;
+  categoryId: string | null;
+  subcategoryId: string | null;
   categoryName: string | null;
   categoryIcon: string | null;
 };
@@ -50,7 +53,10 @@ export async function getRecurringRules(executor: LedgerExecutor, userId: string
       endMonth: r.endMonth,
       accountId: r.accountId,
       accountName: financeAccounts.name,
+      toAccountId: r.toAccountId,
       toAccountName: toAccount.name,
+      categoryId: r.categoryId,
+      subcategoryId: r.subcategoryId,
       categoryName: financeCategories.name,
       categoryIcon: financeCategories.icon,
     })
@@ -108,4 +114,21 @@ export async function getRecurringRule(executor: LedgerExecutor, userId: string,
     .from(r)
     .where(and(eq(r.id, ruleId), eq(r.userId, userId)));
   return rule;
+}
+
+// A rule as the Recurring page lists it.
+export type RuleRow = RecurringRuleView & { status: RuleStatus; nextDue: string | null };
+
+// Every rule of the user with its status and next due date, newest first.
+export async function getRuleRowsForUser(executor: LedgerExecutor, userId: string): Promise<RuleRow[]> {
+  const [rules, occurrences] = await Promise.all([
+    getRecurringRules(executor, userId),
+    getRecurringOccurrences(executor, userId),
+  ]);
+  return rules
+    .map((rule) => {
+      const input = { ...rule, dayOfMonth: rule.dayOfMonth, startMonth: rule.startMonth, endMonth: rule.endMonth };
+      return { ...rule, status: ruleStatus(input, occurrences), nextDue: nextDueDate(input, occurrences) };
+    })
+    .sort((a, b) => a.dayOfMonth - b.dayOfMonth || (a.description ?? "").localeCompare(b.description ?? ""));
 }

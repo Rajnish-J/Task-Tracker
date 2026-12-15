@@ -21,7 +21,7 @@ import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors"
 import { openingDateError } from "@/lib/finance/accounts";
 import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { formatMoney } from "@/lib/finance/money";
-import type { MonthKey } from "@/lib/finance/month";
+import { compareMonths, currentMonth, type MonthKey } from "@/lib/finance/month";
 import { isPostableDifference, reconcileDifference } from "@/lib/finance/reconcile";
 import { dueDateIn, isDueMonth } from "@/lib/finance/recurring";
 import { normalizeFinanceName } from "@/lib/finance/text";
@@ -35,8 +35,11 @@ import type {
   PostOccurrenceValues,
   ReconcilePreviewValues,
   ReconcileValues,
+  RuleInput,
+  RuleTargetValues,
   TransactionInput,
   UpdateAccountValues,
+  UpdateRuleInput,
   UpdateTransactionInput,
 } from "@/lib/finance/schemas";
 import type { DeletedTransaction } from "@/lib/finance/undo-token";
@@ -228,6 +231,116 @@ export async function skipOccurrenceCore(userId: string, values: OccurrenceValue
   await db.transaction(async (tx) => {
     await loadDueRule(tx, userId, values, today);
     await claimOccurrence(tx, userId, values, "skipped");
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Recurring rules (spec 9 FT-RECUR-01)
+// ---------------------------------------------------------------------------
+
+const RULE_GONE = "That recurring item no longer exists.";
+
+// A transfer must go between two different accounts. The schema checks it
+// too; the core keeps the database constraint from being the first to say so.
+function assertRuleShape(input: RuleInput): void {
+  if (input.kind === "transfer" && input.toAccountId === input.accountId) {
+    throw financeFieldError("invalid", "toAccountId", "Choose two different accounts.");
+  }
+}
+
+function ruleValues(input: RuleInput) {
+  const transfer = input.kind === "transfer";
+  return {
+    kind: input.kind,
+    accountId: input.accountId,
+    toAccountId: transfer ? input.toAccountId : null,
+    categoryId: transfer ? null : input.categoryId,
+    subcategoryId: transfer ? null : (input.subcategoryId ?? null),
+    amountMinor: input.amountMinor,
+    description: input.description ?? null,
+    dayOfMonth: input.dayOfMonth,
+    startMonth: `${input.startMonth}-01`,
+    endMonth: input.endMonth ? `${input.endMonth}-01` : null,
+    mode: input.mode,
+  };
+}
+
+async function loadRule(tx: Tx, userId: string, id: string) {
+  const [rule] = await tx
+    .select()
+    .from(financeRecurringRules)
+    .where(and(eq(financeRecurringRules.id, id), eq(financeRecurringRules.userId, userId)));
+  if (!rule) throw new FinanceValidationError("not_found", RULE_GONE);
+  return rule;
+}
+
+// Adds a monthly rule. Returns the new id.
+export async function createRuleCore(userId: string, input: RuleInput): Promise<{ id: string }> {
+  return db.transaction(async (tx) => {
+    assertRuleShape(input);
+    await lockUserLedger(tx, userId);
+    await assertReferences(tx, userId, input);
+    const [inserted] = await tx
+      .insert(financeRecurringRules)
+      .values({ userId, ...ruleValues(input) })
+      .returning({ id: financeRecurringRules.id });
+    return { id: inserted.id };
+  });
+}
+
+// Edits a rule. What it already posted is never touched: those transactions
+// keep their own amount, date and category.
+export async function updateRuleCore(userId: string, input: UpdateRuleInput): Promise<{ id: string }> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    assertRuleShape(input);
+    const existing = await loadRule(tx, userId, input.id);
+    await assertReferences(tx, userId, input, existing);
+    await tx
+      .update(financeRecurringRules)
+      .set(ruleValues(input))
+      .where(and(eq(financeRecurringRules.id, existing.id), eq(financeRecurringRules.userId, userId)));
+    return { id: existing.id };
+  });
+}
+
+// Stops a rule producing items. Nothing already posted changes.
+export async function pauseRuleCore(userId: string, values: RuleTargetValues): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const rule = await loadRule(tx, userId, values.id);
+    if (rule.pausedAt) return;
+    await tx
+      .update(financeRecurringRules)
+      .set({ pausedAt: new Date() })
+      .where(eq(financeRecurringRules.id, rule.id));
+  });
+}
+
+// Resumes a paused rule from the current month: months missed while it was
+// paused are not back-filled.
+export async function resumeRuleCore(userId: string, values: RuleTargetValues, today: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const rule = await loadRule(tx, userId, values.id);
+    if (!rule.pausedAt) return;
+    const thisMonth = currentMonth(today);
+    const startMonth =
+      compareMonths(rule.startMonth.slice(0, 7) as MonthKey, thisMonth) < 0 ? `${thisMonth}-01` : rule.startMonth;
+    await tx
+      .update(financeRecurringRules)
+      .set({ pausedAt: null, startMonth })
+      .where(eq(financeRecurringRules.id, rule.id));
+  });
+}
+
+// Deletes a rule and its occurrence rows. The transactions it posted stay,
+// with their recurring link cleared (the foreign key's ON DELETE SET NULL).
+export async function deleteRuleCore(userId: string, values: RuleTargetValues): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const rule = await loadRule(tx, userId, values.id);
+    await tx.delete(financeRecurringRules).where(eq(financeRecurringRules.id, rule.id));
   });
 }
 

@@ -3,8 +3,13 @@
 
 import { z } from "zod";
 
-import { ACCOUNT_TYPE_VALUES, FINANCE_LIMITS } from "@/lib/finance/constants";
-import { isMonthKey, type MonthKey } from "@/lib/finance/month";
+import {
+  ACCOUNT_TYPE_VALUES,
+  FINANCE_LIMITS,
+  RECURRING_MODE_VALUES,
+  type RecurringMode,
+} from "@/lib/finance/constants";
+import { addMonths, compareMonths, currentMonth, isMonthKey, type MonthKey } from "@/lib/finance/month";
 import { parseMoneyInput } from "@/lib/finance/money";
 import { normalizeFinanceName } from "@/lib/finance/text";
 import { addYearsIso, isIsoDate } from "@/lib/health/dates";
@@ -88,6 +93,118 @@ export const postOccurrenceSchema = occurrenceSchema.extend({
 
 export type OccurrenceValues = z.infer<typeof occurrenceSchema>;
 export type PostOccurrenceValues = z.infer<typeof postOccurrenceSchema>;
+
+// ---------------------------------------------------------------------------
+// Recurring rules (spec 9 FT-RECUR-01)
+// ---------------------------------------------------------------------------
+
+// A rule's start month may be at most this far ahead of the current one.
+const RULE_MAX_MONTHS_AHEAD = 24;
+
+const ruleMonthSchema = z
+  .string({ error: "Choose a month." })
+  .refine(isMonthKey, "Choose a valid month.")
+  .transform((value) => value as MonthKey);
+
+// "" and null mean "no end month".
+const ruleEndMonthSchema = z
+  .union([ruleMonthSchema, z.literal(""), z.null()])
+  .optional()
+  .transform((value) => (value ? value : null));
+
+const ruleDaySchema = z.coerce
+  .number({ error: "Enter a day from 1 to 31." })
+  .int("Enter a day from 1 to 31.")
+  .min(1, "Enter a day from 1 to 31.")
+  .max(31, "Enter a day from 1 to 31.");
+
+const ruleModeSchema = z.enum(RECURRING_MODE_VALUES, { error: "Choose how this item is posted." });
+
+// The fields every kind shares. `today` bounds how far ahead a rule may start.
+function ruleCommon(today: string) {
+  const latest = addMonths(currentMonth(today), RULE_MAX_MONTHS_AHEAD);
+  return {
+    amount: amountSchema,
+    accountId: accountRef,
+    description: descriptionSchema,
+    dayOfMonth: ruleDaySchema,
+    startMonth: ruleMonthSchema.refine(
+      (value) => compareMonths(value, latest) <= 0,
+      `A rule can start at most ${RULE_MAX_MONTHS_AHEAD} months ahead.`,
+    ),
+    endMonth: ruleEndMonthSchema,
+    mode: ruleModeSchema,
+  };
+}
+
+const END_BEFORE_START = "The end month can't be before the start month.";
+
+const endsAfterStart = (value: { startMonth: MonthKey; endMonth: MonthKey | null }) =>
+  value.endMonth === null || compareMonths(value.endMonth, value.startMonth) >= 0;
+
+function ruleShapes(today: string) {
+  const common = ruleCommon(today);
+  const categorisedShape = { ...common, categoryId: categoryRef, subcategoryId: optionalRef(subcategoryRef) };
+  return {
+    expense: z.object({ ...categorisedShape, kind: z.literal("expense") }),
+    income: z.object({ ...categorisedShape, kind: z.literal("income") }),
+    transfer: z.object({ ...common, kind: z.literal("transfer"), toAccountId: toAccountRef }),
+  };
+}
+
+const differentAccounts = (value: { accountId: string; toAccountId: string }) => value.accountId !== value.toAccountId;
+const DIFFERENT_ACCOUNTS = "Choose two different accounts.";
+
+export function recurringRuleSchema(today: string) {
+  const shapes = ruleShapes(today);
+  return z.discriminatedUnion("kind", [
+    shapes.expense.refine(endsAfterStart, { message: END_BEFORE_START, path: ["endMonth"] }),
+    shapes.income.refine(endsAfterStart, { message: END_BEFORE_START, path: ["endMonth"] }),
+    shapes.transfer
+      .refine(differentAccounts, { message: DIFFERENT_ACCOUNTS, path: ["toAccountId"] })
+      .refine(endsAfterStart, { message: END_BEFORE_START, path: ["endMonth"] }),
+  ]);
+}
+
+export function updateRecurringRuleSchema(today: string) {
+  const shapes = ruleShapes(today);
+  const id = { id: ruleIdSchema };
+  return z.discriminatedUnion("kind", [
+    shapes.expense.extend(id).refine(endsAfterStart, { message: END_BEFORE_START, path: ["endMonth"] }),
+    shapes.income.extend(id).refine(endsAfterStart, { message: END_BEFORE_START, path: ["endMonth"] }),
+    shapes.transfer
+      .extend(id)
+      .refine(differentAccounts, { message: DIFFERENT_ACCOUNTS, path: ["toAccountId"] })
+      .refine(endsAfterStart, { message: END_BEFORE_START, path: ["endMonth"] }),
+  ]);
+}
+
+// Pause, resume and delete take just the rule.
+export const ruleTargetSchema = z.object({ id: ruleIdSchema });
+
+type RuleBase = {
+  amountMinor: number;
+  accountId: string;
+  description?: string;
+  dayOfMonth: number;
+  // "YYYY-MM"; the cores store it as the first of the month.
+  startMonth: MonthKey;
+  endMonth: MonthKey | null;
+  mode: RecurringMode;
+};
+// A parsed rule, ready for the mutation cores (`amountMinor` is paise).
+export type RuleInput = RuleBase &
+  (
+    | { kind: "expense" | "income"; categoryId: string; subcategoryId?: string }
+    | { kind: "transfer"; toAccountId: string }
+  );
+export type UpdateRuleInput = RuleInput & { id: string };
+export type RuleTargetValues = z.infer<typeof ruleTargetSchema>;
+
+// The schemas' output (`amount` in paise) → the cores' input.
+export function toRuleInput<T extends { amount: number }>(parsed: T): WithMinor<T> {
+  return toTransactionInput(parsed);
+}
 
 // ---------------------------------------------------------------------------
 // Transactions (spec 5 FT-TXN-01)

@@ -1,6 +1,16 @@
 import { describe, expect, it } from "vitest";
 
-import { dueDateIn, dueOccurrences, isDueMonth, type RecurringRuleInput } from "@/lib/finance/recurring";
+import {
+  dueDateIn,
+  dueOccurrences,
+  isDueMonth,
+  nextDueDate,
+  ordinal,
+  ruleStatus,
+  scheduleLabel,
+  startMonthFromTransaction,
+  type RecurringRuleInput,
+} from "@/lib/finance/recurring";
 
 const rule = (extra: Partial<RecurringRuleInput> = {}): RecurringRuleInput => ({
   id: "r1",
@@ -99,5 +109,54 @@ describe("dueOccurrences", () => {
   it("does not repeat a month for one rule", () => {
     const due = dueOccurrences([rule({ startMonth: "2026-12-01" })], [{ ruleId: "other", month: "2026-12-01" }], "2026-12-14");
     expect(due).toHaveLength(1);
+  });
+});
+
+describe("ordinal and scheduleLabel", () => {
+  it("writes day numbers as ordinals", () => {
+    expect([1, 2, 3, 4, 11, 12, 13, 21, 22, 23, 30, 31].map(ordinal)).toEqual([
+      "1st", "2nd", "3rd", "4th", "11th", "12th", "13th", "21st", "22nd", "23rd", "30th", "31st",
+    ]);
+    expect(scheduleLabel(1)).toBe("Every month on the 1st");
+    expect(scheduleLabel(27)).toBe("Every month on the 27th");
+  });
+});
+
+describe("nextDueDate and ruleStatus", () => {
+  it("is the start month's due day for a rule with no occurrences", () => {
+    expect(nextDueDate(rule({ startMonth: "2026-12-01", dayOfMonth: 5 }), [])).toBe("2026-12-05");
+  });
+
+  it("moves to the month after the last occurrence, clamping the day", () => {
+    const r = rule({ startMonth: "2026-01-01", dayOfMonth: 31 });
+    expect(nextDueDate(r, [{ ruleId: "r1", month: "2026-01-01" }])).toBe("2026-02-28");
+    expect(nextDueDate(r, [{ ruleId: "r1", month: "2026-01-01" }, { ruleId: "other", month: "2026-06-01" }])).toBe("2026-02-28");
+  });
+
+  it("keeps a missed month as the next due date", () => {
+    expect(nextDueDate(rule({ startMonth: "2026-10-01" }), [])).toBe("2026-10-05");
+  });
+
+  it("has no next date when paused or past the end month", () => {
+    expect(nextDueDate(rule({ paused: true }), [])).toBeNull();
+    const ending = rule({ startMonth: "2026-10-01", endMonth: "2026-11-01" });
+    expect(nextDueDate(ending, [{ ruleId: "r1", month: "2026-11-01" }])).toBeNull();
+    expect(nextDueDate(ending, [{ ruleId: "r1", month: "2026-10-01" }])).toBe("2026-11-05");
+  });
+
+  it("reports active, paused and ended", () => {
+    expect(ruleStatus(rule(), [])).toBe("active");
+    expect(ruleStatus(rule({ paused: true }), [])).toBe("paused");
+    expect(ruleStatus(rule({ paused: true, endMonth: "2026-10-01" }), [{ ruleId: "r1", month: "2026-10-01" }])).toBe("paused");
+    expect(ruleStatus(rule({ endMonth: "2026-10-01" }), [{ ruleId: "r1", month: "2026-10-01" }])).toBe("ended");
+    expect(ruleStatus(rule({ endMonth: "2026-10-01" }), [])).toBe("active");
+  });
+});
+
+describe("startMonthFromTransaction", () => {
+  it("starts next month for a row of this month, this month for an older row", () => {
+    expect(startMonthFromTransaction("2026-12-03", "2026-12-15")).toBe("2027-01");
+    expect(startMonthFromTransaction("2026-11-27", "2026-12-15")).toBe("2026-12");
+    expect(startMonthFromTransaction("2025-01-10", "2026-12-15")).toBe("2026-12");
   });
 });

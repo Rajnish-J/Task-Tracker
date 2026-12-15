@@ -79,3 +79,66 @@ export function dueOccurrences(
   }
   return due.sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : a.ruleId < b.ruleId ? -1 : 1));
 }
+
+// ---------------------------------------------------------------------------
+// Rule display (spec 9 FT-RECUR-01)
+// ---------------------------------------------------------------------------
+
+export type RuleStatus = "active" | "paused" | "ended";
+
+// "1st", "2nd", "3rd", "11th", "22nd".
+export function ordinal(n: number): string {
+  const lastTwo = n % 100;
+  if (lastTwo >= 11 && lastTwo <= 13) return `${n}th`;
+  return `${n}${({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th"}`;
+}
+
+// "Every month on the 1st".
+export function scheduleLabel(dayOfMonth: number): string {
+  return `Every month on the ${ordinal(dayOfMonth)}`;
+}
+
+// The earliest month the rule has not handled yet: its start, or the month
+// after its last occurrence if later. Null once that is past the end month.
+function firstOpenMonth(
+  rule: Pick<RecurringRuleInput, "id" | "startMonth" | "endMonth">,
+  occurrences: readonly OccurrenceInput[],
+): MonthKey | null {
+  let month = toMonthKey(rule.startMonth);
+  for (const occurrence of occurrences) {
+    if (occurrence.ruleId !== rule.id) continue;
+    const next = addMonths(toMonthKey(occurrence.month), 1);
+    if (compareMonths(next, month) > 0) month = next;
+  }
+  if (rule.endMonth !== null && compareMonths(month, toMonthKey(rule.endMonth)) > 0) return null;
+  return month;
+}
+
+// When the rule is next due: its first unhandled month, dated on the due day
+// (a past date means that month was missed). Null for a paused or ended rule.
+export function nextDueDate(
+  rule: Pick<RecurringRuleInput, "id" | "paused" | "dayOfMonth" | "startMonth" | "endMonth">,
+  occurrences: readonly OccurrenceInput[],
+): string | null {
+  if (rule.paused) return null;
+  const month = firstOpenMonth(rule, occurrences);
+  return month === null ? null : dueDateIn(month, rule.dayOfMonth);
+}
+
+// Paused wins; a rule is ended once every month up to its end month is handled.
+export function ruleStatus(
+  rule: Pick<RecurringRuleInput, "id" | "paused" | "startMonth" | "endMonth">,
+  occurrences: readonly OccurrenceInput[],
+): RuleStatus {
+  if (rule.paused) return "paused";
+  return firstOpenMonth(rule, occurrences) === null ? "ended" : "active";
+}
+
+// Where a rule made from a transaction should start: the month after it when
+// that month has not begun, otherwise the current month, so "Make recurring"
+// on an old row doesn't list every month since as missed.
+export function startMonthFromTransaction(occurredOn: string, today: string): MonthKey {
+  const month = occurredOn.slice(0, 7) as MonthKey;
+  const thisMonth = currentMonth(today);
+  return compareMonths(month, thisMonth) >= 0 ? addMonths(month, 1) : thisMonth;
+}
