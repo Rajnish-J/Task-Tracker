@@ -19,11 +19,11 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { RECURRING_MODE_LABELS, type RecurringMode } from "@/lib/finance/constants";
 import { formatMoney } from "@/lib/finance/money";
 import { formatDayMonth } from "@/lib/finance/month";
-import type { RuleRow } from "@/lib/finance/recurring-queries";
+import type { RecurringRuleView, RuleRow } from "@/lib/finance/recurring-queries";
 import { scheduleLabel } from "@/lib/finance/recurring";
 import { cn } from "@/lib/utils";
 
-export function ruleLabel(rule: RuleRow): string {
+export function ruleLabel(rule: RecurringRuleView): string {
   if (rule.description) return rule.description;
   if (rule.kind === "transfer") return `Transfer to ${rule.toAccountName ?? "account"}`;
   return rule.categoryName ?? "Recurring item";

@@ -16,7 +16,7 @@ import {
 } from "@/lib/finance/ledger-queries";
 import { addMonths, compareMonths, currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
 import { generateAutoOccurrencesCore } from "@/lib/finance/mutations";
-import { getDueRecurringForUser, getRuleRowsForUser, type DueRecurring, type RuleRow } from "@/lib/finance/recurring-queries";
+import { getDueRecurringForUser, getRecurringPageForUser, type DueRecurring, type RecurringPage } from "@/lib/finance/recurring-queries";
 import { RECENT_DAYS, RECENT_LIMIT, usableRecent, type TransactionFormData } from "@/lib/finance/transaction-form";
 import type { TransactionCursor, TransactionFilters } from "@/lib/finance/transaction-filters";
 import {
@@ -188,10 +188,11 @@ export const runAutoRecurring = cache(async (today: string): Promise<number> => 
   }
 });
 
-// Every recurring rule with its status and next due date (spec 9).
-export const getRuleRows = cache(async (): Promise<RuleRow[]> => {
+// The Recurring page: rules with status and next due date, what is due, what
+// is coming in 30 days and the monthly commitment (spec 9 FT-RECUR-03).
+export const getRecurringPage = cache(async (today: string): Promise<RecurringPage> => {
   const userId = await getFinanceUserId();
-  return getRuleRowsForUser(db, userId);
+  return getRecurringPageForUser(db, userId, today);
 });
 
 // The month's latest `limit` transactions, newest first.

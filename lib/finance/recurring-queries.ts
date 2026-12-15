@@ -14,7 +14,14 @@ import type { RecurringKind } from "@/lib/finance/constants";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { toMinor } from "@/lib/finance/money";
 import type { MonthKey } from "@/lib/finance/month";
-import { dueOccurrences, nextDueDate, ruleStatus, type RuleStatus } from "@/lib/finance/recurring";
+import {
+  dueOccurrences,
+  monthlyCommitment,
+  nextDueDate,
+  ruleStatus,
+  upcomingOccurrences,
+  type RuleStatus,
+} from "@/lib/finance/recurring";
 
 const r = financeRecurringRules;
 const toAccount = alias(financeAccounts, "toAccount");
@@ -124,16 +131,39 @@ export async function getRecurringRule(executor: LedgerExecutor, userId: string,
 // A rule as the Recurring page lists it.
 export type RuleRow = RecurringRuleView & { status: RuleStatus; nextDue: string | null };
 
-// Every rule of the user with its status and next due date, newest first.
-export async function getRuleRowsForUser(executor: LedgerExecutor, userId: string): Promise<RuleRow[]> {
+function buildRuleRows(rules: RecurringRuleView[], occurrences: { ruleId: string; month: string }[]): RuleRow[] {
+  return rules
+    .map((rule) => ({ ...rule, status: ruleStatus(rule, occurrences), nextDue: nextDueDate(rule, occurrences) }))
+    .sort((a, b) => a.dayOfMonth - b.dayOfMonth || (a.description ?? "").localeCompare(b.description ?? ""));
+}
+
+export type UpcomingRecurringItem = { ruleId: string; month: MonthKey; dueOn: string; rule: RuleRow };
+
+export type RecurringPage = {
+  rules: RuleRow[];
+  due: DueRecurringItem[];
+  upcoming: UpcomingRecurringItem[];
+  commitment: { incomeMinor: number; expenseMinor: number };
+};
+
+// Everything the Recurring page shows, from one read of the rules and their
+// occurrences: the rules, what is due, what is coming in the next 30 days and
+// the monthly commitment.
+export async function getRecurringPageForUser(
+  executor: LedgerExecutor,
+  userId: string,
+  today: string,
+): Promise<RecurringPage> {
   const [rules, occurrences] = await Promise.all([
     getRecurringRules(executor, userId),
     getRecurringOccurrences(executor, userId),
   ]);
-  return rules
-    .map((rule) => {
-      const input = { ...rule, dayOfMonth: rule.dayOfMonth, startMonth: rule.startMonth, endMonth: rule.endMonth };
-      return { ...rule, status: ruleStatus(input, occurrences), nextDue: nextDueDate(input, occurrences) };
-    })
-    .sort((a, b) => a.dayOfMonth - b.dayOfMonth || (a.description ?? "").localeCompare(b.description ?? ""));
+  const rows = buildRuleRows(rules, occurrences);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return {
+    rules: rows,
+    due: dueOccurrences(rules, occurrences, today).map((item) => ({ ...item, rule: byId.get(item.ruleId)! })),
+    upcoming: upcomingOccurrences(rules, occurrences, today).map((item) => ({ ...item, rule: byId.get(item.ruleId)! })),
+    commitment: monthlyCommitment(rows),
+  };
 }

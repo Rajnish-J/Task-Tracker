@@ -9,8 +9,10 @@ import {
   nextDueDate,
   ordinal,
   ruleStatus,
+  monthlyCommitment,
   scheduleLabel,
   startMonthFromTransaction,
+  upcomingOccurrences,
   type RecurringRuleInput,
 } from "@/lib/finance/recurring";
 
@@ -193,5 +195,42 @@ describe("auto and confirm items", () => {
     expect(isAutoRule(auto())).toBe(true);
     expect(dueAutoOccurrences([archived], [], "2026-12-14")).toEqual([]);
     expect(dueOccurrences([archived], [], "2026-12-14").map((i) => i.month)).toEqual(["2026-11", "2026-12"]);
+  });
+});
+
+describe("upcomingOccurrences", () => {
+  const rules = [
+    rule({ id: "a", dayOfMonth: 20, startMonth: "2026-10-01" }),
+    rule({ id: "b", dayOfMonth: 3, startMonth: "2026-10-01", mode: "auto" }),
+    rule({ id: "c", dayOfMonth: 10, startMonth: "2026-10-01", paused: true }),
+    rule({ id: "d", dayOfMonth: 31, startMonth: "2027-02-01" }),
+  ];
+
+  it("lists what falls due in the next 30 days, soonest first, across the month end", () => {
+    expect(upcomingOccurrences(rules, [], "2026-12-15").map((i) => `${i.ruleId} ${i.dueOn}`)).toEqual([
+      "a 2026-12-20",
+      "b 2027-01-03",
+    ]);
+  });
+
+  it("leaves out today, handled months, paused rules and rules not started", () => {
+    expect(upcomingOccurrences(rules, [{ ruleId: "a", month: "2026-12-01" }], "2026-12-20").map((i) => i.ruleId)).toEqual(["b"]);
+    expect(upcomingOccurrences([rule({ endMonth: "2026-12-01", dayOfMonth: 28 })], [], "2026-12-15")).toHaveLength(1);
+    expect(upcomingOccurrences([rule({ endMonth: "2026-11-01", dayOfMonth: 28 })], [], "2026-12-15")).toEqual([]);
+  });
+});
+
+describe("monthlyCommitment", () => {
+  it("sums active income and expense rules and ignores transfers, paused and ended", () => {
+    expect(
+      monthlyCommitment([
+        { kind: "income", amountMinor: 50_000_00, status: "active" },
+        { kind: "expense", amountMinor: 9_000_00, status: "active" },
+        { kind: "expense", amountMinor: 119_00, status: "active" },
+        { kind: "transfer", amountMinor: 1_000_00, status: "active" },
+        { kind: "expense", amountMinor: 500_00, status: "paused" },
+        { kind: "income", amountMinor: 100_00, status: "ended" },
+      ]),
+    ).toEqual({ incomeMinor: 50_000_00, expenseMinor: 9_119_00 });
   });
 });

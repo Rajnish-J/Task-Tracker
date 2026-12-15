@@ -1,20 +1,36 @@
 import type { Metadata } from "next";
 
 import { FinanceHeader } from "@/components/finance/finance-header";
+import { DueList, UpcomingList } from "@/components/finance/recurring/due-list";
 import { RulesTable } from "@/components/finance/recurring/rules-table";
-import { getRuleRows } from "@/lib/finance/data";
+import { getRecurringPage } from "@/lib/finance/data";
+import { formatMoney } from "@/lib/finance/money";
+import { getHealthToday } from "@/lib/health/today";
 
 export const metadata: Metadata = { title: "Recurring" };
 
-// The recurring rules (spec 9 FT-RECUR-01). The due list and suggestions
-// arrive with FT-RECUR-03 and FT-RECUR-04.
+// Due items at the top, rules below (spec 9 FT-RECUR-03). Posting from here
+// and from the Overview's "Due" card goes through the same actions.
 export default async function FinanceRecurringPage() {
-  const rules = await getRuleRows();
+  const today = await getHealthToday();
+  const page = await getRecurringPage(today);
+  const { incomeMinor, expenseMinor } = page.commitment;
 
   return (
     <>
       <FinanceHeader title="Recurring" description="Salary, rent, EMIs and subscriptions, and what is due this month." monthScoped />
-      <RulesTable rules={rules} />
+      <div className="flex flex-col gap-4">
+        {page.rules.length > 0 ? (
+          <>
+            <p className="text-sm text-muted-foreground tabular-nums">
+              Recurring: {formatMoney(incomeMinor)} income · {formatMoney(expenseMinor)} expenses per month
+            </p>
+            <DueList due={page.due} today={today} />
+            <UpcomingList items={page.upcoming} />
+          </>
+        ) : null}
+        <RulesTable rules={page.rules} />
+      </div>
     </>
   );
 }

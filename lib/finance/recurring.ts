@@ -11,6 +11,7 @@
 // month's last day.
 
 import { addMonths, compareMonths, currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
+import { addDaysIso } from "@/lib/health/dates";
 
 export type RecurringRuleInput = {
   id: string;
@@ -169,4 +170,50 @@ export function startMonthFromTransaction(occurredOn: string, today: string): Mo
   const month = occurredOn.slice(0, 7) as MonthKey;
   const thisMonth = currentMonth(today);
   return compareMonths(month, thisMonth) >= 0 ? addMonths(month, 1) : thisMonth;
+}
+
+// ---------------------------------------------------------------------------
+// The Recurring page (spec 9 FT-RECUR-03)
+// ---------------------------------------------------------------------------
+
+// Items that fall due after `today` and up to `days` days ahead, soonest
+// first, for the read-only "Upcoming" list. Every mode is listed (an auto rule
+// will post itself on its day); paused rules and handled months are not.
+export function upcomingOccurrences(
+  rules: readonly RecurringRuleInput[],
+  occurrences: readonly OccurrenceInput[],
+  today: string,
+  days = 30,
+): DueItem[] {
+  const horizon = addDaysIso(today, days);
+  const taken = new Set(occurrences.map((o) => `${o.ruleId}|${toMonthKey(o.month)}`));
+  const last = currentMonth(horizon);
+  const upcoming: DueItem[] = [];
+  for (const rule of rules) {
+    if (rule.paused) continue;
+    const start = toMonthKey(rule.startMonth);
+    for (let month = currentMonth(today); compareMonths(month, last) <= 0; month = addMonths(month, 1)) {
+      if (compareMonths(month, start) < 0) continue;
+      if (rule.endMonth !== null && compareMonths(month, toMonthKey(rule.endMonth)) > 0) continue;
+      const dueOn = dueDateIn(month, rule.dayOfMonth);
+      if (dueOn <= today || dueOn > horizon || taken.has(`${rule.id}|${month}`)) continue;
+      upcoming.push({ ruleId: rule.id, month, dueOn });
+    }
+  }
+  return upcoming.sort((a, b) => (a.dueOn < b.dueOn ? -1 : a.dueOn > b.dueOn ? 1 : a.ruleId < b.ruleId ? -1 : 1));
+}
+
+// What the active rules move in a month: income in, expenses out. Transfers
+// don't count, and neither do paused or ended rules.
+export function monthlyCommitment(
+  rules: readonly { kind: string; amountMinor: number; status: RuleStatus }[],
+): { incomeMinor: number; expenseMinor: number } {
+  let incomeMinor = 0;
+  let expenseMinor = 0;
+  for (const rule of rules) {
+    if (rule.status !== "active") continue;
+    if (rule.kind === "income") incomeMinor += rule.amountMinor;
+    else if (rule.kind === "expense") expenseMinor += rule.amountMinor;
+  }
+  return { incomeMinor, expenseMinor };
 }
