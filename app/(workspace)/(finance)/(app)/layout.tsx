@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { FinanceShell } from "@/components/finance/finance-shell";
-import { getFinanceSettings, getTransactionFormData } from "@/lib/finance/data";
+import { getFinanceSettings, getHasOverBudget, getTransactionFormData } from "@/lib/finance/data";
 import { requireFinanceSession } from "@/lib/finance/session";
 import { getHealthToday } from "@/lib/health/today";
 import { getUnreadNotificationCount } from "@/lib/team-data";
@@ -37,11 +37,12 @@ export default async function FinanceLayout({
 }>) {
   const session = await requireFinanceSession();
   const today = await getHealthToday();
-  const [settings, unreadCount, cookieStore, formData] = await Promise.all([
+  const [settings, unreadCount, cookieStore, formData, overBudget] = await Promise.all([
     getFinanceSettings(),
     getUnreadNotificationCount(),
     cookies(),
     getTransactionFormData(today),
+    getHasOverBudget(today),
   ]);
 
   if (FINANCE_SETUP_REQUIRED && !settings?.setupCompletedAt) {
@@ -57,6 +58,7 @@ export default async function FinanceLayout({
       }}
       unreadCount={unreadCount}
       today={today}
+      overBudget={overBudget}
       formData={formData}
       // The sidebar's own cookie: open unless it was last closed.
       defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}

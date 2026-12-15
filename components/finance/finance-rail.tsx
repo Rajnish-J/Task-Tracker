@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Wallet } from "lucide-react";
 
+import { useFinanceShell } from "@/components/finance/finance-shell-context";
 import { useFinanceHomeHref, useFinanceNavHref } from "@/components/finance/use-finance-nav-href";
 import { ModuleSwitchRail } from "@/components/module-switch-rail";
 import {
@@ -23,7 +24,17 @@ import {
 import { MODULE_ACCENTS } from "@/lib/modules";
 import { cn } from "@/lib/utils";
 
-function FinanceRailItem({ item, pathname, href }: { item: FinanceNavItem; pathname: string; href: string }) {
+function FinanceRailItem({
+  item,
+  pathname,
+  href,
+  badge,
+}: {
+  item: FinanceNavItem;
+  pathname: string;
+  href: string;
+  badge?: string;
+}) {
   return (
     <RailNavLink
       href={href}
@@ -31,6 +42,7 @@ function FinanceRailItem({ item, pathname, href }: { item: FinanceNavItem; pathn
       icon={item.icon}
       active={isFinanceNavItemActive(item, pathname)}
       accent={FINANCE_ACCENT_CLASSES[item.accent]}
+      badge={badge}
     />
   );
 }
@@ -48,6 +60,7 @@ export function FinanceRail({ className }: { className?: string }) {
   const hrefFor = useFinanceNavHref();
   const homeHref = useFinanceHomeHref();
   const expanded = useRailExpanded();
+  const { overBudget } = useFinanceShell();
 
   return (
     <nav
@@ -79,7 +92,7 @@ export function FinanceRail({ className }: { className?: string }) {
       <RailSectionList>
         {sectionItems.map((item) => (
           <li key={item.key}>
-            <FinanceRailItem item={item} pathname={pathname} href={hrefFor(item)} />
+            <FinanceRailItem item={item} pathname={pathname} href={hrefFor(item)} badge={item.key === "budgets" && overBudget ? "Over budget" : undefined} />
           </li>
         ))}
       </RailSectionList>

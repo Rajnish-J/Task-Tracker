@@ -301,7 +301,7 @@ Spec document: [`spec/finance/spec 4 - finance-overview-page.md`](spec/finance/s
 - [ ] FT-TXN-05 (spec 5): a recent row on the Overview still opens the Transactions page for the month instead of the edit dialog. `TransactionListItem` has no ids yet.
 - [x] Spec 9: deleting a posted transaction marks its occurrence `skipped` (spec 5), and undo marks it posted again.
 - [ ] Spec 9: auto-mode rules are never posted yet.
-- [ ] Spec 8: the Budgets page and set/clear budget actions. The Overview's "Set monthly budgets" link goes to a placeholder until then.
+- [x] Spec 8: the Budgets page and set/clear budget actions (done in spec 8; the Overview's "Set monthly budgets" link now opens the page).
 - [ ] Browser check, signed in: the hero against the Months row, month switching without a reload, Post / Skip refreshing every widget, the empty state, a bar click on the trend, and a phone width.
 
 ### [Finance Spec 5 · Transactions Page & Add/Edit/Delete](https://github.com/Rajnish-J/Task-Tracker/issues/101) · #101 · ⬜ Open
@@ -330,7 +330,7 @@ Spec document: [`spec/finance/spec 5 - finance-transactions.md`](spec/finance/sp
 - [ ] FT-SET-03 (spec 11): the "+ New category" chip in the add dialog needs the categories core. Categories come from the default seed until then.
 - [ ] FT-RECUR-01 (spec 9): the row menu's "Make recurring".
 - [ ] Browser check, signed in: add in four interactions, `/finance/budgets?add=expense&category=<id>` and Back, an edit moving Feb's carry-forward, delete + Undo, shift-click, filters across reload, and the phone layout (card list, the dialog footer above the dock).
-- [ ] Spec 8: budget rows should link to `?add=expense&category=<id>`; the deep link is ready.
+- [x] Spec 8: budget rows link to `?add=expense&category=<id>` (the Add button on each row).
 
 ### [Finance Spec 6 · Months Page & Month Statement](https://github.com/Rajnish-J/Task-Tracker/issues/102) · #102 · ⬜ Open
 
@@ -393,6 +393,20 @@ Spec document: [`spec/finance/spec 8 - finance-budgets.md`](spec/finance/spec%20
 | [#154](https://github.com/Rajnish-J/Task-Tracker/issues/154) | FT-BUDGET-02 · Budgets page: budget vs actual | P0 | ⬜ Open |
 | [#155](https://github.com/Rajnish-J/Task-Tracker/issues/155) | FT-BUDGET-03 · Overspend warnings across pages | P1 | ⬜ Open |
 | [#156](https://github.com/Rajnish-J/Task-Tracker/issues/156) | FT-BUDGET-04 · Copy last month and bulk edit | P1 | ⬜ Open |
+
+**Built** on `feat/finance-budgets`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+- Budgets (`/finance/budgets`) for any `?month=`: a summary strip (budgeted, spent, remaining or over by, categories over), a days-left line ("12 days left · ₹X/day") for the current month, and a row per budgeted category (a card on phones) with a meter, spent / budget, remaining or "Over by", a Default / This month only tag, Add (opens the add dialog for the category) and Edit. Rows link to the month's transactions for that category. Totals come from the same resolver as the Overview widget.
+- Edit dialog (bottom sheet on phones): amount, "Every month / <month> only" toggle, Clear budget / Remove override. Meters move before the server answers and snap back if it refuses. Spend with no budget lists "Set budget"; categories with history show "Avg last 6 months: ₹X" with a one-click Use.
+- `setBudget` / `clearBudget` through Zod and cores: top-level, active expense categories of the session user only (others are refused; another user's id as not found). Archived categories keep their budget, hidden.
+- Warnings: the add dialog shows "Food: ₹6,200 of ₹8,000 used · this makes it 84%"; `addTransaction` returns a warning only when a current-month expense crosses into 80% or over 100% (one per crossing, none for past months); a dot on Budgets in the rail and dock while any category is over this month.
+- Copy from last month (preview first, confirms before replacing overrides, labelled as back-filling for past months), "Make these the defaults", and "Edit all" in one DB transaction.
+- `npm run db:finance:budgets` passes on the dev DB; `db:finance:overview` still passes. The pure logic is in `lib/finance/budgets.ts` (100% of lines).
+
+**Gaps (do later):**
+
+- [ ] Browser check, signed in: the page at desktop and phone widths and in dark mode, inline edit moving meters without a reload, the add-dialog hint and toast at 80% / 100%, the rail and dock dot, copy / promote / edit all, and the Add button opening the dialog.
+- [ ] Editing a transaction does not warn (only adds do), and the toast is decided before the insert, so two adds at once could both warn.
+- [ ] Budget rollover and subcategory budgets are out of scope (pending #95).
 
 ### [Finance Spec 9 · Recurring Page](https://github.com/Rajnish-J/Task-Tracker/issues/105) · #105 · ⬜ Open
 

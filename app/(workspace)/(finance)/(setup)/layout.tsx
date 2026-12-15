@@ -39,6 +39,7 @@ export default async function FinanceSetupLayout({
       }}
       unreadCount={0}
       today={today}
+      overBudget={false}
     >
       <div className="relative isolate flex min-h-svh flex-1 flex-col bg-background">
         <GlowBackdrop tone="finance" />

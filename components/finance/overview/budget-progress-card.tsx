@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { ChevronRight, PiggyBank, TriangleAlert } from "lucide-react";
 
+import { BudgetMeter, BUDGET_PCT_TEXT } from "@/components/finance/budgets/budget-meter";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { budgetLevel } from "@/lib/finance/budgets";
-import type { BudgetLevel } from "@/lib/finance/constants";
 import { formatMoney } from "@/lib/finance/money";
 import type { MonthKey } from "@/lib/finance/month";
 import type { OverviewBudgets } from "@/lib/finance/view-data";
@@ -12,12 +12,6 @@ import { cn } from "@/lib/utils";
 // The budget widget (spec 4 FT-OVER-03): the top budgeted categories of the
 // month by % used. The numbers come from getBudgets, the same loader as the
 // Budgets page. Categories with spend but no budget are listed there, not here.
-
-const METER: Record<BudgetLevel, string> = {
-  neutral: "bg-foreground/70",
-  warning: "bg-amber-500 dark:bg-amber-400",
-  over: "bg-rose-500 dark:bg-rose-400",
-};
 
 function monthQuery(month: MonthKey, isCurrentMonth: boolean) {
   return isCurrentMonth ? "" : `?month=${month}`;
@@ -74,31 +68,17 @@ export function BudgetProgressCard({
                       {budget.icon ? <span aria-hidden className="mr-1.5">{budget.icon}</span> : null}
                       {budget.name}
                     </span>
-                    <span
-                      className={cn(
-                        "inline-flex items-center gap-1 text-xs font-medium tabular-nums",
-                        level === "warning" && "text-amber-700 dark:text-amber-400",
-                        level === "over" && "text-destructive",
-                      )}
-                    >
+                    <span className={cn("inline-flex items-center gap-1 text-xs font-medium tabular-nums", BUDGET_PCT_TEXT[level])}>
                       {level === "over" ? <TriangleAlert className="size-3" aria-hidden /> : null}
                       {pct}%
                     </span>
                   </div>
-                  <div
-                    role="meter"
-                    aria-label={`${budget.name} budget used`}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={Math.min(pct, 100)}
-                    aria-valuetext={`${formatMoney(budget.spentMinor)} of ${formatMoney(budget.budgetMinor)}, ${pct}%${level === "over" ? ", over budget" : ""}`}
-                    className="h-1.5 overflow-hidden rounded-full bg-muted"
-                  >
-                    <div
-                      className={cn("h-full rounded-full", METER[level])}
-                      style={{ width: `${Math.min(budget.pct, 100)}%` }}
-                    />
-                  </div>
+                  <BudgetMeter
+                    name={budget.name}
+                    spentMinor={budget.spentMinor}
+                    budgetMinor={budget.budgetMinor}
+                    pct={budget.pct}
+                  />
                   <p className="flex justify-between gap-2 text-xs text-muted-foreground tabular-nums">
                     <span>
                       {formatMoney(budget.spentMinor)} of {formatMoney(budget.budgetMinor)}

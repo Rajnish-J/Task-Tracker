@@ -28,7 +28,8 @@
     "db:finance:overview": "tsx --env-file=.env scripts/check-finance-overview.ts",
     "db:finance:transactions": "tsx --env-file=.env scripts/check-finance-transactions.ts",
     "db:finance:months": "tsx --env-file=.env scripts/check-finance-months.ts",
-    "db:finance:accounts": "tsx --env-file=.env scripts/check-finance-accounts.ts"
+    "db:finance:accounts": "tsx --env-file=.env scripts/check-finance-accounts.ts",
+    "db:finance:budgets": "tsx --env-file=.env scripts/check-finance-budgets.ts"
   },
   "dependencies": {
     "@ai-sdk/groq": "^4.0.41",

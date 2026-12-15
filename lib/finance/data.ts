@@ -1,11 +1,12 @@
+import { unstable_rethrow } from "next/navigation";
 import { cache } from "react";
 import { and, asc, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { financeAccounts, financeCategories, financeSettings } from "@/lib/db/finance-schema";
 import { explainCarryForward, type CarryForwardExplanation } from "@/lib/finance/carry-forward";
-import { getBudgetsForUser } from "@/lib/finance/budget-queries";
-import type { ResolvedBudgets } from "@/lib/finance/budgets";
+import { getBudgetsForUser, getBudgetsViewForUser } from "@/lib/finance/budget-queries";
+import { hasOverBudget, type BudgetsView, type ResolvedBudgets } from "@/lib/finance/budgets";
 import { clampLedgerRange, summarise, type Ledger, type MonthSummary } from "@/lib/finance/ledger";
 import {
   getAccountBalancesForUser,
@@ -158,6 +159,14 @@ export const getBudgets = cache(async (month: MonthKey): Promise<ResolvedBudgets
   return getBudgetsForUser(db, userId, month);
 });
 
+// The Budgets page's view of `month`: the same resolved budgets as getBudgets
+// (so the totals equal the Overview widget) plus suggestions and the
+// categories that can still take a budget.
+export const getBudgetsView = cache(async (month: MonthKey, today: string): Promise<BudgetsView> => {
+  const userId = await getFinanceUserId();
+  return getBudgetsViewForUser(db, userId, month, today);
+});
+
 // Confirm-mode recurring items due as of `today` (missed months included),
 // and how many rules the user has.
 export const getDueRecurring = cache(async (today: string): Promise<DueRecurring> => {
@@ -180,7 +189,7 @@ const DESCRIPTION_SUGGESTIONS = 300;
 // recent descriptions for the autocomplete.
 export const getTransactionFormData = cache(async (today: string): Promise<TransactionFormData> => {
   const userId = await getFinanceUserId();
-  const [accounts, categories, settings, usage, descriptions, recent] = await Promise.all([
+  const [accounts, categories, settings, usage, descriptions, recent, budgets] = await Promise.all([
     getFinanceAccounts(),
     db.query.financeCategories.findMany({
       where: eq(financeCategories.userId, userId),
@@ -191,6 +200,7 @@ export const getTransactionFormData = cache(async (today: string): Promise<Trans
     getRecentDescriptionsForUser(db, userId, DESCRIPTION_SUGGESTIONS),
     // A few extra so archived categories can be dropped and 6 still remain.
     getRecentCombosForUser(db, userId, addDaysIso(today, -RECENT_DAYS), RECENT_LIMIT * 3),
+    getBudgets(currentMonth(today)),
   ]);
   const formCategories = categories.map((category) => ({
     id: category.id,
@@ -207,7 +217,28 @@ export const getTransactionFormData = cache(async (today: string): Promise<Trans
     descriptions,
     recent: usableRecent(recent, formCategories).slice(0, RECENT_LIMIT),
     defaultAccountId: settings?.defaultAccountId ?? null,
+    budgets: {
+      month: currentMonth(today),
+      byCategory: Object.fromEntries(
+        budgets.budgets.map((budget) => [
+          budget.categoryId,
+          { budgetMinor: budget.budgetMinor, spentMinor: budget.spentMinor },
+        ]),
+      ),
+    },
   };
+});
+
+// Whether any budget is over 100% this month, for the rail and dock dot. Never
+// throws: a failed read just shows no dot.
+export const getHasOverBudget = cache(async (today: string): Promise<boolean> => {
+  try {
+    return hasOverBudget((await getBudgets(currentMonth(today))).budgets);
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("[finance] over-budget flag failed", error);
+    return false;
+  }
 });
 
 // The Transactions page: the first page of rows matching the filters, and the

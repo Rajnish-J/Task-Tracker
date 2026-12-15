@@ -7,6 +7,7 @@ import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { db } from "@/lib/db";
 import {
   financeAccounts,
+  financeBudgets,
   financeCategories,
   financeImportBatches,
   financeRecurringOccurrences,
@@ -14,15 +15,21 @@ import {
   financeSettings,
   financeTransactions,
 } from "@/lib/db/finance-schema";
+import { planCopy, previousMonthOf, resolveBudgets, type CopyPlan } from "@/lib/finance/budgets";
+import { getBudgetRows, getExpenseCategories } from "@/lib/finance/budget-queries";
 import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors";
 import { openingDateError } from "@/lib/finance/accounts";
 import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { formatMoney } from "@/lib/finance/money";
+import type { MonthKey } from "@/lib/finance/month";
 import { isPostableDifference, reconcileDifference } from "@/lib/finance/reconcile";
 import { dueDateIn, isDueMonth } from "@/lib/finance/recurring";
 import { normalizeFinanceName } from "@/lib/finance/text";
 import type {
   AccountValues,
+  BudgetTarget,
+  BudgetValues,
+  BulkBudgetValues,
   BulkUpdateValues,
   OccurrenceValues,
   PostOccurrenceValues,
@@ -883,5 +890,155 @@ export async function moveAccountTransactionsCore(
       .where(and(eq(financeTransactions.userId, userId), eq(financeTransactions.toAccountId, fromId)))
       .returning({ id: financeTransactions.id });
     return { moved: new Set([...asSource, ...asTarget].map((row) => row.id)).size };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Budgets (spec 8 FT-BUDGET-01)
+// ---------------------------------------------------------------------------
+
+const BUDGET_CATEGORY_GONE = "That category no longer exists.";
+
+// A budget row is keyed by (user, category, month); month is NULL for the
+// default. The unique index is on coalesce(month, '0001-01-01'), which
+// onConflict can't target, so writes look the row up first, under the ledger
+// lock, and the index remains the backstop against a race.
+function budgetMonthColumn(target: BudgetTarget): string | null {
+  return target.scope === "month" && target.month ? `${target.month}-01` : null;
+}
+
+function budgetRowFilter(userId: string, target: BudgetTarget) {
+  const month = budgetMonthColumn(target);
+  return and(
+    eq(financeBudgets.userId, userId),
+    eq(financeBudgets.categoryId, target.categoryId),
+    month === null ? sql`${financeBudgets.month} is null` : eq(financeBudgets.month, month),
+  );
+}
+
+// Budgets sit on the user's own top-level, active expense categories.
+async function assertBudgetCategory(executor: LedgerExecutor, userId: string, categoryId: string) {
+  const [category] = await executor
+    .select({
+      kind: financeCategories.kind,
+      parentId: financeCategories.parentId,
+      archivedAt: financeCategories.archivedAt,
+    })
+    .from(financeCategories)
+    .where(and(eq(financeCategories.id, categoryId), eq(financeCategories.userId, userId)));
+  if (!category) throw financeFieldError("not_found", "categoryId", BUDGET_CATEGORY_GONE);
+  if (category.kind !== "expense" || category.parentId !== null) {
+    throw financeFieldError("invalid", "categoryId", "Budgets are set on top-level expense categories.");
+  }
+  if (category.archivedAt) {
+    throw financeFieldError("invalid", "categoryId", "That category is archived. Restore it to set a budget.");
+  }
+}
+
+async function upsertBudget(executor: LedgerExecutor, userId: string, values: BudgetValues) {
+  const [existing] = await executor
+    .select({ id: financeBudgets.id })
+    .from(financeBudgets)
+    .where(budgetRowFilter(userId, values));
+  if (existing) {
+    await executor
+      .update(financeBudgets)
+      .set({ amountMinor: values.amountMinor })
+      .where(and(eq(financeBudgets.id, existing.id), eq(financeBudgets.userId, userId)));
+    return;
+  }
+  await executor.insert(financeBudgets).values({
+    userId,
+    categoryId: values.categoryId,
+    month: budgetMonthColumn(values),
+    amountMinor: values.amountMinor,
+  });
+}
+
+// Sets a category's default budget, or its override for one month.
+export async function setBudgetCore(userId: string, values: BudgetValues): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    await assertBudgetCategory(tx, userId, values.categoryId);
+    await upsertBudget(tx, userId, values);
+  });
+}
+
+// Removes the default, or the month override (the default shows again). Clearing
+// a budget that isn't there is not an error. Works for archived categories too.
+export async function clearBudgetCore(userId: string, target: BudgetTarget): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    await tx.delete(financeBudgets).where(budgetRowFilter(userId, target));
+  });
+}
+
+// Many amounts at once ("Edit all"): every row or none, in one transaction.
+export async function setBudgetsBulkCore(userId: string, values: BulkBudgetValues): Promise<{ saved: number }> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    for (const item of values.items) {
+      await assertBudgetCategory(tx, userId, item.categoryId);
+      await upsertBudget(tx, userId, { categoryId: item.categoryId, scope: values.scope, month: values.month, amountMinor: item.amountMinor });
+    }
+    return { saved: values.items.length };
+  });
+}
+
+// What copying last month into `month` would change, for the preview.
+async function planCopyFor(executor: LedgerExecutor, userId: string, month: MonthKey): Promise<CopyPlan> {
+  const [categories, previousRows, currentRows] = await Promise.all([
+    getExpenseCategories(executor, userId),
+    getBudgetRows(executor, userId, previousMonthOf(month)),
+    getBudgetRows(executor, userId, month),
+  ]);
+  const previous = resolveBudgets({ month: previousMonthOf(month), budgets: previousRows, categories, spendByCategory: {} });
+  const current = resolveBudgets({ month, budgets: currentRows, categories, spendByCategory: {} });
+  const overrides = new Map(
+    currentRows.filter((row) => row.month === `${month}-01`).map((row) => [row.categoryId, row.amountMinor] as const),
+  );
+  return planCopy(previous.budgets, current.budgets, overrides);
+}
+
+export async function previewCopyBudgetsCore(userId: string, month: MonthKey): Promise<CopyPlan> {
+  return planCopyFor(db, userId, month);
+}
+
+// Writes last month's effective budgets as `month` overrides. Overrides that
+// would change are only replaced with `overwrite`; otherwise nothing is written.
+export async function copyBudgetsFromPreviousMonthCore(
+  userId: string,
+  values: { month: MonthKey; overwrite?: boolean },
+): Promise<{ created: number; overwritten: number }> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const plan = await planCopyFor(tx, userId, values.month);
+    if (plan.toOverwrite.length > 0 && !values.overwrite) {
+      throw new FinanceValidationError(
+        "invalid",
+        `${plan.toOverwrite.length === 1 ? "1 category already has" : `${plan.toOverwrite.length} categories already have`} its own amount for this month. Confirm to overwrite.`,
+      );
+    }
+    for (const item of [...plan.toCreate, ...plan.toOverwrite]) {
+      await upsertBudget(tx, userId, { categoryId: item.categoryId, scope: "month", month: values.month, amountMinor: item.amountMinor });
+    }
+    return { created: plan.toCreate.length, overwritten: plan.toOverwrite.length };
+  });
+}
+
+// "Make these the defaults": each of the month's overrides becomes the default
+// and the override goes, so every month now uses it.
+export async function promoteOverridesToDefaultsCore(userId: string, month: MonthKey): Promise<{ promoted: number }> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const rows = await tx
+      .select({ id: financeBudgets.id, categoryId: financeBudgets.categoryId, amountMinor: financeBudgets.amountMinor })
+      .from(financeBudgets)
+      .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, `${month}-01`)));
+    for (const row of rows) {
+      await upsertBudget(tx, userId, { categoryId: row.categoryId, scope: "default", month: null, amountMinor: Number(row.amountMinor) });
+      await tx.delete(financeBudgets).where(and(eq(financeBudgets.id, row.id), eq(financeBudgets.userId, userId)));
+    }
+    return { promoted: rows.length };
   });
 }
