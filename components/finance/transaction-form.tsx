@@ -5,6 +5,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { addTransaction, updateTransaction } from "@/app/finance-actions";
+import { NewCategoryChip } from "@/components/finance/new-category-chip";
 import { useDeleteTransactions } from "@/components/finance/use-delete-transactions";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -419,8 +420,12 @@ export function TransactionForm({
                 {chips.length === 0 ? (
                   <p className="text-sm text-muted-foreground">No {categoryKind} categories yet.</p>
                 ) : null}
+                <NewCategoryChip
+                  kind={categoryKind}
+                  onCreated={(id) => patch({ categoryId: id, subcategoryId: "" }, ["categoryId", "subcategoryId"])}
+                />
               </div>
-              {subChips.length > 0 ? (
+              {subChips.length > 0 || values.categoryId ? (
                 <div role="group" aria-label="Subcategory" className="flex flex-wrap gap-1.5 border-l-2 pl-3">
                   {subChips.map((sub) => (
                     <Chip
@@ -435,6 +440,14 @@ export function TransactionForm({
                       {sub.name}
                     </Chip>
                   ))}
+                  {values.categoryId ? (
+                    <NewCategoryChip
+                      kind={categoryKind}
+                      parentId={values.categoryId}
+                      size="sm"
+                      onCreated={(id) => patch({ subcategoryId: id }, ["subcategoryId"])}
+                    />
+                  ) : null}
                 </div>
               ) : null}
               <FieldError id={id("category-error")} message={errors.categoryId ?? errors.subcategoryId} />

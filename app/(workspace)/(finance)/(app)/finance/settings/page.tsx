@@ -1,15 +1,39 @@
 import type { Metadata } from "next";
 
 import { FinanceHeader } from "@/components/finance/finance-header";
-import { FinancePagePlaceholder } from "@/components/finance/finance-page-placeholder";
+import { ExportCard } from "@/components/finance/settings/export-card";
+import { FinanceSettingsView } from "@/components/finance/settings/finance-settings-view";
+import { getFinanceAccounts, getFinanceSettings, getLedgerStart } from "@/lib/finance/data";
+import { getHealthToday } from "@/lib/health/today";
 
 export const metadata: Metadata = { title: "Settings" };
 
-export default function FinanceSettingsPage() {
+export default async function FinanceSettingsPage() {
+  const [settings, accounts, start, today] = await Promise.all([
+    getFinanceSettings(),
+    getFinanceAccounts(),
+    getLedgerStart(),
+    getHealthToday(),
+  ]);
+  const active = accounts.filter((account) => account.archivedAt === null);
+
   return (
     <>
-      <FinanceHeader title="Settings" description="Currency, preferences and data export." />
-      <FinancePagePlaceholder page="settings" message="Finance settings and export arrive with spec 11." />
+      <FinanceHeader title="Settings" description="Your default account, categories, data and export." />
+      <FinanceSettingsView
+        accounts={active.map((account) => ({ id: account.id, name: account.name }))}
+        defaultAccountId={settings?.defaultAccountId ?? null}
+      >
+        <ExportCard
+          today={today}
+          start={start}
+          accounts={accounts.map((account) => ({
+            id: account.id,
+            name: account.name,
+            archived: account.archivedAt !== null,
+          }))}
+        />
+      </FinanceSettingsView>
     </>
   );
 }

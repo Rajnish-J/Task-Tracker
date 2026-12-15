@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import {
   ACCOUNT_TYPE_VALUES,
+  CATEGORY_KIND_VALUES,
   FINANCE_LIMITS,
   RECURRING_MODE_VALUES,
   type RecurringMode,
@@ -503,6 +504,147 @@ export const accountIdSchema = z.object({ id: financeIdSchema });
 export const moveAccountTransactionsSchema = z.object({
   fromId: financeIdSchema,
   toId: z.string({ error: "Choose the account to move them to." }).trim().min(1, "Choose the account to move them to.").pipe(financeIdSchema),
+});
+
+// ---------------------------------------------------------------------------
+// First-run setup (spec 11 FT-SET-01)
+// ---------------------------------------------------------------------------
+
+export const SETUP_MODE_VALUES = ["fresh", "import"] as const;
+export type SetupMode = (typeof SETUP_MODE_VALUES)[number];
+export const SETUP_MAX_ACCOUNTS = 12;
+
+const setupAccountSchema = z
+  .object({
+    name: accountNameSchema,
+    type: z.enum(ACCOUNT_TYPE_VALUES, { error: "Choose an account type." }),
+    openingBalance: openingBalanceSchema,
+    openingDate: z
+      .string({ error: "Choose a date." })
+      .trim()
+      .refine(isIsoDate, "Choose a valid date."),
+  })
+  .transform(({ openingBalance, ...rest }) => ({ ...rest, openingBalanceMinor: openingBalance }));
+
+// Accounts are ignored for the import path (it makes a "Bank" account itself),
+// so they may be empty there; the fresh path needs at least one.
+export const completeSetupSchema = z
+  .object({
+    mode: z.enum(SETUP_MODE_VALUES, { error: "Choose how to start." }),
+    accounts: z
+      .array(setupAccountSchema)
+      .max(SETUP_MAX_ACCOUNTS, `Add up to ${SETUP_MAX_ACCOUNTS} accounts now. You can add more later.`)
+      .default([]),
+    // Index into `accounts`; the first one when omitted.
+    defaultIndex: z.number().int().min(0).optional(),
+    // categoryKey of every top-level default to keep; omitted = all of them.
+    categoryKeys: z.array(z.string().max(120)).max(100).optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.mode === "import") return;
+    if (value.accounts.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["accounts"], message: "Add at least one account." });
+      return;
+    }
+    const seen = new Set<string>();
+    for (const [index, account] of value.accounts.entries()) {
+      const key = normalizeFinanceName(account.name);
+      if (seen.has(key)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["accounts", index, "name"],
+          message: "Each account needs its own name.",
+        });
+      }
+      seen.add(key);
+    }
+    if (value.defaultIndex !== undefined && value.defaultIndex >= value.accounts.length) {
+      ctx.addIssue({ code: "custom", path: ["defaultIndex"], message: "Choose one of your accounts as the default." });
+    }
+  });
+
+export type CompleteSetupValues = z.output<typeof completeSetupSchema>;
+
+// ---------------------------------------------------------------------------
+// Settings (spec 11 FT-SET-02)
+// ---------------------------------------------------------------------------
+
+export const updateSettingsSchema = z.object({
+  defaultAccountId: z
+    .string({ error: "Choose a default account." })
+    .trim()
+    .min(1, "Choose a default account.")
+    .pipe(financeIdSchema),
+});
+export type UpdateSettingsValues = z.output<typeof updateSettingsSchema>;
+
+export const DELETE_ALL_CONFIRMATION = "DELETE";
+export const deleteAllDataSchema = z.object({
+  confirmation: z.literal(DELETE_ALL_CONFIRMATION, { error: `Type ${DELETE_ALL_CONFIRMATION} to confirm.` }),
+});
+
+// ---------------------------------------------------------------------------
+// Categories (spec 11 FT-SET-03)
+// ---------------------------------------------------------------------------
+
+const categoryNameSchema = z
+  .string({ error: "Enter a name." })
+  .trim()
+  .min(1, "Enter a name.")
+  .max(FINANCE_LIMITS.maxNameLength, `Keep the name under ${FINANCE_LIMITS.maxNameLength} characters.`)
+  .refine((value) => normalizeFinanceName(value) !== "", "Use some letters or numbers in the name.");
+
+const categoryLook = {
+  icon: blankToNull(z.string().trim().max(16, "Choose a shorter emoji.")),
+  color: blankToNull(z.string().regex(/^#[0-9a-fA-F]{6}$/, "Choose a valid colour.")),
+};
+
+const categoryKindSchema = z.enum(CATEGORY_KIND_VALUES, { error: "Choose Expense or Income." });
+const optionalParentSchema = blankToNull(financeIdSchema);
+
+// A new category (no parent) or subcategory (parentId set; its kind is then
+// always the parent's, so a mismatching kind is refused by the core).
+export const categorySchema = z.object({
+  kind: categoryKindSchema,
+  parentId: optionalParentSchema,
+  name: categoryNameSchema,
+  ...categoryLook,
+});
+export type CategoryValues = z.output<typeof categorySchema>;
+
+export const updateCategorySchema = z.object({ id: financeIdSchema, name: categoryNameSchema, ...categoryLook });
+export type UpdateCategoryValues = z.output<typeof updateCategorySchema>;
+
+// The add dialog's "+ New category" chip: just a name under a kind (and parent).
+export const inlineCategorySchema = z.object({
+  kind: categoryKindSchema,
+  parentId: optionalParentSchema,
+  name: categoryNameSchema,
+});
+export type InlineCategoryValues = z.output<typeof inlineCategorySchema>;
+
+export const categoryIdSchema = z.object({ id: financeIdSchema });
+
+export const mergeCategoriesSchema = z.object({
+  fromId: financeIdSchema,
+  intoId: z
+    .string({ error: "Choose the category to merge into." })
+    .trim()
+    .min(1, "Choose the category to merge into.")
+    .pipe(financeIdSchema),
+  // The person has seen that budgets on both sides will be added together.
+  confirmBudgets: z.boolean().optional().default(false),
+});
+export type MergeCategoriesValues = z.input<typeof mergeCategoriesSchema>;
+
+export const previewMergeSchema = mergeCategoriesSchema.pick({ fromId: true, intoId: true });
+
+export const reorderCategoriesSchema = z.object({
+  orderedIds: z
+    .array(financeIdSchema, { error: "Choose the categories to reorder." })
+    .min(1, "Choose the categories to reorder.")
+    .max(200, "Too many categories.")
+    .refine((ids) => new Set(ids).size === ids.length, "Each category can appear once."),
 });
 
 // ---------------------------------------------------------------------------

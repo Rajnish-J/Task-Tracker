@@ -1,15 +1,27 @@
 import type { Metadata } from "next";
 
 import { FinanceHeader } from "@/components/finance/finance-header";
-import { FinancePagePlaceholder } from "@/components/finance/finance-page-placeholder";
+import { CategoryManager } from "@/components/finance/settings/category-manager";
+import { db } from "@/lib/db";
+import { getCategoryNodes } from "@/lib/finance/category-queries";
+import { getFinanceUserId } from "@/lib/finance/session";
+import { getHealthToday } from "@/lib/health/today";
 
 export const metadata: Metadata = { title: "Categories" };
 
-export default function FinanceCategoriesPage() {
+export default async function FinanceCategoriesPage() {
+  const userId = await getFinanceUserId();
+  const today = await getHealthToday();
+  const nodes = await getCategoryNodes(db, userId, `${today.slice(0, 4)}-01-01`);
+
   return (
     <>
-      <FinanceHeader title="Categories" description="Income and expense categories: rename, reorder, archive." breadcrumb={{ parent: { label: "Settings", href: "/finance/settings" } }} />
-      <FinancePagePlaceholder page="settings" message="Category management arrives with spec 11." />
+      <FinanceHeader
+        title="Categories"
+        description="Add, rename and tidy your income and expense categories."
+        breadcrumb={{ parent: { label: "Settings", href: "/finance/settings" } }}
+      />
+      <CategoryManager nodes={nodes} />
     </>
   );
 }

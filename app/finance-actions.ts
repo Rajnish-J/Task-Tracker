@@ -11,12 +11,27 @@ import {
   type FinanceFieldErrors,
 } from "@/lib/finance/errors";
 import {
+  archiveCategoryCore,
+  mergeCategoriesCore,
+  previewMergeCategoriesCore,
+  reorderCategoriesCore,
+  unarchiveCategoryCore,
+  type MergePreview,
+  createCategoryCore,
+  createCategoryInlineCore,
+  deleteCategoryCore,
+  updateCategoryCore,
+} from "@/lib/finance/category-mutations";
+import {
   archiveAccountCore,
   bulkUpdateTransactionsCore,
   clearBudgetCore,
+  completeFinanceSetupCore,
   copyBudgetsFromPreviousMonthCore,
   createAccountCore,
   createRuleCore,
+  deleteAllFinanceDataCore,
+  updateFinanceSettingsCore,
   deleteRuleCore,
   pauseRuleCore,
   resumeRuleCore,
@@ -25,6 +40,8 @@ import {
   moveAccountTransactionsCore,
   unarchiveAccountCore,
   type MoveResult,
+  type DeleteAllResult,
+  type SetupResult,
   createTransactionCore,
   deleteTransactionsCore,
   postOccurrenceCore,
@@ -51,9 +68,19 @@ import {
   moveAccountTransactionsSchema,
   bulkBudgetsSchema,
   bulkUpdateTransactionsSchema,
+  categoryIdSchema,
+  categorySchema,
+  mergeCategoriesSchema,
+  previewMergeSchema,
+  reorderCategoriesSchema,
+  inlineCategorySchema,
+  updateCategorySchema,
   clearBudgetSchema,
+  completeSetupSchema,
   copyBudgetsSchema,
+  deleteAllDataSchema,
   deleteTransactionsSchema,
+  updateSettingsSchema,
   occurrenceSchema,
   postOccurrenceSchema,
   promoteBudgetsSchema,
@@ -619,6 +646,210 @@ export async function promoteBudgetsToDefaults(input: { month: string }): Promis
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
     const result = await promoteOverridesToDefaultsCore(userId, parsed.data.month);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// First-run setup (spec 11 FT-SET-01)
+// ---------------------------------------------------------------------------
+
+// Raw wizard values: balances are the text the person typed.
+export type SetupFormInput = {
+  mode: string;
+  accounts?: { name: string; type: string; openingBalance?: string; openingDate: string }[];
+  defaultIndex?: number;
+  categoryKeys?: string[];
+};
+
+export async function completeFinanceSetup(input: SetupFormInput): Promise<FinanceActionResult<SetupResult>> {
+  const userId = await getFinanceUserId();
+  const parsed = completeSetupSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await completeFinanceSetupCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings (spec 11 FT-SET-02)
+// ---------------------------------------------------------------------------
+
+export async function updateFinanceSettings(input: { defaultAccountId: string }): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = updateSettingsSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await updateFinanceSettingsCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// "Delete all finance data". The caller types DELETE; the check is repeated
+// here because the dialog's check is only a convenience.
+export async function deleteAllFinanceData(input: { confirmation: string }): Promise<FinanceActionResult<DeleteAllResult>> {
+  const userId = await getFinanceUserId();
+  const parsed = deleteAllDataSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error), "Type DELETE to confirm.");
+  try {
+    const result = await deleteAllFinanceDataCore(userId);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Categories (spec 11 FT-SET-03)
+// ---------------------------------------------------------------------------
+
+export type CategoryFormInput = {
+  kind: string;
+  parentId?: string | null;
+  name: string;
+  icon?: string | null;
+  color?: string | null;
+};
+
+export async function createCategory(input: CategoryFormInput): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const parsed = categorySchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await createCategoryCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function updateCategory(
+  input: { id: string; name: string; icon?: string | null; color?: string | null },
+): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const parsed = updateCategorySchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await updateCategoryCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function deleteCategory(input: { id: string }): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = categoryIdSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await deleteCategoryCore(userId, parsed.data.id);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// The add dialog's "+ New category": selects an existing sibling of that name
+// instead of failing.
+export async function createCategoryInline(input: {
+  kind: string;
+  parentId?: string | null;
+  name: string;
+}): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const parsed = inlineCategorySchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await createCategoryInlineCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Merge, reorder and archive (spec 11 FT-SET-04)
+// ---------------------------------------------------------------------------
+
+export async function reorderCategories(input: { orderedIds: string[] }): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = reorderCategoriesSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await reorderCategoriesCore(userId, parsed.data.orderedIds);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function archiveCategory(input: { id: string }): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = categoryIdSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await archiveCategoryCore(userId, parsed.data.id);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function unarchiveCategory(input: { id: string }): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = categoryIdSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await unarchiveCategoryCore(userId, parsed.data.id);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// The counts shown before a merge is confirmed. Changes nothing.
+export async function previewMergeCategories(input: {
+  fromId: string;
+  intoId: string;
+}): Promise<FinanceActionResult<MergePreview>> {
+  const userId = await getFinanceUserId();
+  const parsed = previewMergeSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    return { ok: true, data: await previewMergeCategoriesCore(userId, parsed.data.fromId, parsed.data.intoId) };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function mergeCategories(input: {
+  fromId: string;
+  intoId: string;
+  confirmBudgets?: boolean;
+}): Promise<FinanceActionResult<MergePreview>> {
+  const userId = await getFinanceUserId();
+  const parsed = mergeCategoriesSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await mergeCategoriesCore(userId, parsed.data);
     revalidateFinance();
     return { ok: true, data: result };
   } catch (error) {

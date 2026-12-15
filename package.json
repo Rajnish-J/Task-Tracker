@@ -31,7 +31,8 @@
     "db:finance:accounts": "tsx --env-file=.env scripts/check-finance-accounts.ts",
     "db:finance:budgets": "tsx --env-file=.env scripts/check-finance-budgets.ts",
     "db:finance:recurring": "tsx --env-file=.env scripts/check-finance-recurring.ts",
-    "db:finance:reports": "tsx --env-file=.env scripts/check-finance-reports.ts"
+    "db:finance:reports": "tsx --env-file=.env scripts/check-finance-reports.ts",
+    "db:finance:settings": "tsx --env-file=.env scripts/check-finance-settings.ts"
   },
   "dependencies": {
     "@ai-sdk/groq": "^4.0.41",
@@ -49,6 +50,7 @@
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
     "drizzle-orm": "^0.38.3",
+    "exceljs": "^4.4.0",
     "lucide-react": "^1.21.0",
     "next": "16.2.9",
     "next-themes": "^0.4.6",

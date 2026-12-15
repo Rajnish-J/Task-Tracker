@@ -9,6 +9,7 @@ import {
   financeAccounts,
   financeBudgets,
   financeCategories,
+  financeCategoryMappings,
   financeImportBatches,
   financeRecurringOccurrences,
   financeRecurringRules,
@@ -17,6 +18,7 @@ import {
 } from "@/lib/db/finance-schema";
 import { planCopy, previousMonthOf, resolveBudgets, type CopyPlan } from "@/lib/finance/budgets";
 import { getBudgetRows, getExpenseCategories } from "@/lib/finance/budget-queries";
+import { seedDefaultCategories } from "@/lib/finance/default-categories";
 import { FinanceValidationError, financeFieldError } from "@/lib/finance/errors";
 import { openingDateError } from "@/lib/finance/accounts";
 import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
@@ -32,6 +34,7 @@ import type {
   BudgetValues,
   BulkBudgetValues,
   BulkUpdateValues,
+  CompleteSetupValues,
   OccurrenceValues,
   PostOccurrenceValues,
   ReconcilePreviewValues,
@@ -41,15 +44,16 @@ import type {
   TransactionInput,
   UpdateAccountValues,
   UpdateRuleInput,
+  UpdateSettingsValues,
   UpdateTransactionInput,
 } from "@/lib/finance/schemas";
 import type { DeletedTransaction } from "@/lib/finance/undo-token";
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // Serialises a user's balance-changing writes, so two reconciles can't both
 // read the same computed balance and post twice.
-async function lockUserLedger(tx: Tx, userId: string): Promise<void> {
+export async function lockUserLedger(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`finance-ledger:${userId}`}))`);
 }
 
@@ -1208,5 +1212,134 @@ export async function promoteOverridesToDefaultsCore(userId: string, month: Mont
       await tx.delete(financeBudgets).where(and(eq(financeBudgets.id, row.id), eq(financeBudgets.userId, userId)));
     }
     return { promoted: rows.length };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// First-run setup (spec 11 FT-SET-01)
+// ---------------------------------------------------------------------------
+
+export type SetupResult = { mode: "fresh" | "import"; alreadyDone: boolean };
+
+// Settings, accounts and seeded categories in one DB transaction under the
+// ledger lock. Idempotent: once setupCompletedAt is set, a second (or
+// concurrent) submit changes nothing. An account whose name already exists is
+// left alone rather than duplicated or overwritten, so someone who already
+// has data (before the setup gate existed) isn't doubled up.
+export async function completeFinanceSetupCore(userId: string, values: CompleteSetupValues): Promise<SetupResult> {
+  const accounts =
+    values.mode === "import"
+      ? [{ name: "Bank", type: "bank" as const, openingBalanceMinor: 0, openingDate: null as string | null }]
+      : values.accounts;
+  const defaultIndex = values.mode === "import" ? 0 : (values.defaultIndex ?? 0);
+
+  try {
+    return await db.transaction(async (tx) => {
+      await lockUserLedger(tx, userId);
+      await tx.insert(financeSettings).values({ userId }).onConflictDoNothing();
+      const [settings] = await tx
+        .select({ setupCompletedAt: financeSettings.setupCompletedAt })
+        .from(financeSettings)
+        .where(eq(financeSettings.userId, userId));
+      if (settings?.setupCompletedAt) return { mode: values.mode, alreadyDone: true };
+
+      const existing = await tx
+        .select({ id: financeAccounts.id, nameNormalized: financeAccounts.nameNormalized })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
+      const idByName = new Map(existing.map((row) => [row.nameNormalized, row.id]));
+      const [{ next }] = await tx
+        .select({ next: sql<number>`coalesce(max(${financeAccounts.sortOrder}), -1) + 1` })
+        .from(financeAccounts)
+        .where(eq(financeAccounts.userId, userId));
+
+      let order = Number(next);
+      let defaultAccountId: string | null = null;
+      for (const [index, account] of accounts.entries()) {
+        const key = normalizeFinanceName(account.name);
+        let accountId = idByName.get(key);
+        if (accountId === undefined) {
+          const [created] = await tx
+            .insert(financeAccounts)
+            .values({
+              userId,
+              name: account.name,
+              nameNormalized: key,
+              type: account.type,
+              openingBalanceMinor: account.openingBalanceMinor,
+              openingDate: account.openingDate,
+              sortOrder: order++,
+            })
+            .returning({ id: financeAccounts.id });
+          accountId = created.id;
+          idByName.set(key, accountId);
+        }
+        if (index === defaultIndex) defaultAccountId = accountId;
+      }
+
+      const only = values.mode === "import" || !values.categoryKeys ? undefined : new Set(values.categoryKeys);
+      await seedDefaultCategories(tx, userId, only);
+
+      await tx
+        .update(financeSettings)
+        .set({ defaultAccountId, setupCompletedAt: new Date() })
+        .where(eq(financeSettings.userId, userId));
+      return { mode: values.mode, alreadyDone: false };
+    });
+  } catch (error) {
+    if (isUniqueViolation(error)) throw new FinanceValidationError("invalid", "Those accounts clash with existing ones. Rename them and try again.");
+    throw error;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings (spec 11 FT-SET-02)
+// ---------------------------------------------------------------------------
+
+// Sets the account the add dialog preselects: one of the user's own, not
+// archived.
+export async function updateFinanceSettingsCore(userId: string, values: UpdateSettingsValues): Promise<void> {
+  await db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const account = await loadOwnAccount(tx, userId, values.defaultAccountId);
+    if (account.archivedAt) {
+      throw financeFieldError("invalid", "defaultAccountId", "An archived account can't be the default. Restore it first.");
+    }
+    await tx.insert(financeSettings).values({ userId }).onConflictDoNothing();
+    await tx
+      .update(financeSettings)
+      .set({ defaultAccountId: account.id })
+      .where(eq(financeSettings.userId, userId));
+  });
+}
+
+export type DeleteAllResult = { transactions: number; accounts: number; categories: number };
+
+// Removes every finance row of the user, settings last, in one DB transaction,
+// so setup starts over. Only finance tables are touched: tasks, health and the
+// account itself stay. The child tables go first because transactions, rules
+// and occurrences reference accounts and categories with ON DELETE RESTRICT.
+export async function deleteAllFinanceDataCore(userId: string): Promise<DeleteAllResult> {
+  return db.transaction(async (tx) => {
+    await lockUserLedger(tx, userId);
+    const removed = await tx
+      .delete(financeTransactions)
+      .where(eq(financeTransactions.userId, userId))
+      .returning({ id: financeTransactions.id });
+    await tx.delete(financeRecurringOccurrences).where(eq(financeRecurringOccurrences.userId, userId));
+    await tx.delete(financeRecurringRules).where(eq(financeRecurringRules.userId, userId));
+    await tx.delete(financeBudgets).where(eq(financeBudgets.userId, userId));
+    await tx.delete(financeCategoryMappings).where(eq(financeCategoryMappings.userId, userId));
+    await tx.delete(financeImportBatches).where(eq(financeImportBatches.userId, userId));
+    const categories = await tx
+      .delete(financeCategories)
+      .where(eq(financeCategories.userId, userId))
+      .returning({ id: financeCategories.id });
+    const accounts = await tx
+      .delete(financeAccounts)
+      .where(eq(financeAccounts.userId, userId))
+      .returning({ id: financeAccounts.id });
+    await tx.delete(financeSettings).where(eq(financeSettings.userId, userId));
+    return { transactions: removed.length, accounts: accounts.length, categories: categories.length };
   });
 }

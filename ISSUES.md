@@ -185,7 +185,7 @@ The decisions behind the finance specs, labelled `wayfinder:*`. Each open ticket
 | [#88](https://github.com/Rajnish-J/Task-Tracker/issues/88) | v1 scope | grilling | ✅ Closed |
 | [#89](https://github.com/Rajnish-J/Task-Tracker/issues/89) | Category cleanup on import | grilling | ✅ Closed |
 | [#90](https://github.com/Rajnish-J/Task-Tracker/issues/90) | Module form | grilling | ✅ Closed |
-| [#91](https://github.com/Rajnish-J/Task-Tracker/issues/91) | Choose the xlsx library | research | ⬜ Open |
+| [#91](https://github.com/Rajnish-J/Task-Tracker/issues/91) | Choose the xlsx library | research | ⬜ Open (exceljs is in use since spec 11; close it) |
 | [#92](https://github.com/Rajnish-J/Task-Tracker/issues/92) | Reconciliation differences: adjustment or Savings account | grilling | ⬜ Open |
 | [#93](https://github.com/Rajnish-J/Task-Tracker/issues/93) | Review the proposed category mapping | task | ⬜ Open |
 | [#94](https://github.com/Rajnish-J/Task-Tracker/issues/94) | Recurring items and posting mode | grilling | ⬜ Open |
@@ -242,7 +242,7 @@ Spec document: [`spec/finance/spec 2 - finance-navigation-and-shell.md`](spec/fi
 
 **Gaps (do later):**
 
-- [ ] Spec 11: set `FINANCE_SETUP_REQUIRED = true` in `app/(workspace)/(finance)/(app)/layout.tsx` together with the setup wizard.
+- [x] Spec 11: `FINANCE_SETUP_REQUIRED = true` in `app/(workspace)/(finance)/(app)/layout.tsx`, together with the setup wizard.
 - [x] FT-TXN-03 (spec 5): `FinanceAddButton` and `?add=` deep links are wired.
 - [ ] FT-NAV-09: the manual pass in a browser, signed in. That covers widths and heights, the six switch paths in both themes, `?month=` and back navigation, keyboard use, no rail flash, and no regressions in tasks or health.
 - [ ] #96 (look and feel): the amber / orange hue, the nav icons and the item accents are defaults; revisit them when it's decided.
@@ -327,7 +327,7 @@ Spec document: [`spec/finance/spec 5 - finance-transactions.md`](spec/finance/sp
 
 **Gaps (do later):**
 
-- [ ] FT-SET-03 (spec 11): the "+ New category" chip in the add dialog needs the categories core. Categories come from the default seed until then.
+- [x] FT-SET-03 (spec 11): the "+ New category" and "+ New subcategory" chips in the add dialog create in place and select the result.
 - [x] FT-RECUR-01 (spec 9): the row menu's "Make recurring".
 - [ ] Browser check, signed in: add in four interactions, `/finance/budgets?add=expense&category=<id>` and Back, an edit moving Feb's carry-forward, delete + Undo, shift-click, filters across reload, and the phone layout (card list, the dialog footer above the dock).
 - [x] Spec 8: budget rows link to `?add=expense&category=<id>` (the Add button on each row).
@@ -351,7 +351,7 @@ Spec document: [`spec/finance/spec 6 - finance-months-and-statements.md`](spec/f
 
 **Gaps (do later):**
 
-- [ ] FT-SET-05 (spec 11): "Export this month" is shown disabled on the statement until the export exists.
+- [x] FT-SET-05 (spec 11): "Export this month" on the statement downloads that month as Excel.
 - [ ] When an account opens mid-history, that month's Carried forward is the previous Remaining plus the new opening balance (the drill-down says so). The spec's "equals the previous row's Remaining" holds for every other month.
 - [ ] The Carried forward figure is not a button on the phone cards of the chain (the whole card is a link) or on a single account's statement (the drill-down is all-accounts).
 - [ ] Browser check, signed in: 100+ months scrolling, row click, account filter, gap row, deficit badge, inline edit / delete on the statement, Prev / Next ends, popover by keyboard, print preview, phone layout.
@@ -455,18 +455,35 @@ Spec document: [`spec/finance/spec 10 - finance-reports.md`](spec/finance/spec%2
 - [ ] Browser check, signed in: the page at desktop and phone widths and in dark mode, range switching with back/forward, the deficit month, chart click-through, the By account toggle, and a top spend opening its edit dialog.
 - [ ] The comparison averages the months before the current one in the range, not the range including it (the spec's wording is ambiguous).
 
-### [Finance Spec 11 · Settings, Categories, Setup & Export](https://github.com/Rajnish-J/Task-Tracker/issues/107) · #107 · ⬜ Open
+### [Finance Spec 11 · Settings, Categories, Setup & Export](https://github.com/Rajnish-J/Task-Tracker/issues/107) · #107 · ✅ Closed
 
 Spec document: [`spec/finance/spec 11 - finance-settings-setup-and-export.md`](spec/finance/spec%2011%20-%20finance-settings-setup-and-export.md)
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
-| [#166](https://github.com/Rajnish-J/Task-Tracker/issues/166) | FT-SET-01 · First-run setup wizard | P0 | ⬜ Open |
-| [#167](https://github.com/Rajnish-J/Task-Tracker/issues/167) | FT-SET-02 · Settings page | P1 | ⬜ Open |
-| [#168](https://github.com/Rajnish-J/Task-Tracker/issues/168) | FT-SET-03 · Categories page | P0 | ⬜ Open |
-| [#169](https://github.com/Rajnish-J/Task-Tracker/issues/169) | FT-SET-04 · Category merge, reorder and archive | P1 | ⬜ Open |
-| [#170](https://github.com/Rajnish-J/Task-Tracker/issues/170) | FT-SET-05 · Excel export | P1 | ⬜ Open |
-| [#171](https://github.com/Rajnish-J/Task-Tracker/issues/171) | FT-SET-06 · CSV export and export route | P1 | ⬜ Open |
+| [#166](https://github.com/Rajnish-J/Task-Tracker/issues/166) | FT-SET-01 · First-run setup wizard | P0 | ✅ Closed |
+| [#167](https://github.com/Rajnish-J/Task-Tracker/issues/167) | FT-SET-02 · Settings page | P1 | ✅ Closed |
+| [#168](https://github.com/Rajnish-J/Task-Tracker/issues/168) | FT-SET-03 · Categories page | P0 | ✅ Closed |
+| [#169](https://github.com/Rajnish-J/Task-Tracker/issues/169) | FT-SET-04 · Category merge, reorder and archive | P1 | ✅ Closed |
+| [#170](https://github.com/Rajnish-J/Task-Tracker/issues/170) | FT-SET-05 · Excel export | P1 | ✅ Closed |
+| [#171](https://github.com/Rajnish-J/Task-Tracker/issues/171) | FT-SET-06 · CSV export and export route | P1 | ✅ Closed |
+
+**Built** on `feat/finance-settings-setup-and-export`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+- Setup: `/finance/setup` is a three-step wizard (how to start, accounts with opening balances and an "as of" date, default categories with a checkbox each). `completeFinanceSetupCore` runs in one transaction under the ledger lock and is idempotent (a second or concurrent submit changes nothing; an account that already has the name is left alone). "Import from Excel" seeds every default and a Bank account, then goes to `/finance/import`. `FINANCE_SETUP_REQUIRED` is now `true`.
+- Settings: default account (the add dialog already preselects it) and the "Delete all finance data" danger zone (type `DELETE`; one transaction; only finance tables; lands on `/finance/setup`).
+- Categories: tree under Expense / Income tabs with usage, create / edit / delete for both levels, emoji and colour pickers. Names are unique among siblings ignoring case and emoji, two levels only, a child's kind is its parent's. Delete is refused while a transaction, budget, recurring rule or saved mapping uses it, naming the counts and offering Merge or Archive.
+- Merge, reorder, archive: merge (category into category, or subcategory into a category or subcategory) previews every count, adds budgets together only after a tick, moves subcategories (same-named ones merge) and never changes a month's Income, Spent or carried-forward totals. Drag to reorder within a list (dnd-kit, keyboard too). Archive hides a category and its subcategories from pickers and keeps them in history.
+- Export: `GET /finance/settings/export?format=xlsx|csv&from=&to=&account=` (401 JSON without a session). Excel has Summary, one sheet per month and "All transactions"; CSV is one flat table with a BOM and a formula guard. Settings has the export card, and the statement's "Export this month" works. `exceljs` is added to `package.json` and both lockfiles.
+- `npm run db:finance:settings` passes on the dev DB (setup idempotency under concurrent submits, settings, category rules, merge totals, reorder, archive, workbook shape and Summary = Months page, CSV). The pure logic is in `lib/finance/category-merge.ts`, `export-format.ts` and `export-csv.ts`.
+
+**Gaps (do later):**
+
+- [ ] Browser check, signed in: the setup wizard (both paths) at desktop and phone widths and in dark mode, the categories tree with drag to reorder, the merge dialog, the "+ New category" chip, and the export downloads opening in Excel.
+- [ ] "Show paise" on Settings is not built: it needs a column on `FinanceSettings` and `formatMoney` is used by server and client code.
+- [ ] The round-trip test (re-importing an exported file creates 0 rows) waits for the importer in spec 12. Its month sheets add an Account column to the monthly-sheets layout, which the importer's header detection must accept.
+- [ ] Archived categories show in the manager (dimmed, with a badge); there is no "hide archived" filter.
+- [ ] Merge has no undo, by design: the confirmation shows every count.
+- [ ] The default category set is still the proposed one ([#93](https://github.com/Rajnish-J/Task-Tracker/issues/93)); the wizard seeds it.
 
 ### [Finance Spec 12 · Excel Import Page](https://github.com/Rajnish-J/Task-Tracker/issues/108) · #108 · ⬜ Open
 

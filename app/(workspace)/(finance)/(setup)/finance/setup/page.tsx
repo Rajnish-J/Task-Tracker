@@ -1,18 +1,28 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
-import { FinancePagePlaceholder } from "@/components/finance/finance-page-placeholder";
+import { SetupWizard, type SetupCategoryPreview } from "@/components/finance/setup/setup-wizard";
 import { getFinanceSettings } from "@/lib/finance/data";
+import { categoryKey, DEFAULT_CATEGORIES } from "@/lib/finance/default-categories";
+import { getHealthToday } from "@/lib/health/today";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = { title: "Set up finance" };
 
-// First-run setup (spec 11 builds the wizard). Lives in the (setup) group so
+// First-run setup (spec 11 FT-SET-01). Lives in the (setup) group so
 // the (app) layout's "setup incomplete → here" redirect never runs on it.
 export default async function FinanceSetupPage() {
   const settings = await getFinanceSettings();
   if (settings?.setupCompletedAt) redirect("/finance");
+  const today = await getHealthToday();
+  const categories: SetupCategoryPreview[] = DEFAULT_CATEGORIES.map((category) => ({
+    key: categoryKey(category.kind, category.name),
+    kind: category.kind,
+    name: category.name,
+    icon: category.icon,
+    subcategories: [...category.subcategories],
+  }));
 
   return (
     <>
@@ -22,7 +32,7 @@ export default async function FinanceSetupPage() {
           Your currency, accounts and opening balances, so every month carries forward correctly.
         </p>
       </div>
-      <FinancePagePlaceholder message="The setup wizard arrives with spec 11." />
+      <SetupWizard today={today} categories={categories} />
     </>
   );
 }
