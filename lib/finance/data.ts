@@ -307,7 +307,7 @@ export async function getMonthStatementRows(month: MonthKey, accountId: string |
   const { rows } = await getTransactionsForUser(
     db,
     userId,
-    { from, to, month, isCustomRange: false, kinds: [], accountIds: accountId ? [accountId] : [], categoryIds: [], q: "" },
+    { from, to, month, isCustomRange: false, isAllTime: false, kinds: [], accountIds: accountId ? [accountId] : [], categoryIds: [], q: "" },
     null,
     STATEMENT_ROW_LIMIT,
   );
@@ -332,7 +332,7 @@ export async function getCarryForwardExplanation(month: MonthKey, today: string)
           return getTransactionsForUser(
             db,
             userId,
-            { from, to, month: previousMonth, isCustomRange: false, kinds: ["adjustment"], accountIds: [], categoryIds: [], q: "" },
+            { from, to, month: previousMonth, isCustomRange: false, isAllTime: false, kinds: ["adjustment"], accountIds: [], categoryIds: [], q: "" },
             null,
             500,
           ).then((page) => page.rows);

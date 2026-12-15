@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CalendarRange, ChevronDown, Search, X } from "lucide-react";
+import { CalendarRange, ChevronDown, History, Search, X } from "lucide-react";
 
 import { useFinanceShell } from "@/components/finance/finance-shell-context";
 import { Button } from "@/components/ui/button";
@@ -15,6 +15,7 @@ import { TRANSACTION_KIND_LABELS, TRANSACTION_KIND_VALUES, type TransactionKind 
 import { buildFinanceHref } from "@/lib/finance/month";
 import { formatDayMonth } from "@/lib/finance/month";
 import {
+  ALL_TIME_RANGE,
   FILTER_PARAMS,
   hasActiveFilters,
   joinParam,
@@ -121,9 +122,24 @@ export function TransactionFilters({
           selected={filters.categoryIds}
           onChange={(ids) => navigate({ category: joinParam(ids) })}
         />
-        <RangeFilter filters={filters} today={today} onApply={(from, to) => navigate({ from, to })} onClear={() => navigate({ from: null, to: null })} />
+        <RangeFilter
+          filters={filters}
+          today={today}
+          onApply={(from, to) => navigate({ from, to, range: null })}
+          onClear={() => navigate({ from: null, to: null })}
+        />
+        <Button
+          variant={filters.isAllTime ? "secondary" : "outline"}
+          size="lg"
+          className="gap-1.5"
+          aria-pressed={filters.isAllTime}
+          onClick={() => navigate(filters.isAllTime ? { range: null } : { range: ALL_TIME_RANGE, from: null, to: null })}
+        >
+          <History />
+          All time
+        </Button>
 
-        {hasActiveFilters(filters) || filters.isCustomRange ? (
+        {hasActiveFilters(filters) || filters.isCustomRange || filters.isAllTime ? (
           <Button variant="ghost" size="sm" onClick={clearAll}>
             <X />
             Clear filters

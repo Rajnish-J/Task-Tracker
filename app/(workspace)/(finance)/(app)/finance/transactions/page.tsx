@@ -27,11 +27,13 @@ export default async function FinanceTransactionsPage({
   const params = await searchParams;
   const filters = parseTransactionFilters(params, today);
   const filtered = hasActiveFilters(filters);
+  // A custom range or All time spans many months: show totals, not one month's strip.
+  const spansMonths = filters.isCustomRange || filters.isAllTime;
 
   const [page, totals, summaries, formData] = await Promise.all([
     getTransactionsPage(filters),
-    filtered || filters.isCustomRange ? getTransactionTotals(filters) : Promise.resolve(null),
-    filters.isCustomRange ? Promise.resolve(null) : getMonthSummary(filters.month, today),
+    filtered || spansMonths ? getTransactionTotals(filters) : Promise.resolve(null),
+    spansMonths ? Promise.resolve(null) : getMonthSummary(filters.month, today),
     getTransactionFormData(today),
   ]);
   const search = searchFromParams(params);
@@ -52,7 +54,7 @@ export default async function FinanceTransactionsPage({
           initialRows={page.rows}
           initialCursor={page.nextCursor}
           search={search}
-          hasFilters={filtered || filters.isCustomRange}
+          hasFilters={filtered || spansMonths}
         />
       </div>
     </>

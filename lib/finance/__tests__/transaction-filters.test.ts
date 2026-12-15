@@ -43,6 +43,24 @@ describe("parseTransactionFilters", () => {
     }
   });
 
+  it("?range=all spans every date; a valid custom range wins; other values are ignored", () => {
+    expect(parseTransactionFilters({ range: "all" }, TODAY)).toMatchObject({
+      from: "1900-01-01",
+      to: "9999-12-31",
+      isAllTime: true,
+      isCustomRange: false,
+      month: "2026-12",
+    });
+    expect(parseTransactionFilters({ range: "all", from: "2026-05-10", to: "2026-06-02" }, TODAY)).toMatchObject({
+      from: "2026-05-10",
+      to: "2026-06-02",
+      isAllTime: false,
+      isCustomRange: true,
+    });
+    expect(parseTransactionFilters({ range: "everything" }, TODAY)).toMatchObject({ from: "2026-12-01", isAllTime: false });
+    expect(parseTransactionFilters({}, TODAY).isAllTime).toBe(false);
+  });
+
   it("reads comma-joined or repeated lists, keeping only valid values", () => {
     const filters = parseTransactionFilters(
       { kind: "expense,gift,income", account: ["abc1", "bad id!"], category: "c1,c1,c2" },

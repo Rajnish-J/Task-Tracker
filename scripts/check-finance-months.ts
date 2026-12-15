@@ -38,7 +38,7 @@ async function statementRows(userId: string, month: MonthKey, accountId: string 
   const page = await getTransactionsForUser(
     db,
     userId,
-    { from, to, month, isCustomRange: false, kinds: [], accountIds: accountId ? [accountId] : [], categoryIds: [], q: "" },
+    { from, to, month, isCustomRange: false, isAllTime: false, kinds: [], accountIds: accountId ? [accountId] : [], categoryIds: [], q: "" },
     null,
     10_000,
   );

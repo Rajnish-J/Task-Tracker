@@ -11,7 +11,11 @@ export const MAX_SEARCH_LENGTH = 100;
 const MAX_FILTER_IDS = 50;
 export const TRANSACTIONS_PAGE_SIZE = 100;
 
-export const FILTER_PARAMS = ["kind", "account", "category", "q", "from", "to"] as const;
+export const FILTER_PARAMS = ["kind", "account", "category", "q", "from", "to", "range"] as const;
+
+// `?range=all`: every transaction ever, newest first. A custom range wins.
+export const ALL_TIME_RANGE = "all";
+const ALL_TIME_WINDOW = { from: "1900-01-01", to: "9999-12-31" } as const;
 
 export type TransactionFilters = {
   // The window. A custom range replaces the month.
@@ -19,6 +23,8 @@ export type TransactionFilters = {
   to: string;
   month: MonthKey;
   isCustomRange: boolean;
+  // The window is every date (`?range=all`), not the month.
+  isAllTime: boolean;
   kinds: TransactionKind[];
   accountIds: string[];
   categoryIds: string[];
@@ -46,7 +52,8 @@ export function parseTransactionFilters(params: Params, today: string): Transact
     isIsoDate(fromParam) && isIsoDate(toParam) && fromParam <= toParam
       ? { from: fromParam, to: toParam }
       : null;
-  const window = custom ?? monthBounds(month);
+  const allTime = custom === null && first(params.range) === ALL_TIME_RANGE;
+  const window = custom ?? (allTime ? ALL_TIME_WINDOW : monthBounds(month));
 
   const kinds = idListLike(params.kind).filter((kind): kind is TransactionKind =>
     (TRANSACTION_KIND_VALUES as readonly string[]).includes(kind),
@@ -55,6 +62,7 @@ export function parseTransactionFilters(params: Params, today: string): Transact
     ...window,
     month,
     isCustomRange: custom !== null,
+    isAllTime: allTime,
     kinds: [...new Set(kinds)],
     accountIds: idList(params.account),
     categoryIds: idList(params.category),
