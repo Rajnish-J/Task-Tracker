@@ -11,13 +11,19 @@ import { financeAccounts, financeCategories, financeSettings, financeTransaction
 import { DEFAULT_CATEGORIES, categoryKey } from "@/lib/finance/default-categories";
 import { FinanceValidationError } from "@/lib/finance/errors";
 import {
+  createCategoryCore,
+  createCategoryInlineCore,
+  deleteCategoryCore,
+  updateCategoryCore,
+} from "@/lib/finance/category-mutations";
+import {
   archiveAccountCore,
   completeFinanceSetupCore,
   createTransactionCore,
   deleteAllFinanceDataCore,
   updateFinanceSettingsCore,
 } from "@/lib/finance/mutations";
-import { completeSetupSchema, deleteAllDataSchema, updateSettingsSchema } from "@/lib/finance/schemas";
+import { categorySchema, completeSetupSchema, deleteAllDataSchema, updateSettingsSchema } from "@/lib/finance/schemas";
 
 let failures = 0;
 
@@ -142,10 +148,62 @@ async function settingsSection(userId: string, otherUserId: string) {
   report(!redo.alreadyDone, "after delete-all, setup can run again");
 }
 
+async function categoriesSection(userId: string) {
+  await completeFinanceSetupCore(userId, completeSetupSchema.parse({ mode: "fresh", accounts: [{ name: "Bank", type: "bank", openingBalance: "", openingDate: "2026-12-01" }] }));
+  const all = () => db.select().from(financeCategories).where(eq(financeCategories.userId, userId));
+  const bank = (await db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId)))[0];
+
+  const parsed = categorySchema.safeParse({ kind: "expense", name: "   ", parentId: "" });
+  report(!parsed.success, "a blank name is invalid");
+  report(!categorySchema.safeParse({ kind: "expense", name: "x".repeat(61) }).success, "a name over 60 characters is invalid");
+
+  const pets = await createCategoryCore(userId, categorySchema.parse({ kind: "expense", name: "Pets", icon: "🐶", color: "#2563eb" }));
+  const dup = await rejects(createCategoryCore(userId, categorySchema.parse({ kind: "expense", name: "🐾 pets" })));
+  report(dup?.fieldErrors.name !== undefined, "a sibling with the same name (case and emoji ignored) is refused");
+  const sameNameOtherKind = await createCategoryCore(userId, categorySchema.parse({ kind: "income", name: "Pets" }));
+  report(Boolean(sameNameOtherKind.id), "the same name under the other kind is allowed");
+
+  const vet = await createCategoryCore(userId, categorySchema.parse({ kind: "expense", parentId: pets.id, name: "Vet" }));
+  const vetRow = (await all()).find((row) => row.id === vet.id)!;
+  report(vetRow.parentId === pets.id && vetRow.kind === "expense", "a subcategory is created under its parent");
+  const grandchild = await rejects(createCategoryCore(userId, categorySchema.parse({ kind: "expense", parentId: vet.id, name: "Shots" })));
+  report(grandchild?.fieldErrors.parentId !== undefined, "a subcategory can't be given children (two levels only)");
+  const wrongKind = await rejects(createCategoryCore(userId, categorySchema.parse({ kind: "income", parentId: pets.id, name: "Odd" })));
+  report(wrongKind?.fieldErrors.kind !== undefined, "a child's kind must equal its parent's");
+  const sameSub = await createCategoryCore(userId, categorySchema.parse({ kind: "income", name: "Other parent" }));
+  const reuse = await createCategoryCore(userId, categorySchema.parse({ kind: "income", parentId: sameSub.id, name: "Vet" }));
+  report(Boolean(reuse.id), "the same subcategory name under another parent is allowed");
+
+  await updateCategoryCore(userId, { id: pets.id, name: "Pet care", icon: "🐕", color: null });
+  const renamed = (await all()).find((row) => row.id === pets.id)!;
+  report(renamed.name === "Pet care" && renamed.nameNormalized === "pet care" && renamed.icon === "🐕", "renaming keeps the id and updates the name");
+  const clash = await rejects(updateCategoryCore(userId, { id: pets.id, name: "Food & Dining", icon: null, color: null }));
+  report(clash?.fieldErrors.name !== undefined, "renaming onto a sibling's name is refused");
+  const keepSelf = await updateCategoryCore(userId, { id: pets.id, name: "PET CARE", icon: null, color: null });
+  report(keepSelf.id === pets.id, "a category can change its own capitalisation");
+
+  const again = await createCategoryInlineCore(userId, { kind: "expense", parentId: null, name: "pet care" });
+  report(again.id === pets.id, "inline create returns the existing sibling instead of failing");
+  const fresh = await createCategoryInlineCore(userId, { kind: "expense", parentId: null, name: "Gadgets" });
+  report(fresh.id !== pets.id, "inline create makes a new category");
+
+  // Delete: allowed only when nothing references it.
+  await createTransactionCore(userId, { kind: "expense", accountId: bank.id, occurredOn: "2026-12-03", amountMinor: 900_00, categoryId: pets.id, subcategoryId: vet.id, description: "Vet visit" });
+  const blocked = await rejects(deleteCategoryCore(userId, pets.id));
+  report(blocked?.message.includes("1 transaction") === true, "deleting a used category is blocked, naming the count", blocked?.message);
+  const blockedSub = await rejects(deleteCategoryCore(userId, vet.id));
+  report(blockedSub?.message.includes("1 transaction") === true, "…and a used subcategory too");
+  await deleteCategoryCore(userId, fresh.id);
+  report(!(await all()).some((row) => row.id === fresh.id), "an unused category deletes");
+  const stranger = await rejects(deleteCategoryCore(`finance-settings-nobody-${createId()}`, reuse.id));
+  report(stranger?.code === "not_found", "another user's category is not found");
+}
+
 async function run(userId: string, otherUserId: string) {
   await setupSection(userId);
   await settingsSection(userId, otherUserId);
-  // Later sections (categories, export) are added with their commits.
+  await categoriesSection(userId);
+  // The export section is added with its commit.
 }
 
 async function main() {

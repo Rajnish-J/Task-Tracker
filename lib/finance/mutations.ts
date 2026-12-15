@@ -49,11 +49,11 @@ import type {
 } from "@/lib/finance/schemas";
 import type { DeletedTransaction } from "@/lib/finance/undo-token";
 
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 // Serialises a user's balance-changing writes, so two reconciles can't both
 // read the same computed balance and post twice.
-async function lockUserLedger(tx: Tx, userId: string): Promise<void> {
+export async function lockUserLedger(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`finance-ledger:${userId}`}))`);
 }
 

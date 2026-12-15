@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import {
   ACCOUNT_TYPE_VALUES,
+  CATEGORY_KIND_VALUES,
   FINANCE_LIMITS,
   RECURRING_MODE_VALUES,
   type RecurringMode,
@@ -581,6 +582,48 @@ export const DELETE_ALL_CONFIRMATION = "DELETE";
 export const deleteAllDataSchema = z.object({
   confirmation: z.literal(DELETE_ALL_CONFIRMATION, { error: `Type ${DELETE_ALL_CONFIRMATION} to confirm.` }),
 });
+
+// ---------------------------------------------------------------------------
+// Categories (spec 11 FT-SET-03)
+// ---------------------------------------------------------------------------
+
+const categoryNameSchema = z
+  .string({ error: "Enter a name." })
+  .trim()
+  .min(1, "Enter a name.")
+  .max(FINANCE_LIMITS.maxNameLength, `Keep the name under ${FINANCE_LIMITS.maxNameLength} characters.`)
+  .refine((value) => normalizeFinanceName(value) !== "", "Use some letters or numbers in the name.");
+
+const categoryLook = {
+  icon: blankToNull(z.string().trim().max(16, "Choose a shorter emoji.")),
+  color: blankToNull(z.string().regex(/^#[0-9a-fA-F]{6}$/, "Choose a valid colour.")),
+};
+
+const categoryKindSchema = z.enum(CATEGORY_KIND_VALUES, { error: "Choose Expense or Income." });
+const optionalParentSchema = blankToNull(financeIdSchema);
+
+// A new category (no parent) or subcategory (parentId set; its kind is then
+// always the parent's, so a mismatching kind is refused by the core).
+export const categorySchema = z.object({
+  kind: categoryKindSchema,
+  parentId: optionalParentSchema,
+  name: categoryNameSchema,
+  ...categoryLook,
+});
+export type CategoryValues = z.output<typeof categorySchema>;
+
+export const updateCategorySchema = z.object({ id: financeIdSchema, name: categoryNameSchema, ...categoryLook });
+export type UpdateCategoryValues = z.output<typeof updateCategorySchema>;
+
+// The add dialog's "+ New category" chip: just a name under a kind (and parent).
+export const inlineCategorySchema = z.object({
+  kind: categoryKindSchema,
+  parentId: optionalParentSchema,
+  name: categoryNameSchema,
+});
+export type InlineCategoryValues = z.output<typeof inlineCategorySchema>;
+
+export const categoryIdSchema = z.object({ id: financeIdSchema });
 
 // ---------------------------------------------------------------------------
 // Budgets (spec 8 FT-BUDGET-01)

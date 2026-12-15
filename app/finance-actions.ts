@@ -11,6 +11,12 @@ import {
   type FinanceFieldErrors,
 } from "@/lib/finance/errors";
 import {
+  createCategoryCore,
+  createCategoryInlineCore,
+  deleteCategoryCore,
+  updateCategoryCore,
+} from "@/lib/finance/category-mutations";
+import {
   archiveAccountCore,
   bulkUpdateTransactionsCore,
   clearBudgetCore,
@@ -56,6 +62,10 @@ import {
   moveAccountTransactionsSchema,
   bulkBudgetsSchema,
   bulkUpdateTransactionsSchema,
+  categoryIdSchema,
+  categorySchema,
+  inlineCategorySchema,
+  updateCategorySchema,
   clearBudgetSchema,
   completeSetupSchema,
   copyBudgetsSchema,
@@ -684,6 +694,78 @@ export async function deleteAllFinanceData(input: { confirmation: string }): Pro
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error), "Type DELETE to confirm.");
   try {
     const result = await deleteAllFinanceDataCore(userId);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Categories (spec 11 FT-SET-03)
+// ---------------------------------------------------------------------------
+
+export type CategoryFormInput = {
+  kind: string;
+  parentId?: string | null;
+  name: string;
+  icon?: string | null;
+  color?: string | null;
+};
+
+export async function createCategory(input: CategoryFormInput): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const parsed = categorySchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await createCategoryCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function updateCategory(
+  input: { id: string; name: string; icon?: string | null; color?: string | null },
+): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const parsed = updateCategorySchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await updateCategoryCore(userId, parsed.data);
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function deleteCategory(input: { id: string }): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const parsed = categoryIdSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await deleteCategoryCore(userId, parsed.data.id);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+// The add dialog's "+ New category": selects an existing sibling of that name
+// instead of failing.
+export async function createCategoryInline(input: {
+  kind: string;
+  parentId?: string | null;
+  name: string;
+}): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const parsed = inlineCategorySchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await createCategoryInlineCore(userId, parsed.data);
     revalidateFinance();
     return { ok: true, data: result };
   } catch (error) {
