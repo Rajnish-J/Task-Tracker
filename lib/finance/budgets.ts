@@ -12,8 +12,8 @@ import {
   BUDGET_WARNING_PCT,
   type BudgetLevel,
 } from "@/lib/finance/constants";
-import { sumMinor } from "@/lib/finance/money";
-import type { MonthKey } from "@/lib/finance/month";
+import { formatMoney, sumMinor } from "@/lib/finance/money";
+import { currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
 
 export type BudgetRow = {
   categoryId: string;
@@ -36,8 +36,12 @@ export type ResolvedBudget = {
   name: string;
   icon: string | null;
   color: string | null;
+  // The amount in force this month (the override if there is one).
   budgetMinor: number;
   source: "default" | "override";
+  // Both rows, so the editor can say what clearing one would leave behind.
+  defaultMinor: number | null;
+  overrideMinor: number | null;
   spentMinor: number;
   // May be negative (over budget).
   remainingMinor: number;
@@ -86,14 +90,18 @@ export function resolveBudgets({
   }
 
   const monthStart = `${month}-01`;
-  const effective = new Map<string, { amountMinor: number; source: ResolvedBudget["source"] }>();
+  const defaults = new Map<string, number>();
+  const overrides = new Map<string, number>();
   for (const row of budgets) {
     if (row.month === null) {
-      if (!effective.has(row.categoryId)) effective.set(row.categoryId, { amountMinor: row.amountMinor, source: "default" });
+      if (!defaults.has(row.categoryId)) defaults.set(row.categoryId, row.amountMinor);
     } else if (row.month === monthStart) {
-      effective.set(row.categoryId, { amountMinor: row.amountMinor, source: "override" });
+      overrides.set(row.categoryId, row.amountMinor);
     }
   }
+  const effective = new Map<string, { amountMinor: number; source: ResolvedBudget["source"] }>();
+  for (const [categoryId, amountMinor] of defaults) effective.set(categoryId, { amountMinor, source: "default" });
+  for (const [categoryId, amountMinor] of overrides) effective.set(categoryId, { amountMinor, source: "override" });
 
   const resolved: ResolvedBudget[] = [];
   for (const [categoryId, budget] of effective) {
@@ -108,6 +116,8 @@ export function resolveBudgets({
       color: category.color,
       budgetMinor: budget.amountMinor,
       source: budget.source,
+      defaultMinor: defaults.get(categoryId) ?? null,
+      overrideMinor: overrides.get(categoryId) ?? null,
       spentMinor,
       remainingMinor: budget.amountMinor - spentMinor,
       pct: (spentMinor / budget.amountMinor) * 100,
@@ -129,4 +139,140 @@ export function resolveBudgets({
 // The Overview's widget: the `limit` budgets with the highest % used.
 export function topBudgetsByUse(budgets: readonly ResolvedBudget[], limit = 5): ResolvedBudget[] {
   return [...budgets].sort((a, b) => b.pct - a.pct || b.spentMinor - a.spentMinor).slice(0, limit);
+}
+
+// ---------------------------------------------------------------------------
+// The Budgets page (spec 8 FT-BUDGET-02)
+// ---------------------------------------------------------------------------
+
+// "Avg last 6 months" looks back this many months before the viewed one.
+export const BUDGET_SUGGESTION_MONTHS = 6;
+
+export type BudgetSummary = {
+  budgetedMinor: number;
+  spentMinor: number;
+  // Negative when the budgeted categories together are over.
+  remainingMinor: number;
+  overCount: number;
+};
+
+// The strip above the table. Spent counts the budgeted categories only
+// (spend with no budget is listed under it), so it is comparable with the
+// budgeted total.
+export function summariseBudgets(budgets: readonly ResolvedBudget[]): BudgetSummary {
+  const budgetedMinor = sumMinor(budgets.map((budget) => budget.budgetMinor));
+  const spentMinor = sumMinor(budgets.map((budget) => budget.spentMinor));
+  return {
+    budgetedMinor,
+    spentMinor,
+    remainingMinor: budgetedMinor - spentMinor,
+    overCount: budgets.filter((budget) => budgetLevel(budget.pct) === "over").length,
+  };
+}
+
+function daysInMonth(month: MonthKey): number {
+  return Number(monthBounds(month).to.slice(8, 10));
+}
+
+// "12 days left · ₹800/day to stay on budget" for the current month; null for
+// past months (they show final values). Today still counts as a day to spend.
+export function daysLeftHint(month: MonthKey, today: string, remainingMinor: number): string | null {
+  if (month !== currentMonth(today)) return null;
+  const left = daysInMonth(month) - Number(today.slice(8, 10)) + 1;
+  const days = `${left} ${left === 1 ? "day" : "days"} left`;
+  if (remainingMinor <= 0) return `${days} · over budget`;
+  return `${days} · ${formatMoney(Math.floor(remainingMinor / left))}/day to stay on budget`;
+}
+
+// The average monthly spend, in whole rupees; null when nothing was spent.
+export function suggestBudget(totalMinor: number, months: number = BUDGET_SUGGESTION_MONTHS): number | null {
+  if (totalMinor <= 0 || months <= 0) return null;
+  const rupees = Math.round(totalMinor / months / 100);
+  return rupees > 0 ? rupees * 100 : null;
+}
+
+export type BudgetCandidate = {
+  categoryId: string;
+  name: string;
+  icon: string | null;
+  // The average of the previous 6 months, null without history.
+  suggestionMinor: number | null;
+};
+export type UnbudgetedCandidate = BudgetCandidate & { spentMinor: number };
+
+export type BudgetsView = {
+  month: MonthKey;
+  isCurrentMonth: boolean;
+  rows: ResolvedBudget[];
+  // Spend this month with no budget, largest first.
+  unbudgeted: UnbudgetedCandidate[];
+  // Active categories with neither a budget nor spend this month.
+  others: BudgetCandidate[];
+};
+
+export function buildBudgetsView({
+  month,
+  today,
+  resolved,
+  categories,
+  history,
+}: {
+  month: MonthKey;
+  today: string;
+  resolved: ResolvedBudgets;
+  categories: readonly BudgetCategory[];
+  // Σ expense per top-level category over the BUDGET_SUGGESTION_MONTHS before `month`.
+  history: Readonly<Record<string, number>>;
+}): BudgetsView {
+  const settable = categories.filter((category) => category.parentId === null && !category.archived);
+  const settableIds = new Set(settable.map((category) => category.id));
+  const suggestionFor = (categoryId: string) => suggestBudget(history[categoryId] ?? 0);
+
+  const unbudgeted = resolved.unbudgeted
+    // An archived category's spend stays in history but can't take a budget.
+    .filter((spend) => settableIds.has(spend.categoryId))
+    .map((spend) => ({ ...spend, suggestionMinor: suggestionFor(spend.categoryId) }));
+
+  const taken = new Set([
+    ...resolved.budgets.map((budget) => budget.categoryId),
+    ...resolved.unbudgeted.map((spend) => spend.categoryId),
+  ]);
+  const others = settable
+    .filter((category) => !taken.has(category.id))
+    .map((category) => ({
+      categoryId: category.id,
+      name: category.name,
+      icon: category.icon,
+      suggestionMinor: suggestionFor(category.id),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  return {
+    month,
+    isCurrentMonth: month === currentMonth(today),
+    rows: resolved.budgets,
+    unbudgeted,
+    others,
+  };
+}
+
+export type BudgetEdit = { categoryId: string; scope: "default" | "month"; amountMinor: number };
+
+// The row as it will look once `edit` is saved, for the optimistic update. A
+// default edit under an override changes nothing this month (the override wins).
+export function applyBudgetEdit(row: ResolvedBudget, edit: BudgetEdit): ResolvedBudget {
+  if (row.categoryId !== edit.categoryId) return row;
+  const defaultMinor = edit.scope === "default" ? edit.amountMinor : row.defaultMinor;
+  const overrideMinor = edit.scope === "month" ? edit.amountMinor : row.overrideMinor;
+  const source = overrideMinor !== null ? "override" : "default";
+  const budgetMinor = overrideMinor ?? defaultMinor ?? row.budgetMinor;
+  return {
+    ...row,
+    defaultMinor,
+    overrideMinor,
+    source,
+    budgetMinor,
+    remainingMinor: budgetMinor - row.spentMinor,
+    pct: (row.spentMinor / budgetMinor) * 100,
+  };
 }

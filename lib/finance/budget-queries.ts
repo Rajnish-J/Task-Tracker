@@ -6,14 +6,17 @@ import { and, between, eq, isNull, or, sql } from "drizzle-orm";
 
 import { financeBudgets, financeCategories, financeTransactions } from "@/lib/db/finance-schema";
 import {
+  BUDGET_SUGGESTION_MONTHS,
+  buildBudgetsView,
   resolveBudgets,
   type BudgetCategory,
+  type BudgetsView,
   type BudgetRow,
   type ResolvedBudgets,
 } from "@/lib/finance/budgets";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { toMinor } from "@/lib/finance/money";
-import { monthBounds, type MonthKey } from "@/lib/finance/month";
+import { addMonths, monthBounds, type MonthKey } from "@/lib/finance/month";
 
 // The default budgets and this month's overrides.
 export async function getBudgetRows(executor: LedgerExecutor, userId: string, month: MonthKey): Promise<BudgetRow[]> {
@@ -48,27 +51,41 @@ export async function getExpenseCategories(executor: LedgerExecutor, userId: str
   return rows.map(({ archivedAt, ...row }) => ({ ...row, archived: archivedAt !== null }));
 }
 
-// Σ expense per category for the month. `categoryId` is the top-level
-// category on every transaction (the subcategory has its own column), so
-// subcategory spend is already included. Uses the
-// (userId, categoryId, occurredOn) index.
-export async function getExpenseByCategory(
+// Σ expense per category from the first day of `from` to the last of `to`.
+// `categoryId` is the top-level category on every transaction (the
+// subcategory has its own column), so subcategory spend is already included.
+// Uses the (userId, categoryId, occurredOn) index.
+export async function getExpenseByCategoryBetween(
   executor: LedgerExecutor,
   userId: string,
-  month: MonthKey,
+  from: MonthKey,
+  to: MonthKey,
 ): Promise<Record<string, number>> {
-  const { from, to } = monthBounds(month);
   const t = financeTransactions;
   const rows = await executor
     .select({ categoryId: t.categoryId, spent: sql<string>`sum(${t.amountMinor})` })
     .from(t)
-    .where(and(eq(t.userId, userId), eq(t.kind, "expense"), between(t.occurredOn, from, to)))
+    .where(
+      and(
+        eq(t.userId, userId),
+        eq(t.kind, "expense"),
+        between(t.occurredOn, monthBounds(from).from, monthBounds(to).to),
+      ),
+    )
     .groupBy(t.categoryId);
   const spend: Record<string, number> = {};
   for (const row of rows) {
     if (row.categoryId) spend[row.categoryId] = toMinor(row.spent);
   }
   return spend;
+}
+
+export function getExpenseByCategory(
+  executor: LedgerExecutor,
+  userId: string,
+  month: MonthKey,
+): Promise<Record<string, number>> {
+  return getExpenseByCategoryBetween(executor, userId, month, month);
 }
 
 export async function getBudgetsForUser(
@@ -82,4 +99,23 @@ export async function getBudgetsForUser(
     getExpenseByCategory(executor, userId, month),
   ]);
   return resolveBudgets({ month, budgets, categories, spendByCategory });
+}
+
+// Everything the Budgets page shows for `month`: the resolved budgets, the
+// categories that could take one, and the 6 months before it as the basis for
+// "Avg last 6 months".
+export async function getBudgetsViewForUser(
+  executor: LedgerExecutor,
+  userId: string,
+  month: MonthKey,
+  today: string,
+): Promise<BudgetsView> {
+  const [budgets, categories, spendByCategory, history] = await Promise.all([
+    getBudgetRows(executor, userId, month),
+    getExpenseCategories(executor, userId),
+    getExpenseByCategory(executor, userId, month),
+    getExpenseByCategoryBetween(executor, userId, addMonths(month, -BUDGET_SUGGESTION_MONTHS), addMonths(month, -1)),
+  ]);
+  const resolved = resolveBudgets({ month, budgets, categories, spendByCategory });
+  return buildBudgetsView({ month, today, resolved, categories, history });
 }

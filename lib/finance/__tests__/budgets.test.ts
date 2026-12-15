@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { budgetLevel, resolveBudgets, topBudgetsByUse, type BudgetCategory } from "@/lib/finance/budgets";
+import {
+  applyBudgetEdit,
+  budgetLevel,
+  buildBudgetsView,
+  daysLeftHint,
+  resolveBudgets,
+  suggestBudget,
+  summariseBudgets,
+  topBudgetsByUse,
+  type BudgetCategory,
+  type ResolvedBudget,
+} from "@/lib/finance/budgets";
 
 const category = (id: string, extra: Partial<BudgetCategory> = {}): BudgetCategory => ({
   id,
@@ -80,6 +91,23 @@ describe("resolveBudgets", () => {
     expect(resolved).toEqual([]);
   });
 
+  it("reports both the default and the override", () => {
+    const { budgets: resolved } = resolveBudgets({ month: "2026-12", budgets, categories, spendByCategory: {} });
+    expect(resolved[0]).toMatchObject({ defaultMinor: 8_000_00, overrideMinor: 12_000_00 });
+    const [november] = resolveBudgets({ month: "2026-11", budgets, categories, spendByCategory: {} }).budgets;
+    expect(november).toMatchObject({ defaultMinor: 8_000_00, overrideMinor: null });
+  });
+
+  it("resolves an override with no default", () => {
+    const { budgets: resolved } = resolveBudgets({
+      month: "2026-12",
+      budgets: [{ categoryId: "food", month: "2026-12-01", amountMinor: 5_00 }],
+      categories,
+      spendByCategory: {},
+    });
+    expect(resolved[0]).toMatchObject({ budgetMinor: 5_00, source: "override", defaultMinor: null });
+  });
+
   it("goes negative when over budget", () => {
     const { budgets: resolved } = resolveBudgets({
       month: "2026-11",
@@ -110,6 +138,8 @@ describe("topBudgetsByUse", () => {
       color: null,
       budgetMinor: 1,
       source: "default" as const,
+      defaultMinor: 1,
+      overrideMinor: null,
       spentMinor,
       remainingMinor: 0,
       pct,
@@ -119,5 +149,155 @@ describe("topBudgetsByUse", () => {
       5,
     );
     expect(top.map((budget) => budget.categoryId)).toEqual(["d", "c", "b", "e", "a"]);
+  });
+});
+
+const row = (over: Partial<ResolvedBudget> = {}): ResolvedBudget => ({
+  categoryId: "food",
+  name: "Food",
+  icon: null,
+  color: null,
+  budgetMinor: 8_000_00,
+  source: "default",
+  defaultMinor: 8_000_00,
+  overrideMinor: null,
+  spentMinor: 6_000_00,
+  remainingMinor: 2_000_00,
+  pct: 75,
+  ...over,
+});
+
+describe("summariseBudgets", () => {
+  it("totals the budgeted categories and counts those over 100%", () => {
+    const summary = summariseBudgets([
+      row(),
+      row({ categoryId: "rent", budgetMinor: 1_000_00, spentMinor: 1_200_00, remainingMinor: -200_00, pct: 120 }),
+      row({ categoryId: "fun", budgetMinor: 500_00, spentMinor: 500_00, remainingMinor: 0, pct: 100 }),
+    ]);
+    expect(summary).toEqual({ budgetedMinor: 9_500_00, spentMinor: 7_700_00, remainingMinor: 1_800_00, overCount: 1 });
+  });
+
+  it("is zero without budgets", () => {
+    expect(summariseBudgets([])).toEqual({ budgetedMinor: 0, spentMinor: 0, remainingMinor: 0, overCount: 0 });
+  });
+});
+
+describe("daysLeftHint", () => {
+  it("divides what is left over the days left, today included", () => {
+    // 2026-12-14: 18 days incl. today; ₹9,000 / 18 = ₹500.
+    expect(daysLeftHint("2026-12", "2026-12-14", 9_000_00)).toBe("18 days left · ₹500/day to stay on budget");
+  });
+
+  it("rounds the daily amount down to whole paise", () => {
+    expect(daysLeftHint("2026-12", "2026-12-14", 100)).toBe("18 days left · ₹0.05/day to stay on budget");
+  });
+
+  it("says one day on the last day", () => {
+    expect(daysLeftHint("2026-12", "2026-12-31", 300_00)).toBe("1 day left · ₹300/day to stay on budget");
+  });
+
+  it("says over budget when nothing is left", () => {
+    expect(daysLeftHint("2026-12", "2026-12-14", 0)).toBe("18 days left · over budget");
+    expect(daysLeftHint("2026-12", "2026-12-14", -5_00)).toBe("18 days left · over budget");
+  });
+
+  it("is absent for a past month", () => {
+    expect(daysLeftHint("2026-11", "2026-12-14", 1_000_00)).toBeNull();
+  });
+});
+
+describe("suggestBudget", () => {
+  it("averages to whole rupees", () => {
+    expect(suggestBudget(48_000_00)).toBe(8_000_00);
+    expect(suggestBudget(100_00)).toBe(17_00);
+  });
+
+  it("is null without spend or when it rounds to nothing", () => {
+    expect(suggestBudget(0)).toBeNull();
+    expect(suggestBudget(-5)).toBeNull();
+    expect(suggestBudget(100)).toBeNull();
+    expect(suggestBudget(100, 0)).toBeNull();
+  });
+});
+
+describe("buildBudgetsView", () => {
+  const cats = [
+    category("food", { icon: "🍔" }),
+    category("snacks", { parentId: "food" }),
+    category("transport"),
+    category("rent"),
+    category("fun"),
+    category("old", { archived: true }),
+  ];
+  const resolved = resolveBudgets({
+    month: "2026-12",
+    budgets: [{ categoryId: "food", month: null, amountMinor: 8_000_00 }],
+    categories: cats,
+    spendByCategory: { food: 1_000_00, transport: 300_00, old: 50_00 },
+  });
+  const view = buildBudgetsView({
+    month: "2026-12",
+    today: "2026-12-14",
+    resolved,
+    categories: cats,
+    history: { transport: 6_000_00, rent: 60_00 },
+  });
+
+  it("carries the budgeted rows and whether the month is the current one", () => {
+    expect(view.rows.map((r) => r.categoryId)).toEqual(["food"]);
+    expect(view.isCurrentMonth).toBe(true);
+  });
+
+  it("lists spend without a budget, with the average as the suggestion, but not archived categories", () => {
+    expect(view.unbudgeted).toMatchObject([{ categoryId: "transport", spentMinor: 300_00, suggestionMinor: 1_000_00 }]);
+  });
+
+  it("lists the other active categories, suggesting only where there is history", () => {
+    expect(view.others).toEqual([
+      { categoryId: "fun", name: "fun", icon: null, suggestionMinor: null },
+      { categoryId: "rent", name: "rent", icon: null, suggestionMinor: 10_00 },
+    ]);
+  });
+
+  it("flags a past month", () => {
+    const past = buildBudgetsView({ month: "2026-11", today: "2026-12-14", resolved, categories: cats, history: {} });
+    expect(past.isCurrentMonth).toBe(false);
+  });
+});
+
+describe("applyBudgetEdit", () => {
+  it("leaves other rows alone", () => {
+    const other = row({ categoryId: "rent" });
+    expect(applyBudgetEdit(other, { categoryId: "food", scope: "default", amountMinor: 1_00 })).toBe(other);
+  });
+
+  it("changes the default and re-derives remaining and %", () => {
+    expect(applyBudgetEdit(row(), { categoryId: "food", scope: "default", amountMinor: 12_000_00 })).toMatchObject({
+      budgetMinor: 12_000_00,
+      defaultMinor: 12_000_00,
+      source: "default",
+      remainingMinor: 6_000_00,
+      pct: 50,
+    });
+  });
+
+  it("makes a month edit an override", () => {
+    expect(applyBudgetEdit(row(), { categoryId: "food", scope: "month", amountMinor: 4_000_00 })).toMatchObject({
+      budgetMinor: 4_000_00,
+      overrideMinor: 4_000_00,
+      defaultMinor: 8_000_00,
+      source: "override",
+      remainingMinor: -2_000_00,
+      pct: 150,
+    });
+  });
+
+  it("changes nothing this month for a default edit under an override", () => {
+    const overridden = row({ budgetMinor: 4_000_00, source: "override", overrideMinor: 4_000_00 });
+    expect(applyBudgetEdit(overridden, { categoryId: "food", scope: "default", amountMinor: 1_000_00 })).toMatchObject({
+      budgetMinor: 4_000_00,
+      defaultMinor: 1_000_00,
+      source: "override",
+    });
   });
 });

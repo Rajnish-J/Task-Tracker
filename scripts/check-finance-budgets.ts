@@ -6,7 +6,10 @@
 //   - budgets are refused on subcategories, income categories, archived
 //     categories and another user's categories;
 //   - an archived category keeps its budget but it is hidden;
-//   - clearing a budget that isn't there is not an error.
+//   - clearing a budget that isn't there is not an error;
+//   - the Budgets page view carries the same budgets as the Overview's loader
+//     (so the totals match), and "Avg last 6 months" averages the six months
+//     before the viewed one.
 // Works inside one temporary user (finance-budgets-<id>@example.invalid) whose
 // rows cascade away; it is deleted in `finally` even when a check fails.
 //
@@ -16,7 +19,8 @@ import { and, eq } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { financeAccounts, financeBudgets, financeCategories, financeTransactions, user } from "@/lib/db/schema";
-import { getBudgetsForUser } from "@/lib/finance/budget-queries";
+import { getBudgetsForUser, getBudgetsViewForUser } from "@/lib/finance/budget-queries";
+import { summariseBudgets } from "@/lib/finance/budgets";
 import { FinanceValidationError } from "@/lib/finance/errors";
 import { clearBudgetCore, setBudgetCore } from "@/lib/finance/mutations";
 
@@ -112,6 +116,36 @@ async function run(userId: string, strangerId: string) {
   report((await refused(travel.id))?.fieldErrors.categoryId !== undefined, "an archived category can't take a new budget");
   await clearBudgetCore(userId, { categoryId: travel.id, scope: "default", month: null });
   report((await rowCount()) === 1, "an archived category's budget can still be cleared");
+
+  // --- Page view ---------------------------------------------------------------
+  await setBudgetCore(userId, { categoryId: food.id, scope: "default", month: null, amountMinor: 9_000_00 });
+  const [travelAgain] = await db.select().from(financeCategories).where(eq(financeCategories.id, travel.id));
+  await db.update(financeCategories).set({ archivedAt: null }).where(eq(financeCategories.id, travelAgain.id));
+  // ₹6,000 of travel spread over Jun–Nov 2026 → ₹1,000 a month for December.
+  await db.insert(financeTransactions).values(
+    ["2026-06-10", "2026-08-10", "2026-11-10"].map((occurredOn) => ({
+      userId,
+      kind: "expense" as const,
+      accountId: bank.id,
+      categoryId: travel.id,
+      amountMinor: 2_000_00,
+      occurredOn,
+    })),
+  );
+  const view = await getBudgetsViewForUser(db, userId, "2026-12", "2026-12-14");
+  const overview = await getBudgetsForUser(db, userId, "2026-12");
+  report(
+    JSON.stringify(view.rows) === JSON.stringify(overview.budgets),
+    "the page's rows equal the Overview loader's budgets",
+  );
+  report(
+    summariseBudgets(view.rows).budgetedMinor === 9_000_00 && summariseBudgets(view.rows).spentMinor === 6_000_00,
+    "the summary totals ₹9,000 budgeted and ₹6,000 spent",
+  );
+  const travelOther = view.others.find((item) => item.categoryId === travel.id);
+  report(travelOther?.suggestionMinor === 1_000_00, "travel's suggestion is its 6-month average", `got ${travelOther?.suggestionMinor}`);
+  report(!view.others.some((item) => item.categoryId === snacks.id || item.categoryId === salary.id), "subcategories and income aren't offered a budget");
+  report(view.isCurrentMonth, "2026-12 is the current month on 2026-12-14");
 }
 
 async function main() {

@@ -4,8 +4,8 @@ import { and, asc, eq } from "drizzle-orm";
 import { db } from "@/lib/db";
 import { financeAccounts, financeCategories, financeSettings } from "@/lib/db/finance-schema";
 import { explainCarryForward, type CarryForwardExplanation } from "@/lib/finance/carry-forward";
-import { getBudgetsForUser } from "@/lib/finance/budget-queries";
-import type { ResolvedBudgets } from "@/lib/finance/budgets";
+import { getBudgetsForUser, getBudgetsViewForUser } from "@/lib/finance/budget-queries";
+import type { BudgetsView, ResolvedBudgets } from "@/lib/finance/budgets";
 import { clampLedgerRange, summarise, type Ledger, type MonthSummary } from "@/lib/finance/ledger";
 import {
   getAccountBalancesForUser,
@@ -156,6 +156,14 @@ export const getAccountBalances = cache(async (asOf: string): Promise<Record<str
 export const getBudgets = cache(async (month: MonthKey): Promise<ResolvedBudgets> => {
   const userId = await getFinanceUserId();
   return getBudgetsForUser(db, userId, month);
+});
+
+// The Budgets page's view of `month`: the same resolved budgets as getBudgets
+// (so the totals equal the Overview widget) plus suggestions and the
+// categories that can still take a budget.
+export const getBudgetsView = cache(async (month: MonthKey, today: string): Promise<BudgetsView> => {
+  const userId = await getFinanceUserId();
+  return getBudgetsViewForUser(db, userId, month, today);
 });
 
 // Confirm-mode recurring items due as of `today` (missed months included),
