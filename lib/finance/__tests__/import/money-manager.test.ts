@@ -79,6 +79,44 @@ describe("parseMoneyManager", () => {
 const fileB = join(process.cwd(), "lib/finance/__tests__/import/fixtures/money-manager.xlsx");
 
 describe.skipIf(!existsSync(fileB))("File B", () => {
+  it("reports each kind of bad row with its sheet and row number, and keeps the good ones", () => {
+    const { rows, errors } = parseMoneyManager(
+      book(
+        row("not a date", "Cash", "Food", "", "x", "Expense", "5"),
+        row(at(3), "Cash", "Food", "", "x", "Gift", "5"),
+        row(at(4), "Cash", "Food", "", "x", "Expense", "abc"),
+        row(at(5), "", "Food", "", "x", "Expense", "5"),
+        row(at(6), "Bank", "", "", "x", "Transfer-Out", "50"),
+        row(at(7), "Cash", "Food", "", "ok", "Expense", "5"),
+      ),
+    );
+    expect(rows.map((r) => r.description)).toEqual(["ok"]);
+    expect(errors.map((e) => [e.sheet, e.rowNumber])).toEqual([
+      ["Money Manager", 2],
+      ["Money Manager", 3],
+      ["Money Manager", 4],
+      ["Money Manager", 5],
+      ["Money Manager", 6],
+    ]);
+    expect(errors[1].message).toMatch(/Income, Expense or Transfer/);
+    expect(errors[4].message).toMatch(/other account/);
+  });
+
+  it("skips blank rows and marks a sheet without the header as not data", () => {
+    const wb: WorkbookData = {
+      sheets: [
+        { name: "Money Manager", rows: [HEADER, [], row(at(1), "Cash", "Food", "", "x", "Expense", "5")] },
+        { name: "Notes", rows: [["just", "a note"]] },
+      ],
+    };
+    const parsed = parseMoneyManager(wb);
+    expect(parsed.rows).toHaveLength(1);
+    expect(parsed.sheets).toEqual([
+      { name: "Money Manager", rowCount: 1, isData: true },
+      { name: "Notes", rowCount: 0, isData: false },
+    ]);
+  });
+
   it("208 rows: 192 expense, 14 income, 2 transfers, two accounts, no errors", async () => {
     const bytes = readFileSync(fileB);
     const workbook = await readWorkbook(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
