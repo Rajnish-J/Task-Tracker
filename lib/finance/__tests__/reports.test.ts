@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { buildMonthlyLedger } from "@/lib/finance/ledger";
 import type { MonthKey } from "@/lib/finance/month";
 import {
+  buildBalancePoints,
   buildKpis,
   buildMonthlyPoints,
   isCanonicalRange,
@@ -154,5 +155,34 @@ describe("shortMonthLabel", () => {
   it("is the month name with a two-digit year", () => {
     expect(shortMonthLabel("2026-02")).toBe("Feb 26");
     expect(shortMonthLabel("2025-12")).toBe("Dec 25");
+  });
+});
+
+describe("buildBalancePoints", () => {
+  const total = ledgerOf(
+    [
+      { month: "2026-01", income: 5_000, expense: 7_000 },
+      { month: "2026-03", income: 1_000, adjustments: -500 },
+    ],
+    "2026-01",
+    "2026-03",
+    1_000,
+  );
+
+  it("gives the closing per month, ending at today's balance", () => {
+    const { points } = buildBalancePoints(total, { a1: total }, [{ id: "a1", name: "Cash" }], []);
+    expect(points.map((p) => p.total)).toEqual([-1_000, -1_000, -500]);
+    expect(points[points.length - 1].total).toBe(buildKpis(total).balanceMinor);
+  });
+  it("adds a series per account and keeps the account's own closings", () => {
+    const { points, series } = buildBalancePoints(total, { a1: total }, [{ id: "a1", name: "Cash" }], []);
+    expect(series).toEqual([{ key: "acc0", accountId: "a1", name: "Cash" }]);
+    expect(points[0].acc0).toBe(-1_000);
+  });
+  it("attaches adjustments to their month", () => {
+    const adjustments = [{ accountId: "a1", occurredOn: "2026-03-14", amountMinor: -500 }];
+    const { points } = buildBalancePoints(total, { a1: total }, [{ id: "a1", name: "Cash" }], adjustments);
+    expect(points[0].adjustments).toEqual([]);
+    expect(points[2].adjustments).toEqual(adjustments);
   });
 });

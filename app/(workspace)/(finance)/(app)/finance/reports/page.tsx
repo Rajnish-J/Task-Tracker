@@ -3,13 +3,14 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 
 import { FinanceHeader } from "@/components/finance/finance-header";
+import { BalanceChart } from "@/components/finance/reports/balance-chart";
 import { IncomeExpenseChart } from "@/components/finance/reports/income-expense-chart";
 import { ReportFilters } from "@/components/finance/reports/report-filters";
 import { ReportKpiRow } from "@/components/finance/reports/report-kpis";
 import { getFinanceAccounts, getReportData } from "@/lib/finance/data";
 import { formatMonth } from "@/lib/finance/month";
 import { resolveAccountParam } from "@/lib/finance/months";
-import { DEFAULT_REPORT_RANGE, isCanonicalRange, parseReportRange, REPORT_SECTIONS } from "@/lib/finance/reports";
+import { buildBalancePoints, DEFAULT_REPORT_RANGE, isCanonicalRange, parseReportRange, REPORT_SECTIONS } from "@/lib/finance/reports";
 import { getHealthToday } from "@/lib/health/today";
 
 export const metadata: Metadata = { title: "Reports" };
@@ -93,7 +94,9 @@ export default async function FinanceReportsPage({ searchParams }: { searchParam
             <ReportSection id="income-expense">
               <IncomeExpenseChart points={data.points} account={accountId} />
             </ReportSection>
-            <ReportSection id="balance" />
+            <ReportSection id="balance">
+              <BalanceChart {...buildBalancePoints(data.months, data.byAccount, accounts, data.adjustments)} />
+            </ReportSection>
             <ReportSection id="categories" />
             <ReportSection id="top-spends" />
           </>

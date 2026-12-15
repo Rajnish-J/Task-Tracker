@@ -72,3 +72,26 @@ export async function getCategoryInfosForUser(executor: LedgerExecutor, userId: 
     archived: row.archivedAt !== null,
   }));
 }
+
+export type AdjustmentRow = { id: string; accountId: string; occurredOn: string; amountMinor: number };
+
+// Balance adjustments in the range (signed), oldest first: the points the
+// balance chart marks and explains.
+export async function getAdjustmentsForUser(
+  executor: LedgerExecutor,
+  userId: string,
+  { from, to, accountIds }: ReportRangeQuery,
+): Promise<AdjustmentRow[]> {
+  const conditions: (SQL | undefined)[] = [
+    eq(t.userId, userId),
+    eq(t.kind, "adjustment"),
+    between(t.occurredOn, monthBounds(from).from, monthBounds(to).to),
+  ];
+  if (accountIds) conditions.push(accountIds.length > 0 ? inArray(t.accountId, [...accountIds]) : sql`false`);
+  const rows = await executor
+    .select({ id: t.id, accountId: t.accountId, occurredOn: t.occurredOn, amountMinor: t.amountMinor })
+    .from(t)
+    .where(and(...conditions))
+    .orderBy(t.occurredOn, t.id);
+  return rows.map((row) => ({ ...row, amountMinor: toMinor(row.amountMinor) }));
+}

@@ -15,7 +15,12 @@ import {
   historyStartOf,
 } from "@/lib/finance/ledger-queries";
 import { addMonths, compareMonths, currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
-import { getCategoryInfosForUser, getCategoryMonthSumsForUser } from "@/lib/finance/report-queries";
+import {
+  getAdjustmentsForUser,
+  getCategoryInfosForUser,
+  getCategoryMonthSumsForUser,
+  type AdjustmentRow,
+} from "@/lib/finance/report-queries";
 import {
   buildKpis,
   buildMonthlyPoints,
@@ -373,6 +378,7 @@ export type ReportData = {
   byAccount: Record<string, LedgerMonth[]>;
   categorySums: CategoryMonthSum[];
   categories: CategoryInfo[];
+  adjustments: AdjustmentRow[];
   topSpends: TransactionRow[];
 };
 
@@ -389,10 +395,11 @@ export const getReportData = cache(
     if (!resolved) return null;
     const accountIds = accountId ? [accountId] : undefined;
     const request = { from: resolved.from, to: resolved.to, accountIds };
-    const [ledger, categorySums, categories, topSpends] = await Promise.all([
+    const [ledger, categorySums, categories, adjustments, topSpends] = await Promise.all([
       getLedger(request, today),
       getCategoryMonthSumsForUser(db, userId, request),
       getCategoryInfosForUser(db, userId),
+      getAdjustmentsForUser(db, userId, request),
       getTopExpensesForUser(
         db,
         userId,
@@ -409,6 +416,7 @@ export const getReportData = cache(
       byAccount: ledger.byAccount,
       categorySums,
       categories,
+      adjustments,
       topSpends,
     };
   },

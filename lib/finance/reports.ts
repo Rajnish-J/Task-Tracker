@@ -178,3 +178,44 @@ export function shortMonthLabel(month: MonthKey): string {
   const { year, month: monthNumber } = monthYear(month);
   return `${monthName(monthNumber)} ${String(year).slice(2)}`;
 }
+
+// ---------------------------------------------------------------------------
+// Balance over time (FT-REPORT-03)
+// ---------------------------------------------------------------------------
+
+export type BalanceAdjustment = { accountId: string; occurredOn: string; amountMinor: number };
+
+export type BalanceSeries = { key: string; accountId: string; name: string };
+
+// One month of the balance chart: the total closing balance, each account's
+// (under its series key) and the adjustments made in the month.
+export type BalancePoint = {
+  month: MonthKey;
+  total: number;
+  adjustments: BalanceAdjustment[];
+  [seriesKey: string]: number | string | BalanceAdjustment[];
+};
+
+// Closing balances per month, total and per account. The last point equals the
+// ledger's current balance. Series keys are `acc0`, `acc1`, … so they are safe
+// as chart keys and CSS variables.
+export function buildBalancePoints(
+  total: readonly LedgerMonth[],
+  byAccount: Readonly<Record<string, readonly LedgerMonth[]>>,
+  accounts: readonly { id: string; name: string }[],
+  adjustments: readonly BalanceAdjustment[],
+): { points: BalancePoint[]; series: BalanceSeries[] } {
+  const series = accounts
+    .filter((account) => byAccount[account.id])
+    .map((account, index) => ({ key: `acc${index}`, accountId: account.id, name: account.name }));
+  const points = total.map((month, index) => {
+    const point: BalancePoint = {
+      month: month.month,
+      total: month.closing,
+      adjustments: adjustments.filter((a) => a.occurredOn.slice(0, 7) === month.month),
+    };
+    for (const entry of series) point[entry.key] = byAccount[entry.accountId][index]?.closing ?? 0;
+    return point;
+  });
+  return { points, series };
+}
