@@ -1,0 +1,423 @@
+import { unstable_rethrow } from "next/navigation";
+import { cache } from "react";
+import { and, asc, eq } from "drizzle-orm";
+
+import { db } from "@/lib/db";
+import { financeAccounts, financeCategories, financeSettings } from "@/lib/db/finance-schema";
+import { explainCarryForward, type CarryForwardExplanation } from "@/lib/finance/carry-forward";
+import { getBudgetsForUser, getBudgetsViewForUser } from "@/lib/finance/budget-queries";
+import { hasOverBudget, type BudgetsView, type ResolvedBudgets } from "@/lib/finance/budgets";
+import { clampLedgerRange, summarise, type Ledger, type MonthSummary } from "@/lib/finance/ledger";
+import {
+  getAccountBalancesForUser,
+  getLedgerAccounts,
+  getLedgerForUser,
+  historyStartOf,
+} from "@/lib/finance/ledger-queries";
+import { addMonths, compareMonths, currentMonth, monthBounds, type MonthKey } from "@/lib/finance/month";
+import {
+  getAdjustmentsForUser,
+  getCategoryInfosForUser,
+  getCategoryMonthSumsForUser,
+  type AdjustmentRow,
+} from "@/lib/finance/report-queries";
+import {
+  buildKpis,
+  buildMonthlyPoints,
+  resolveReportRange,
+  type CategoryInfo,
+  type CategoryMonthSum,
+  type MonthlyPoint,
+  type ReportKpis,
+  type ResolvedRange,
+} from "@/lib/finance/reports";
+import type { ReportRange } from "@/lib/finance/constants";
+import type { LedgerMonth } from "@/lib/finance/ledger";
+import { generateAutoOccurrencesCore } from "@/lib/finance/mutations";
+import { getDueRecurringForUser, getRecurringPageForUser, type DueRecurring, type RecurringPage } from "@/lib/finance/recurring-queries";
+import { RECENT_DAYS, RECENT_LIMIT, usableRecent, type TransactionFormData } from "@/lib/finance/transaction-form";
+import type { TransactionCursor, TransactionFilters } from "@/lib/finance/transaction-filters";
+import {
+  getCategoryUsageForUser,
+  getRecentCombosForUser,
+  getRecentDescriptionsForUser,
+  getRecentTransactionsForUser,
+  getTopExpensesForUser,
+  getTransactionsForUser,
+  getTransactionTotalsForUser,
+  type TransactionListItem,
+  type TransactionPage,
+  type TransactionRow,
+  type TransactionTotals,
+} from "@/lib/finance/transaction-queries";
+import { addDaysIso } from "@/lib/health/dates";
+import { getFinanceUserId } from "@/lib/finance/session";
+
+export type FinanceSettings = typeof financeSettings.$inferSelect;
+export type FinanceAccount = typeof financeAccounts.$inferSelect;
+
+// Finance read layer. Every loader is scoped to the signed-in user and
+// cache()d per request, so a layout and its page share one query.
+//
+// Balances (spec 3): every page — Overview, Months, Accounts, Reports — reads
+// carried-forward, closing and balance values through getLedger /
+// getVisibleLedger / getMonthSummary / getAccountBalances, which all go
+// through the one pure builder in lib/finance/ledger.ts. Nothing is stored, so
+// an edit to an old month shows up in every later month on the next render.
+//
+// Edge rules (FT-LEDGER-03): history starts at the earliest opening or
+// transaction month; gap months carry the balance through; a negative closing
+// carries forward negative ("Overspent"); an opening date inside a month
+// applies from that month's opening; months after today's are never built,
+// and today's month is "in progress".
+
+// The user's settings row, or null before first-run setup (spec 11).
+export const getFinanceSettings = cache(async (): Promise<FinanceSettings | null> => {
+  const userId = await getFinanceUserId();
+  const settings = await db.query.financeSettings.findFirst({
+    where: eq(financeSettings.userId, userId),
+  });
+  return settings ?? null;
+});
+
+// One of the user's accounts, or null when the id doesn't exist or belongs to
+// someone else (the page answers notFound() either way).
+export const getFinanceAccount = cache(async (accountId: string): Promise<FinanceAccount | null> => {
+  const userId = await getFinanceUserId();
+  const account = await db.query.financeAccounts.findFirst({
+    where: and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)),
+  });
+  return account ?? null;
+});
+
+// Every account of the user, archived ones included, in the user's order.
+export const getFinanceAccounts = cache(async (): Promise<FinanceAccount[]> => {
+  const userId = await getFinanceUserId();
+  return db.query.financeAccounts.findMany({
+    where: eq(financeAccounts.userId, userId),
+    orderBy: [asc(financeAccounts.sortOrder), asc(financeAccounts.name)],
+  });
+});
+
+// Each account's earliest transaction date (either side), for the opening-date
+// rule on the Accounts pages. Accounts with no transactions map to null.
+export const getAccountFirstActivity = cache(async (): Promise<Record<string, string | null>> => {
+  const userId = await getFinanceUserId();
+  const accounts = await getLedgerAccounts(db, userId);
+  return Object.fromEntries(accounts.map((account) => [account.accountId, account.firstActivityOn]));
+});
+
+// cache() keys on argument identity, so the ledger loader takes primitives:
+// the account filter is a sorted, comma-joined string, "*" for every account.
+const ALL_ACCOUNTS = "*";
+
+const getLedgerCached = cache(
+  async (from: MonthKey, to: MonthKey, accountKey: string, thisMonth: MonthKey): Promise<Ledger> => {
+    const userId = await getFinanceUserId();
+    const accountIds =
+      accountKey === ALL_ACCOUNTS ? undefined : accountKey === "" ? [] : accountKey.split(",");
+    return getLedgerForUser(db, userId, { from, to, accountIds, currentMonth: thisMonth });
+  },
+);
+
+export type LedgerRequest = { from: MonthKey; to: MonthKey; accountIds?: readonly string[] };
+
+// The carry-forward ledger for [from, to], per account and in total. Months
+// after today's month are dropped and today's month is flagged in progress.
+// Archived accounts are included unless accountIds leaves them out.
+export function getLedger(range: LedgerRequest, today: string): Promise<Ledger> {
+  const accountKey = range.accountIds ? [...new Set(range.accountIds)].sort().join(",") : ALL_ACCOUNTS;
+  return getLedgerCached(range.from, range.to, accountKey, currentMonth(today));
+}
+
+// The first month of the user's history (earliest opening or transaction), or
+// null before there is any.
+export const getLedgerStart = cache(async (): Promise<MonthKey | null> => {
+  const userId = await getFinanceUserId();
+  return historyStartOf(await getLedgerAccounts(db, userId));
+});
+
+// The ledger clamped to what a page may show: from the start of history to
+// the current month. Null when the user has no history in the range.
+export async function getVisibleLedger(
+  range: LedgerRequest,
+  today: string,
+): Promise<{ from: MonthKey; to: MonthKey; ledger: Ledger } | null> {
+  const clamped = clampLedgerRange(range, { start: await getLedgerStart(), currentMonth: currentMonth(today) });
+  if (!clamped) return null;
+  const ledger = await getLedger({ ...clamped, accountIds: range.accountIds }, today);
+  return { ...clamped, ledger };
+}
+
+export type MonthSummaries = { total: MonthSummary; byAccount: Record<string, MonthSummary> };
+
+// One month in the UI's words (Carried forward, Available, Spent, Remaining),
+// in total and per account. Used by Overview and Months. Null for a month
+// after the current one.
+export const getMonthSummary = cache(async (month: MonthKey, today: string): Promise<MonthSummaries | null> => {
+  const ledger = await getLedger({ from: month, to: month }, today);
+  if (ledger.total.length === 0) return null;
+  const byAccount: Record<string, MonthSummary> = {};
+  for (const [accountId, months] of Object.entries(ledger.byAccount)) {
+    byAccount[accountId] = summarise(months[0]);
+  }
+  return { total: summarise(ledger.total[0]), byAccount };
+});
+
+// Each account's balance at the end of `asOf` (YYYY-MM-DD; pages pass the
+// user's today).
+export const getAccountBalances = cache(async (asOf: string): Promise<Record<string, number>> => {
+  const userId = await getFinanceUserId();
+  return getAccountBalancesForUser(db, userId, asOf);
+});
+
+// The month's effective budget per top-level expense category (the month's
+// override, else the default) with its spend, plus spend that has no budget.
+// Shared by Overview and Budgets (spec 8).
+export const getBudgets = cache(async (month: MonthKey): Promise<ResolvedBudgets> => {
+  const userId = await getFinanceUserId();
+  return getBudgetsForUser(db, userId, month);
+});
+
+// The Budgets page's view of `month`: the same resolved budgets as getBudgets
+// (so the totals equal the Overview widget) plus suggestions and the
+// categories that can still take a budget.
+export const getBudgetsView = cache(async (month: MonthKey, today: string): Promise<BudgetsView> => {
+  const userId = await getFinanceUserId();
+  return getBudgetsViewForUser(db, userId, month, today);
+});
+
+// Confirm-mode recurring items due as of `today` (missed months included),
+// and how many rules the user has.
+export const getDueRecurring = cache(async (today: string): Promise<DueRecurring> => {
+  const userId = await getFinanceUserId();
+  return getDueRecurringForUser(db, userId, today);
+});
+
+// Posts what the user's auto-mode rules have come due since the last visit
+// (spec 9 FT-RECUR-02). Lazy, idempotent and never fatal: a failure is logged
+// and the page renders without it.
+export const runAutoRecurring = cache(async (today: string): Promise<number> => {
+  try {
+    const userId = await getFinanceUserId();
+    return await generateAutoOccurrencesCore(userId, today);
+  } catch (error) {
+    console.error("[finance] auto recurring generation failed", error);
+    return 0;
+  }
+});
+
+// The Recurring page: rules with status and next due date, what is due, what
+// is coming in 30 days and the monthly commitment (spec 9 FT-RECUR-03).
+export const getRecurringPage = cache(async (today: string): Promise<RecurringPage> => {
+  const userId = await getFinanceUserId();
+  return getRecurringPageForUser(db, userId, today);
+});
+
+// The month's latest `limit` transactions, newest first.
+export const getRecentTransactions = cache(async (month: MonthKey, limit: number): Promise<TransactionListItem[]> => {
+  const userId = await getFinanceUserId();
+  return getRecentTransactionsForUser(db, userId, month, limit);
+});
+
+const USAGE_DAYS = 90;
+const DESCRIPTION_SUGGESTIONS = 300;
+
+// Everything the add / edit transaction dialog offers, loaded once per request
+// for the whole finance layout: the user's accounts and categories (archived
+// ones flagged), how often each category was used in the last 90 days, and
+// recent descriptions for the autocomplete.
+export const getTransactionFormData = cache(async (today: string): Promise<TransactionFormData> => {
+  const userId = await getFinanceUserId();
+  const [accounts, categories, settings, usage, descriptions, recent, budgets] = await Promise.all([
+    getFinanceAccounts(),
+    db.query.financeCategories.findMany({
+      where: eq(financeCategories.userId, userId),
+      orderBy: [asc(financeCategories.sortOrder), asc(financeCategories.name)],
+    }),
+    getFinanceSettings(),
+    getCategoryUsageForUser(db, userId, addDaysIso(today, -USAGE_DAYS)),
+    getRecentDescriptionsForUser(db, userId, DESCRIPTION_SUGGESTIONS),
+    // A few extra so archived categories can be dropped and 6 still remain.
+    getRecentCombosForUser(db, userId, addDaysIso(today, -RECENT_DAYS), RECENT_LIMIT * 3),
+    getBudgets(currentMonth(today)),
+  ]);
+  const formCategories = categories.map((category) => ({
+    id: category.id,
+    kind: category.kind as "income" | "expense",
+    parentId: category.parentId,
+    name: category.name,
+    icon: category.icon,
+    archived: category.archivedAt !== null,
+  }));
+  return {
+    accounts: accounts.map((account) => ({ id: account.id, name: account.name, archived: account.archivedAt !== null })),
+    categories: formCategories,
+    usage,
+    descriptions,
+    recent: usableRecent(recent, formCategories).slice(0, RECENT_LIMIT),
+    defaultAccountId: settings?.defaultAccountId ?? null,
+    budgets: {
+      month: currentMonth(today),
+      byCategory: Object.fromEntries(
+        budgets.budgets.map((budget) => [
+          budget.categoryId,
+          { budgetMinor: budget.budgetMinor, spentMinor: budget.spentMinor },
+        ]),
+      ),
+    },
+  };
+});
+
+// Whether any budget is over 100% this month, for the rail and dock dot. Never
+// throws: a failed read just shows no dot.
+export const getHasOverBudget = cache(async (today: string): Promise<boolean> => {
+  try {
+    return hasOverBudget((await getBudgets(currentMonth(today))).budgets);
+  } catch (error) {
+    unstable_rethrow(error);
+    console.error("[finance] over-budget flag failed", error);
+    return false;
+  }
+});
+
+// The Transactions page: the first page of rows matching the filters, and the
+// totals over all of them.
+export async function getTransactionsPage(
+  filters: TransactionFilters,
+  cursor?: TransactionCursor | null,
+): Promise<TransactionPage> {
+  const userId = await getFinanceUserId();
+  return getTransactionsForUser(db, userId, filters, cursor);
+}
+
+export async function getTransactionTotals(filters: TransactionFilters): Promise<TransactionTotals> {
+  const userId = await getFinanceUserId();
+  return getTransactionTotalsForUser(db, userId, filters);
+}
+
+// A statement lists the whole month in one go (no paging): a month holds a few
+// hundred rows at most. Newest first, like the Transactions page; an account
+// scopes it to rows on either side of that account.
+const STATEMENT_ROW_LIMIT = 10_000;
+
+export async function getMonthStatementRows(month: MonthKey, accountId: string | null): Promise<TransactionRow[]> {
+  const userId = await getFinanceUserId();
+  const { from, to } = monthBounds(month);
+  const { rows } = await getTransactionsForUser(
+    db,
+    userId,
+    { from, to, month, isCustomRange: false, kinds: [], accountIds: accountId ? [accountId] : [], categoryIds: [], q: "" },
+    null,
+    STATEMENT_ROW_LIMIT,
+  );
+  return rows;
+}
+
+// What makes up the carried-forward figure of `month` (FT-MONTH-03): the
+// previous month's equation, per-account shares, opening balances that begin
+// here and the previous month's adjustments. Null for a month outside history.
+export async function getCarryForwardExplanation(month: MonthKey, today: string): Promise<CarryForwardExplanation | null> {
+  const userId = await getFinanceUserId();
+  const start = await getLedgerStart();
+  if (!start || compareMonths(month, start) < 0 || compareMonths(month, currentMonth(today)) > 0) return null;
+
+  const previousMonth = compareMonths(month, start) === 0 ? null : addMonths(month, -1);
+  const [ledger, accounts, adjustmentRows] = await Promise.all([
+    getLedger({ from: previousMonth ?? month, to: month }, today),
+    getLedgerAccounts(db, userId),
+    previousMonth
+      ? (() => {
+          const { from, to } = monthBounds(previousMonth);
+          return getTransactionsForUser(
+            db,
+            userId,
+            { from, to, month: previousMonth, isCustomRange: false, kinds: ["adjustment"], accountIds: [], categoryIds: [], q: "" },
+            null,
+            500,
+          ).then((page) => page.rows);
+        })()
+      : Promise.resolve([]),
+  ]);
+
+  const last = ledger.total.length - 1;
+  const accountOpenings: Record<string, number> = {};
+  for (const [accountId, months] of Object.entries(ledger.byAccount)) accountOpenings[accountId] = months[last].opening;
+
+  return explainCarryForward({
+    month,
+    previous: previousMonth ? ledger.total[0] : null,
+    current: ledger.total[last],
+    accountOpenings,
+    accounts: accounts.map((account) => ({
+      id: account.accountId,
+      name: account.name,
+      archived: account.archived,
+      openingMonth: account.openingMonth,
+      openingDate: account.openingDate,
+      openingBalanceMinor: account.openingBalanceMinor,
+    })),
+    adjustments: adjustmentRows
+      .map((row) => ({ date: row.occurredOn, amountMinor: row.amountMinor, accountName: row.accountName }))
+      .sort((a, b) => a.date.localeCompare(b.date)),
+  });
+}
+
+// ---------------------------------------------------------------------------
+// The Reports page (spec 10)
+// ---------------------------------------------------------------------------
+
+export type ReportData = {
+  range: ReportRange;
+  resolved: ResolvedRange;
+  kpis: ReportKpis;
+  // The total chain over the range, oldest first, gap months included.
+  months: LedgerMonth[];
+  points: MonthlyPoint[];
+  // Per account, for the balance chart (just the one account when filtered).
+  byAccount: Record<string, LedgerMonth[]>;
+  categorySums: CategoryMonthSum[];
+  categories: CategoryInfo[];
+  adjustments: AdjustmentRow[];
+  topSpends: TransactionRow[];
+};
+
+export const TOP_SPENDS_LIMIT = 10;
+
+// Everything the Reports page draws, in one Promise.all after the range is
+// known: the ledger over the range, the category totals per month and the top
+// spends. Null when the user has no history yet.
+export const getReportData = cache(
+  async (range: ReportRange, accountId: string | null, today: string): Promise<ReportData | null> => {
+    const userId = await getFinanceUserId();
+    const thisMonth = currentMonth(today);
+    const resolved = resolveReportRange(range, thisMonth, await getLedgerStart());
+    if (!resolved) return null;
+    const accountIds = accountId ? [accountId] : undefined;
+    const request = { from: resolved.from, to: resolved.to, accountIds };
+    const [ledger, categorySums, categories, adjustments, topSpends] = await Promise.all([
+      getLedger(request, today),
+      getCategoryMonthSumsForUser(db, userId, request),
+      getCategoryInfosForUser(db, userId),
+      getAdjustmentsForUser(db, userId, request),
+      getTopExpensesForUser(
+        db,
+        userId,
+        { from: monthBounds(resolved.from).from, to: monthBounds(resolved.to).to, accountIds },
+        TOP_SPENDS_LIMIT,
+      ),
+    ]);
+    return {
+      range,
+      resolved,
+      kpis: buildKpis(ledger.total),
+      months: ledger.total,
+      points: buildMonthlyPoints(ledger.total),
+      byAccount: ledger.byAccount,
+      categorySums,
+      categories,
+      adjustments,
+      topSpends,
+    };
+  },
+);

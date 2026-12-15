@@ -291,3 +291,14 @@ A pass over every page and flow before the module ships.
 - [ ] Ownership tests pass.
 - [ ] The automated suites and the manual matrix are complete.
 - [ ] The import numbers in FT-IMPORT-09 are confirmed on the dev DB.
+
+## Implementation notes
+
+Built on `feat/finance-validation-and-quality`, one commit per sub-issue.
+
+- **FT-VALID-01:** the shared primitives (`moneySchema`, `isoDateSchema`, `monthSchema`, `idSchema`, `nameSchema`, `descriptionSchema`) are exported from `lib/finance/schemas.ts`; `importDecisionsSchema` is re-exported there. `monthSchema` gives the app's month key (`YYYY-MM`), not `YYYY-MM-01`.
+- **FT-VALID-02:** `lib/finance/rules.ts` holds the context rules as plain functions over loaded rows. The mutation layer calls them in the same transaction as the write. `getFinanceToday` is in `lib/finance/today.ts`.
+- **FT-VALID-03:** `ownership.test.ts` is the static guard. The two-user test is `integration/ownership.test.ts` and needs `TEST_DATABASE_URL`.
+- **FT-VALID-04:** codes keep health's lowercase style: `invalid` (VALIDATION), `not_found`, `archived`, `in_use`, `conflict`, `import_file`, `import_changed`, `undo_expired`. `mapDatabaseError` covers 23001, 23503, 23505 and 23514.
+- **FT-VALID-05:** the spec's `classify.test.ts` is `import/checkpoints.test.ts` plus `import/plan.test.ts`; `modules.test.ts` is `lib/__tests__/modules.test.ts`.
+- **FT-VALID-06:** the matrix is [`spec/qa/finance-qa-matrix.md`](../qa/finance-qa-matrix.md). Automated gates are recorded; the browser, performance and dev-DB rows are still to run.
