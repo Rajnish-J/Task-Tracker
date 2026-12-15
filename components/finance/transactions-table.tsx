@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createColumnHelper, flexRender, getCoreRowModel, useReactTable } from "@tanstack/react-table";
-import { Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, MoreHorizontal, Pencil, Repeat, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { loadMoreTransactions } from "@/app/finance-actions";
@@ -15,6 +15,7 @@ import {
   rowLabel,
 } from "@/components/finance/transaction-row-parts";
 import { useFinanceShell } from "@/components/finance/finance-shell-context";
+import { useRuleDialog } from "@/components/finance/recurring/rule-dialog-provider";
 import { useTransactionDialog } from "@/components/finance/transaction-dialog-provider";
 import { TransactionsBulkBar } from "@/components/finance/transactions-bulk-bar";
 import { useDeleteTransactions } from "@/components/finance/use-delete-transactions";
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { selectionRange } from "@/lib/finance/bulk-selection";
+import { startMonthFromTransaction } from "@/lib/finance/recurring";
 import { formatMoney } from "@/lib/finance/money";
 import { formatDayMonth } from "@/lib/finance/month";
 import { minorToInput } from "@/lib/finance/transaction-form";
@@ -145,6 +147,26 @@ export function TransactionsTable({
     [openAdd, today],
   );
 
+  // Make recurring: the rule dialog prefilled from the row, on its day of month.
+  const { openCreate: openRule } = useRuleDialog();
+  const makeRecurring = React.useCallback(
+    (row: TransactionRow) => {
+      if (row.kind === "adjustment") return;
+      openRule({
+        kind: row.kind,
+        amount: minorToInput(row.amountMinor),
+        accountId: row.accountId,
+        toAccountId: row.toAccountId ?? "",
+        categoryId: row.categoryId ?? "",
+        subcategoryId: row.subcategoryId ?? "",
+        description: row.description ?? "",
+        dayOfMonth: String(Number(row.occurredOn.slice(8))),
+        startMonth: startMonthFromTransaction(row.occurredOn, today),
+      });
+    },
+    [openRule, today],
+  );
+
   const removeRow = React.useCallback(
     (row: TransactionRow) => {
       void remove([{ id: row.id, label: rowLabel(row), amountMinor: row.amountMinor }]);
@@ -208,12 +230,12 @@ export function TransactionsTable({
               id: "actions",
               header: () => <span className="sr-only">Actions</span>,
               cell: ({ row }) => (
-                <RowMenu row={row.original} onEdit={openEdit} onDuplicate={duplicateRow} onDelete={removeRow} />
+                <RowMenu row={row.original} onEdit={openEdit} onDuplicate={duplicateRow} onRecurring={makeRecurring} onDelete={removeRow} />
               ),
             }),
           ]),
     ],
-    [readOnly, allSelected, someSelected, rows, selected, toggle, rememberShift, openEdit, duplicateRow, removeRow],
+    [readOnly, allSelected, someSelected, rows, selected, toggle, rememberShift, openEdit, duplicateRow, makeRecurring, removeRow],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Table's hook can't be memoised by the compiler; its results aren't passed to memoised children.
@@ -363,7 +385,7 @@ export function TransactionsTable({
                   <Amount row={row} className="text-sm" />
                   {readOnly ? null : (
                     <span onClick={stopRowClick} className="flex">
-                      <RowMenu row={row} onEdit={openEdit} onDuplicate={duplicateRow} onDelete={removeRow} />
+                      <RowMenu row={row} onEdit={openEdit} onDuplicate={duplicateRow} onRecurring={makeRecurring} onDelete={removeRow} />
                     </span>
                   )}
                 </li>
@@ -382,17 +404,19 @@ export function TransactionsTable({
   );
 }
 
-// The row's ⋯ menu: Edit, Duplicate and Delete. ("Make recurring" arrives with
-// the recurring rules, FT-RECUR-01.) Balance adjustments can't be duplicated.
+// The row's ⋯ menu: Edit, Duplicate, Make recurring and Delete. Balance
+// adjustments can be neither duplicated nor made recurring.
 function RowMenu({
   row,
   onEdit,
   onDuplicate,
+  onRecurring,
   onDelete,
 }: {
   row: TransactionRow;
   onEdit: (row: TransactionRow) => void;
   onDuplicate: (row: TransactionRow) => void;
+  onRecurring: (row: TransactionRow) => void;
   onDelete: (row: TransactionRow) => void;
 }) {
   return (
@@ -403,7 +427,7 @@ function RowMenu({
       >
         <MoreHorizontal className="size-4" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-40">
+      <DropdownMenuContent align="end" className="w-44">
         <DropdownMenuItem onClick={() => onEdit(row)}>
           <Pencil />
           Edit
@@ -412,6 +436,12 @@ function RowMenu({
           <DropdownMenuItem onClick={() => onDuplicate(row)}>
             <Copy />
             Duplicate
+          </DropdownMenuItem>
+        )}
+        {row.kind === "adjustment" ? null : (
+          <DropdownMenuItem onClick={() => onRecurring(row)}>
+            <Repeat />
+            Make recurring
           </DropdownMenuItem>
         )}
         <DropdownMenuItem variant="destructive" onClick={() => onDelete(row)}>

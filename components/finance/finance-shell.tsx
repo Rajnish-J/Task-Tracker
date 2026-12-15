@@ -1,6 +1,7 @@
 import { FinanceBottomNav } from "@/components/finance/finance-bottom-nav";
 import { FinanceRail } from "@/components/finance/finance-rail";
 import { FinanceShellProvider, type FinanceShellUser } from "@/components/finance/finance-shell-context";
+import { RuleDialogProvider } from "@/components/finance/recurring/rule-dialog-provider";
 import { TransactionDialogProvider } from "@/components/finance/transaction-dialog-provider";
 import { GlowBackdrop } from "@/components/glow-backdrop";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -35,6 +36,7 @@ export function FinanceShell({
   return (
     <FinanceShellProvider user={user} unreadCount={unreadCount} today={today} overBudget={overBudget}>
       <TransactionDialogProvider data={formData}>
+      <RuleDialogProvider>
       <SidebarProvider defaultOpen={defaultRailOpen} className="relative isolate flex-col bg-background">
         <GlowBackdrop tone="finance" />
         <FinanceRail className="peer fixed left-4 top-4 z-40 hidden h-[calc(100svh-2rem)] md:flex print:hidden" />
@@ -51,6 +53,7 @@ export function FinanceShell({
         </div>
         <FinanceBottomNav className="print:hidden" />
       </SidebarProvider>
+      </RuleDialogProvider>
       </TransactionDialogProvider>
     </FinanceShellProvider>
   );

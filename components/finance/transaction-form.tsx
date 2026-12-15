@@ -611,7 +611,7 @@ export function TransactionForm({
   );
 }
 
-function FieldError({ id, message }: { id: string; message?: string }) {
+export function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null;
   return (
     <p id={id} className="text-sm text-destructive">
@@ -620,7 +620,7 @@ function FieldError({ id, message }: { id: string; message?: string }) {
   );
 }
 
-function Chip({
+export function Chip({
   selected,
   size = "md",
   className,
@@ -643,7 +643,7 @@ function Chip({
   );
 }
 
-function AccountSelect({
+export function AccountSelect({
   id,
   label,
   items,

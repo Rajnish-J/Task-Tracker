@@ -16,6 +16,11 @@ import {
   clearBudgetCore,
   copyBudgetsFromPreviousMonthCore,
   createAccountCore,
+  createRuleCore,
+  deleteRuleCore,
+  pauseRuleCore,
+  resumeRuleCore,
+  updateRuleCore,
   deleteAccountCore,
   moveAccountTransactionsCore,
   unarchiveAccountCore,
@@ -52,6 +57,10 @@ import {
   occurrenceSchema,
   postOccurrenceSchema,
   promoteBudgetsSchema,
+  recurringRuleSchema,
+  ruleTargetSchema,
+  toRuleInput,
+  updateRecurringRuleSchema,
   reconcilePreviewSchema,
   reconcileSchema,
   reorderAccountsSchema,
@@ -170,6 +179,83 @@ export async function skipOccurrence(input: { ruleId: string; month: string }): 
   } catch (error) {
     return fromMutationError(error);
   }
+}
+
+// ---------------------------------------------------------------------------
+// Recurring rules (spec 9 FT-RECUR-01)
+// ---------------------------------------------------------------------------
+
+// Raw form values: the amount is the text the person typed, the months are
+// "YYYY-MM" and the day is a number or its text.
+export type RuleFormInput = {
+  kind: string;
+  amount: string;
+  accountId?: string;
+  toAccountId?: string;
+  categoryId?: string;
+  subcategoryId?: string;
+  description?: string;
+  dayOfMonth: number | string;
+  startMonth: string;
+  endMonth?: string | null;
+  mode: string;
+};
+
+export async function createRule(input: RuleFormInput): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const today = await getHealthToday();
+  const parsed = recurringRuleSchema(today).safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await createRuleCore(userId, toRuleInput(parsed.data));
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function updateRule(input: RuleFormInput & { id: string }): Promise<FinanceActionResult<{ id: string }>> {
+  const userId = await getFinanceUserId();
+  const today = await getHealthToday();
+  const parsed = updateRecurringRuleSchema(today).safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    const result = await updateRuleCore(userId, toRuleInput(parsed.data));
+    revalidateFinance();
+    return { ok: true, data: result };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+async function ruleAction(
+  input: { id: string },
+  run: (userId: string, values: { id: string }, today: string) => Promise<void>,
+): Promise<FinanceActionResult> {
+  const userId = await getFinanceUserId();
+  const today = await getHealthToday();
+  const parsed = ruleTargetSchema.safeParse(input);
+  if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
+  try {
+    await run(userId, parsed.data, today);
+    revalidateFinance();
+    return { ok: true, data: undefined };
+  } catch (error) {
+    return fromMutationError(error);
+  }
+}
+
+export async function pauseRule(input: { id: string }): Promise<FinanceActionResult> {
+  return ruleAction(input, (userId, values) => pauseRuleCore(userId, values));
+}
+
+export async function resumeRule(input: { id: string }): Promise<FinanceActionResult> {
+  return ruleAction(input, resumeRuleCore);
+}
+
+export async function deleteRule(input: { id: string }): Promise<FinanceActionResult> {
+  return ruleAction(input, (userId, values) => deleteRuleCore(userId, values));
 }
 
 // ---------------------------------------------------------------------------
