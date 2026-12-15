@@ -220,7 +220,7 @@ async function insertRuleTransaction(
   await tx
     .update(financeRecurringOccurrences)
     .set({ transactionId: inserted.id })
-    .where(eq(financeRecurringOccurrences.id, occurrenceId));
+    .where(and(eq(financeRecurringOccurrences.id, occurrenceId), eq(financeRecurringOccurrences.userId, userId)));
   return inserted.id;
 }
 
@@ -379,7 +379,7 @@ export async function pauseRuleCore(userId: string, values: RuleTargetValues): P
     await tx
       .update(financeRecurringRules)
       .set({ pausedAt: new Date() })
-      .where(eq(financeRecurringRules.id, rule.id));
+      .where(and(eq(financeRecurringRules.id, rule.id), eq(financeRecurringRules.userId, userId)));
   });
 }
 
@@ -396,7 +396,7 @@ export async function resumeRuleCore(userId: string, values: RuleTargetValues, t
     await tx
       .update(financeRecurringRules)
       .set({ pausedAt: null, startMonth })
-      .where(eq(financeRecurringRules.id, rule.id));
+      .where(and(eq(financeRecurringRules.id, rule.id), eq(financeRecurringRules.userId, userId)));
   });
 }
 
@@ -406,7 +406,7 @@ export async function deleteRuleCore(userId: string, values: RuleTargetValues): 
   await db.transaction(async (tx) => {
     await lockUserLedger(tx, userId);
     const rule = await loadRule(tx, userId, values.id);
-    await tx.delete(financeRecurringRules).where(eq(financeRecurringRules.id, rule.id));
+    await tx.delete(financeRecurringRules).where(and(eq(financeRecurringRules.id, rule.id), eq(financeRecurringRules.userId, userId)));
   });
 }
 
@@ -542,7 +542,7 @@ export async function updateTransactionCore(
       await tx
         .update(financeTransactions)
         .set({ ...next, importFingerprint: null })
-        .where(eq(financeTransactions.id, existing.id));
+        .where(and(eq(financeTransactions.id, existing.id), eq(financeTransactions.userId, userId)));
       return { id: existing.id, changed: true };
     }
 
@@ -561,7 +561,7 @@ export async function updateTransactionCore(
     await tx
       .update(financeTransactions)
       .set({ ...next, importFingerprint: null })
-      .where(eq(financeTransactions.id, existing.id));
+      .where(and(eq(financeTransactions.id, existing.id), eq(financeTransactions.userId, userId)));
     return { id: existing.id, changed: true };
   });
 }
@@ -934,7 +934,7 @@ export async function archiveAccountCore(userId: string, accountId: string): Pro
     await lockUserLedger(tx, userId);
     const account = await loadOwnAccount(tx, userId, accountId);
     if (account.archivedAt) return;
-    await tx.update(financeAccounts).set({ archivedAt: new Date() }).where(eq(financeAccounts.id, accountId));
+    await tx.update(financeAccounts).set({ archivedAt: new Date() }).where(and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)));
     await tx
       .update(financeSettings)
       .set({ defaultAccountId: null })
