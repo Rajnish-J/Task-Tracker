@@ -247,8 +247,8 @@ export function MonthStatement({
 }
 
 // Add (dated in this month), Export and Print. Print hides the app chrome via
-// the print: classes in the shell. Export arrives with the Settings export
-// (FT-SET-05), so the button is present but disabled until then.
+// the print: classes in the shell. Export downloads this month as Excel
+// (FT-SET-05).
 export function StatementActions({ month }: { month: MonthKey }) {
   const { openAdd } = useTransactionDialog();
   const { today } = useFinanceShell();
@@ -259,8 +259,8 @@ export function StatementActions({ month }: { month: MonthKey }) {
       </Button>
       <Button
         variant="outline"
-        disabled
-        title="Month export arrives with Settings export (spec 11)"
+        nativeButton={false}
+        render={<a href={`/finance/settings/export?format=xlsx&from=${month}&to=${month}`} download />}
       >
         Export this month
       </Button>

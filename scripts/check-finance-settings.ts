@@ -16,6 +16,9 @@ import {
   financeTransactions,
   user,
 } from "@/lib/db/schema";
+import ExcelJS from "exceljs";
+
+import { buildFinanceWorkbook, getExportRows } from "@/lib/finance/export";
 import { getLedgerForUser } from "@/lib/finance/ledger-queries";
 import { DEFAULT_CATEGORIES, categoryKey } from "@/lib/finance/default-categories";
 import { FinanceValidationError } from "@/lib/finance/errors";
@@ -135,7 +138,7 @@ async function settingsSection(userId: string, otherUserId: string) {
   report(!updateSettingsSchema.safeParse({ defaultAccountId: "" }).success, "an empty default account is invalid");
 
   // --- Delete all: only this user's finance rows, in one go ---------------------
-  const [category] = await db.select().from(financeCategories).where(eq(financeCategories.userId, userId)).limit(1);
+  const category = (await db.select().from(financeCategories).where(eq(financeCategories.userId, userId))).find((row) => row.kind === "expense" && row.parentId === null)!;
   await createTransactionCore(userId, {
     kind: "expense",
     accountId: bank.id,
@@ -311,12 +314,77 @@ async function mergeSection(userId: string) {
   report((await all()).filter((row) => row.id === travel.id || row.parentId === travel.id).every((row) => row.archivedAt === null), "restoring brings the category and its subcategories back");
 }
 
+async function exportSection(userId: string) {
+  const CURRENT = "2026-12";
+  const accounts = await db.select().from(financeAccounts).where(eq(financeAccounts.userId, userId));
+  const bank = accounts.find((account) => account.name === "Bank")!;
+  const cash = accounts[0].id === bank.id ? (accounts[1] ?? null) : accounts[0];
+  const cashAccount =
+    cash ?? (await db.insert(financeAccounts).values({ userId, name: "Cash", nameNormalized: "cash", type: "cash" }).returning())[0];
+  const food = (await db.select().from(financeCategories).where(eq(financeCategories.userId, userId))).find((row) => row.kind === "expense" && row.parentId === null && row.archivedAt === null)!;
+  await createTransactionCore(userId, { kind: "transfer", accountId: bank.id, toAccountId: cashAccount.id, amountMinor: 500_00, occurredOn: "2026-11-10", description: "Cash conversion" });
+  await createTransactionCore(userId, { kind: "income", accountId: bank.id, occurredOn: "2026-10-31", amountMinor: 70_792_00, categoryId: (await db.select().from(financeCategories).where(eq(financeCategories.userId, userId))).find((row) => row.kind === "income")!.id, description: "=SUM(A1)" });
+  await createTransactionCore(userId, { kind: "expense", accountId: cashAccount.id, occurredOn: "2026-11-11", amountMinor: 17_50, categoryId: food.id, description: "Tea, with comma" });
+
+  const range = { from: "2026-10" as const, to: CURRENT as "2026-12" };
+  const rows = await getExportRows(db, userId, range);
+  const all = await db.select().from(financeTransactions).where(eq(financeTransactions.userId, userId));
+  report(rows.length === all.length, "the export holds every transaction in range", `${rows.length} rows`);
+  report(rows.every((row, index) => index === 0 || rows[index - 1].date <= row.date), "…oldest first");
+  const transfer = rows.find((row) => row.kind === "transfer");
+  report(transfer?.account === "Bank" && transfer.toAccount === "Cash", "a transfer carries both account names");
+
+  const filtered = await getExportRows(db, userId, { ...range, accountIds: [cashAccount.id] });
+  report(filtered.length === 2 && filtered.every((row) => row.account === "Cash" || row.toAccount === "Cash"), "the account filter keeps rows on either side of a transfer", `${filtered.length} rows`);
+  const none = await getExportRows(db, userId, { ...range, accountIds: [] });
+  report(none.length === 0, "an empty account list exports nothing");
+  const other = await getExportRows(db, `finance-settings-nobody-${createId()}`, range);
+  report(other.length === 0, "another user's export is empty");
+
+  // --- The workbook ---------------------------------------------------------------
+  const started = Date.now();
+  const buffer = await buildFinanceWorkbook(db, userId, range, CURRENT);
+  const elapsed = Date.now() - started;
+  const book = new ExcelJS.Workbook();
+  await book.xlsx.load(buffer as ArrayBuffer);
+  const names = book.worksheets.map((sheet) => sheet.name);
+  report(names[0] === "Summary" && names.at(-1) === "All transactions", "the workbook starts with Summary and ends with All transactions", names.join(" | "));
+  const monthsWithRows = new Set(rows.map((row) => row.date.slice(0, 7)));
+  report(names.length - 2 === monthsWithRows.size && names.includes("Oct 2026") && names.includes("Nov 2026"), "one sheet per month that has transactions", names.join(" | "));
+  report(new Set(names.map((name) => name.toLowerCase())).size === names.length && names.every((name) => name.length <= 31), "sheet names are unique and at most 31 characters");
+
+  const ledger = await getLedgerForUser(db, userId, { ...range, currentMonth: CURRENT });
+  const summary = book.getWorksheet("Summary")!;
+  const header = (summary.getRow(1).values as unknown[]).slice(1);
+  report(header.join("|") === "Month|Carried forward|Income|Expense|Adjustments|Remaining (closing)", "Summary has the agreed columns", header.join("|"));
+  const summaryRows = ledger.total.map((month, index) => {
+    const row = summary.getRow(index + 2);
+    return { month: String(row.getCell(1).value), closing: Math.round(Number(row.getCell(6).value) * 100), opening: Math.round(Number(row.getCell(2).value) * 100) };
+  });
+  report(
+    summaryRows.every((row, index) => row.month === ledger.total[index].month && row.closing === ledger.total[index].closing && row.opening === ledger.total[index].opening),
+    "Summary's carried forward and Remaining equal the Months page for every month",
+  );
+
+  const nov = book.getWorksheet("Nov 2026")!;
+  const novHeader = (nov.getRow(1).values as unknown[]).slice(1);
+  report(novHeader.join("|") === "Date|Type|Account|Category|Sub Category|Description|Amount", "month sheets have the agreed columns", novHeader.join("|"));
+  const novRows = Array.from({ length: nov.rowCount - 1 }, (_, index) => nov.getRow(index + 2));
+  report(novRows.some((row) => row.getCell(2).value === "Transfer" && row.getCell(3).value === "Bank → Cash"), "a transfer shows as Transfer with Bank → Cash");
+  const tea = novRows.find((row) => row.getCell(6).value === "Tea, with comma");
+  report(tea !== undefined && Number(tea.getCell(7).value) === 17.5 && tea.getCell(1).value instanceof Date, "amounts are numbers (17.5) and dates are real dates");
+  report(nov.views[0]?.state === "frozen" && nov.getRow(1).font?.bold === true, "the header row is bold and frozen");
+  const flat = book.getWorksheet("All transactions")!;
+  report(flat.rowCount - 1 === all.length && flat.getRow(2).getCell(1).value === rows[0].date, "the flat sheet has ISO dates and every row");
+  report(elapsed < 3000, "a small export builds well under 3 seconds", `${elapsed} ms`);
+}
+
 async function run(userId: string, otherUserId: string) {
   await setupSection(userId);
   await settingsSection(userId, otherUserId);
   await categoriesSection(userId);
   await mergeSection(userId);
-  // The export section is added with its commit.
+  await exportSection(userId);
 }
 
 async function main() {

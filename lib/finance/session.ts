@@ -28,3 +28,14 @@ export async function requireFinanceSession(returnTo = "/finance") {
 export async function getFinanceUserId(): Promise<string> {
   return getCurrentUserId();
 }
+
+// For route handlers (downloads), which answer with a status instead of
+// redirecting: the user's id, or null without a (valid) session.
+export async function getFinanceApiUserId(): Promise<string | null> {
+  try {
+    const session = await auth.api.getSession({ headers: await headers() });
+    return session?.user.id ?? null;
+  } catch {
+    return null;
+  }
+}
