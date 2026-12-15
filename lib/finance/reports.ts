@@ -386,3 +386,62 @@ export function buildCategoryTrend(
   });
   return { series, points };
 }
+
+// ---------------------------------------------------------------------------
+// This month vs the past (FT-REPORT-05)
+// ---------------------------------------------------------------------------
+
+export type ComparisonRow = {
+  id: string | null;
+  name: string;
+  archived: boolean;
+  // The current month so far.
+  currentMinor: number;
+  // The monthly average over the earlier months of the range.
+  averageMinor: number;
+  // (current − average) / average; null when the average is zero (a new
+  // category this month).
+  deltaPct: number | null;
+};
+
+export type MonthComparison = { month: MonthKey; baselineMonths: number; rows: ComparisonRow[] };
+
+export const COMPARISON_LIMIT = 10;
+
+// Per spending category, the last month of `months` against the average of the
+// months before it. Null with fewer than 2 months, where there is nothing to
+// compare with.
+export function buildMonthComparison(
+  sums: readonly CategoryMonthSum[],
+  categories: readonly CategoryInfo[],
+  months: readonly MonthKey[],
+  limit = COMPARISON_LIMIT,
+): MonthComparison | null {
+  if (months.length < 2) return null;
+  const current = months[months.length - 1];
+  const baselineMonths = months.length - 1;
+  const { byId, ordered } = rollUp(sums, categories, "expense");
+
+  const rows: ComparisonRow[] = [];
+  for (const entry of ordered) {
+    const currentMinor = entry.perMonth.get(current) ?? 0;
+    const earlier = entry.totalMinor - currentMinor;
+    const averageMinor = Math.round(earlier / baselineMonths);
+    if (currentMinor === 0 && averageMinor === 0) continue;
+    const info = entry.id ? byId.get(entry.id) : undefined;
+    rows.push({
+      id: entry.id,
+      name: info?.name ?? (entry.id ? "Unknown" : UNCATEGORISED),
+      archived: info?.archived ?? false,
+      currentMinor,
+      averageMinor,
+      deltaPct: averageMinor > 0 ? (currentMinor - averageMinor) / averageMinor : null,
+    });
+  }
+  rows.sort(
+    (a, b) =>
+      Math.max(b.currentMinor, b.averageMinor) - Math.max(a.currentMinor, a.averageMinor) ||
+      a.name.localeCompare(b.name),
+  );
+  return { month: current, baselineMonths, rows: rows.slice(0, limit) };
+}

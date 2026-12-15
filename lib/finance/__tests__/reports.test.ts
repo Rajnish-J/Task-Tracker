@@ -6,6 +6,7 @@ import {
   buildBalancePoints,
   buildCategoryBreakdown,
   buildCategoryTrend,
+  buildMonthComparison,
   type CategoryInfo,
   type CategoryMonthSum,
   buildKpis,
@@ -267,5 +268,46 @@ describe("category breakdown and trend", () => {
     expect(trend.points[0]).toMatchObject({ cat0: 1_000, cat1: 400, other: 0, total: 1_400 });
     expect(trend.points[1]).toMatchObject({ cat0: 1_000, cat1: 200, other: 75, total: 1_275 });
     expect(trend.points[2]).toMatchObject({ cat0: 0, cat1: 0, other: 0, total: 0 });
+  });
+});
+
+describe("buildMonthComparison", () => {
+  const categories: CategoryInfo[] = [
+    { id: "food", kind: "expense", parentId: null, name: "Food", icon: null, archived: false },
+    { id: "fun", kind: "expense", parentId: null, name: "Fun", icon: null, archived: false },
+    { id: "new", kind: "expense", parentId: null, name: "Gadgets", icon: null, archived: false },
+  ];
+  const sum = (month: MonthKey, categoryId: string, amountMinor: number): CategoryMonthSum => ({
+    month,
+    kind: "expense",
+    categoryId,
+    subcategoryId: null,
+    amountMinor,
+  });
+  const months: MonthKey[] = ["2026-10", "2026-11", "2026-12"];
+  const sums = [
+    sum("2026-10", "food", 1_000),
+    sum("2026-11", "food", 1_000),
+    sum("2026-12", "food", 1_500),
+    sum("2026-10", "fun", 600),
+    sum("2026-12", "new", 400),
+  ];
+
+  it("compares the current month with the average of the earlier ones", () => {
+    const comparison = buildMonthComparison(sums, categories, months);
+    expect(comparison?.month).toBe("2026-12");
+    expect(comparison?.baselineMonths).toBe(2);
+    const food = comparison?.rows.find((r) => r.name === "Food");
+    expect(food).toMatchObject({ currentMinor: 1_500, averageMinor: 1_000, deltaPct: 0.5 });
+    const fun = comparison?.rows.find((r) => r.name === "Fun");
+    expect(fun).toMatchObject({ currentMinor: 0, averageMinor: 300, deltaPct: -1 });
+  });
+  it("has no percentage for a category with no history", () => {
+    const row = buildMonthComparison(sums, categories, months)?.rows.find((r) => r.name === "Gadgets");
+    expect(row).toMatchObject({ currentMinor: 400, averageMinor: 0, deltaPct: null });
+  });
+  it("is hidden with fewer than 2 months", () => {
+    expect(buildMonthComparison(sums, categories, ["2026-12"])).toBeNull();
+    expect(buildMonthComparison([], categories, [])).toBeNull();
   });
 });

@@ -6,12 +6,14 @@ import { FinanceHeader } from "@/components/finance/finance-header";
 import { CategoriesSection } from "@/components/finance/reports/categories-section";
 import { BalanceChart } from "@/components/finance/reports/balance-chart";
 import { IncomeExpenseChart } from "@/components/finance/reports/income-expense-chart";
+import { MonthComparison } from "@/components/finance/reports/month-comparison";
 import { ReportFilters } from "@/components/finance/reports/report-filters";
 import { ReportKpiRow } from "@/components/finance/reports/report-kpis";
+import { TopSpends } from "@/components/finance/reports/top-spends";
 import { getFinanceAccounts, getReportData } from "@/lib/finance/data";
 import { formatMonth } from "@/lib/finance/month";
 import { resolveAccountParam } from "@/lib/finance/months";
-import { buildBalancePoints, buildCategoryBreakdown, buildCategoryTrend, DEFAULT_REPORT_RANGE, isCanonicalRange, parseReportRange, REPORT_SECTIONS } from "@/lib/finance/reports";
+import { buildBalancePoints, buildCategoryBreakdown, buildCategoryTrend, buildMonthComparison, DEFAULT_REPORT_RANGE, isCanonicalRange, parseReportRange, REPORT_SECTIONS } from "@/lib/finance/reports";
 import { getHealthToday } from "@/lib/health/today";
 
 export const metadata: Metadata = { title: "Reports" };
@@ -52,6 +54,8 @@ export default async function FinanceReportsPage({ searchParams }: { searchParam
   const data = await getReportData(range, accountId, today);
 
   const monthKeys = data ? data.months.map((month) => month.month) : [];
+
+  const comparison = data ? buildMonthComparison(data.categorySums, data.categories, monthKeys) : null;
 
   return (
     <>
@@ -114,7 +118,12 @@ export default async function FinanceReportsPage({ searchParams }: { searchParam
                 }}
               />
             </ReportSection>
-            <ReportSection id="top-spends" />
+            <ReportSection id="top-spends">
+              <div className="grid gap-4 lg:grid-cols-2">
+                <TopSpends rows={data.topSpends} />
+                {comparison ? <MonthComparison comparison={comparison} /> : null}
+              </div>
+            </ReportSection>
           </>
         )}
       </div>
