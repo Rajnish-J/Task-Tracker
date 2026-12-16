@@ -4,7 +4,7 @@ Every spec issue and its sub-issues on GitHub, grouped by module.
 Each spec's sub-issues are linked on GitHub, so the spec issue shows their progress.
 
 - **Repository issues:** https://github.com/Rajnish-J/Task-Tracker/issues
-- **Last updated:** 2026-12-14. ✅ means closed, ⬜ means open.
+- **Last updated:** 2026-12-16. ✅ means closed, ⬜ means open.
 
 ## Summary
 
@@ -12,6 +12,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | --- | --- | --- | --- |
 | Task Tracker | – | – | Shipped on `main` (PRs #1–#4); no spec issues yet |
 | Health Tracker | 10 of 10 closed | 26 of 61 | Merged to `main` in [#191](https://github.com/Rajnish-J/Task-Tracker/pull/191) |
+| Health Tracker fixes | 0 of 1 closed | 0 of 6 | #217 merged into `fixes/health-tracker`; #218–#220, #223, #224 open; Google Fit ruled out of scope |
 | Finance Tracker | 0 of 13 closed | 0 of 76 | Specs 1 to 4 merged into `feat/financial-tracker`; spec 5 built on `feat/finance-transactions` (PR open); 6 decisions still open |
 
 ## Task Tracker
@@ -165,6 +166,49 @@ Spec document: [`spec/spec 10 - health-validation-and-quality.md`](spec/spec%201
 | [#75](https://github.com/Rajnish-J/Task-Tracker/issues/75) | HT-VALID-05 · Automated tests | ⬜ Open |
 | [#76](https://github.com/Rajnish-J/Task-Tracker/issues/76) | HT-VALID-06 · Manual QA matrix and non-functional checks | ⬜ Open |
 
+## Health Tracker fixes
+
+Labels: `health-tracker` and `bug`, with `priority: P0` or `priority: P1`. The spec is [`spec/spec 11 - health-tracker-fixes.md`](spec/spec%2011%20-%20health-tracker-fixes.md).
+
+Each fix is built on its own branch, taken from `fixes/health-tracker`, with a PR back into it. Once all six are merged, `fixes/health-tracker` goes to `main` in one PR.
+
+### [Health Tracker fixes: wayfinder map](https://github.com/Rajnish-J/Task-Tracker/issues/207) · #207 · ⬜ Open
+
+| # | Ticket | Kind | Status |
+| - | --- | --- | --- |
+| [#208](https://github.com/Rajnish-J/Task-Tracker/issues/208) | Google Fit live activity data | research | ✅ Closed (out of scope) |
+| [#209](https://github.com/Rajnish-J/Task-Tracker/issues/209) | Meal time storage | grilling | ✅ Closed |
+| [#210](https://github.com/Rajnish-J/Task-Tracker/issues/210) | Specific-day navigation model | grilling | ✅ Closed |
+
+- **Meal time storage:** a nullable `MealLog.loggedAt`, set from the dialog's date + time. Old rows fall back to `createdAt`.
+- **Specific-day navigation:** a `?date=` anchor that every range ends on, with ‹ / ›, a date picker and a Today reset.
+- **Out of scope:** Google Fit live data on the Activity page. Google closed Fit API sign-ups in May 2024 and ends the APIs at the end of 2026.
+
+### [Spec 11 · Health Tracker Fixes](https://github.com/Rajnish-J/Task-Tracker/issues/211) · #211 · ⬜ Open
+
+| # | Sub-issue | Priority | Branch | PR | Status |
+| - | --- | --- | --- | --- | --- |
+| [#212](https://github.com/Rajnish-J/Task-Tracker/issues/212) | HT-FIX-01 · Log water and meals at an earlier time | P0 | `fix/health-log-time` | [#217](https://github.com/Rajnish-J/Task-Tracker/pull/217) | ✅ Merged into `fixes/health-tracker` |
+| [#213](https://github.com/Rajnish-J/Task-Tracker/issues/213) | HT-FIX-02 · Go to a specific day, and step back or forward a day | P0 | `fix/health-day-navigation` | [#218](https://github.com/Rajnish-J/Task-Tracker/pull/218) | ⬜ Open |
+| [#214](https://github.com/Rajnish-J/Task-Tracker/issues/214) | HT-FIX-03 · Onboarding date of birth: pick year, month and day reliably | P0 | `fix/health-onboarding-dob` | [#219](https://github.com/Rajnish-J/Task-Tracker/pull/219) | ⬜ Open |
+| [#215](https://github.com/Rajnish-J/Task-Tracker/issues/215) | HT-FIX-04 · Add a custom food from Settings | P1 | `fix/health-settings-add-food` | [#220](https://github.com/Rajnish-J/Task-Tracker/pull/220) | ⬜ Open |
+| [#221](https://github.com/Rajnish-J/Task-Tracker/issues/221) | HT-FIX-05 · Save preferences in the database | P0 | `fix/synced-preferences` | [#223](https://github.com/Rajnish-J/Task-Tracker/pull/223) | ⬜ Open |
+| [#222](https://github.com/Rajnish-J/Task-Tracker/issues/222) | HT-FIX-06 · General settings tabs in Health and Finance | P0 | `fix/general-settings-tabs` | [#224](https://github.com/Rajnish-J/Task-Tracker/pull/224) | ⬜ Open (merge after #223 and #220) |
+
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
+- HT-FIX-01: a Time field in the water and meal dialogs. Migration `drizzle/0011_health_meal_logged_at.sql` adds `MealLog.loggedAt` and is applied on the dev DB. `resolveLoggedAt` is in `lib/health/log-time.ts`.
+- HT-FIX-02: a `?date=` anchor with ‹ / ›, a calendar and a Today reset in the header. Every range page reads it through `getHealthView` (`lib/health/view-range.ts`).
+- HT-FIX-03, root cause: the calendar's month nav was laid over the Month and Year dropdowns and swallowed presses. The nav is fixed, and date of birth is now Day / Month / Year selects.
+- HT-FIX-04: "Add food" on Settings, the food catalog and All foods.
+- HT-FIX-05: theme, font, week start, task defaults and chat settings are saved per user in the new `UserPreference` table (migration `0012`, `npm run db:preferences`) and merged key by key, so they follow the user to every device and tracker.
+- HT-FIX-06: shared General / Appearance / Notifications settings in `components/settings/`; Health and Finance settings open on General, followed by their own tabs.
+
+**Gaps (do later):**
+
+- [ ] Merge in this order, each with "Create a merge commit" (not squash): #218, #219, #220, #223, #224, then #216.
+- [ ] Browser check, signed in, for each PR (listed in each PR's Checks).
+- [ ] Merging into `fixes/health-tracker` doesn't close #212–#215 or #221–#222; close them by hand, or when `fixes/health-tracker` reaches `main`.
+
 ## Finance Tracker
 
 Label: `finance-tracker`. The spec documents are in [`spec/finance/`](spec/finance/). Start with the [README](spec/finance/README.md), which covers the decisions, sitemap and dependency graph.
@@ -206,7 +250,7 @@ Spec document: [`spec/finance/spec 1 - finance-database-and-data-model.md`](spec
 | [#115](https://github.com/Rajnish-J/Task-Tracker/issues/115) | FT-DB-06 · Indexes, constraints and relation wiring | P0 | ⬜ Open |
 | [#116](https://github.com/Rajnish-J/Task-Tracker/issues/116) | FT-DB-07 · Migration, apply script and verification | P0 | ⬜ Open |
 
-**Built** on `feat/finance-database-and-data-model`, not merged yet. The migration is `drizzle/0010_finance_module.sql`, because 0008 and 0009 belong to health. It's applied on the dev DB and checked on an empty schema, and `npm run db:finance:verify` passes.
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
 
 **Gaps (do later):**
 
@@ -318,7 +362,7 @@ Spec document: [`spec/finance/spec 5 - finance-transactions.md`](spec/finance/sp
 | [#142](https://github.com/Rajnish-J/Task-Tracker/issues/142) | FT-TXN-06 · Delete with undo and multi-select delete | P0 | ⬜ Open |
 | [#143](https://github.com/Rajnish-J/Task-Tracker/issues/143) | FT-TXN-07 · Repeat transaction | P1 | ⬜ Open |
 
-**Built** on `feat/finance-transactions`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
 - Write path: `transactionSchema`, `updateTransactionSchema` and the bulk and delete schemas (`lib/finance/schemas.ts`), the cores in `lib/finance/mutations.ts` (create, update, delete, restore, bulk update) and the actions in `app/finance-actions.ts`. Every core checks ownership, archived state, category kind and subcategory parent, and answers "not found" for another user's id.
 - Undo: `lib/finance/undo-token.ts`, an HMAC token holding up to 200 row snapshots for two minutes. Deleting a recurring-posted row marks its occurrence `skipped`; undo marks it posted again.
 - UI: one add / edit dialog mounted once in `FinanceShell` (a Sheet on phones), the header split "+ Add" with `n` / `i` shortcuts, `?add=` deep links with prefills, the filtered Transactions list (table on desktop, cards on phones) with cursor paging, and a bulk bar.
@@ -343,7 +387,7 @@ Spec document: [`spec/finance/spec 6 - finance-months-and-statements.md`](spec/f
 | [#146](https://github.com/Rajnish-J/Task-Tracker/issues/146) | FT-MONTH-03 · Carried-forward drill-down | P1 | ⬜ Open |
 | [#147](https://github.com/Rajnish-J/Task-Tracker/issues/147) | FT-MONTH-04 · Month navigation, gap months and per-account view | P1 | ⬜ Open |
 
-**Built** on `feat/finance-months-and-statements`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
 - Months chain (`/finance/months`): newest first from the shared ledger, gap months collapsed, year separators with totals, an Adjustments column only when some month has one, deficit rows badged "Overspent", `?account=` for one account's chain. Table on desktop, cards on phones.
 - Statement (`/finance/months/[month]`): the carry-forward equation (shared with the Overview hero), opening line, days with running balances, spent by category (click to filter), adjustments, closing line, Prev / Next, a gap-month state, and `?account=` with per-side transfers. Rows reuse the edit dialog and delete with Undo. Print hides the rail, dock and header controls.
 - Drill-down: every Carried forward figure (hero, chain, all-accounts statement) opens a popover built by the pure `explainCarryForward`; its figures add up exactly to the carried value.
@@ -368,7 +412,7 @@ Spec document: [`spec/finance/spec 7 - finance-accounts.md`](spec/finance/spec%2
 | [#151](https://github.com/Rajnish-J/Task-Tracker/issues/151) | FT-ACCT-04 · Account detail page | P1 | ⬜ Open |
 | [#152](https://github.com/Rajnish-J/Task-Tracker/issues/152) | FT-ACCT-05 · Archive and delete rules | P1 | ⬜ Open |
 
-**Built** on `feat/finance-accounts`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
 - Accounts (`/finance/accounts`): cards with icon, balance, this month's change and a 6-month sparkline, a total row (the ledger's total closing, equal to the Overview hero's Remaining), "+ Add account", drag to reorder by pointer or keyboard. Names are unique per user ignoring case and emoji; the first account becomes the default.
 - Opening balance and "As of" date in the account dialog (negative allowed, empty date = from the first transaction). The date may not pass the account's first transaction (the error names it), and an impact note says what the change does to the months.
 - Transfer dialog (From / To / amount / date / note, swap, balances now and after) through the same action as the Transfer tab; archived accounts are refused.
@@ -394,7 +438,7 @@ Spec document: [`spec/finance/spec 8 - finance-budgets.md`](spec/finance/spec%20
 | [#155](https://github.com/Rajnish-J/Task-Tracker/issues/155) | FT-BUDGET-03 · Overspend warnings across pages | P1 | ⬜ Open |
 | [#156](https://github.com/Rajnish-J/Task-Tracker/issues/156) | FT-BUDGET-04 · Copy last month and bulk edit | P1 | ⬜ Open |
 
-**Built** on `feat/finance-budgets`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
 - Budgets (`/finance/budgets`) for any `?month=`: a summary strip (budgeted, spent, remaining or over by, categories over), a days-left line ("12 days left · ₹X/day") for the current month, and a row per budgeted category (a card on phones) with a meter, spent / budget, remaining or "Over by", a Default / This month only tag, Add (opens the add dialog for the category) and Edit. Rows link to the month's transactions for that category. Totals come from the same resolver as the Overview widget.
 - Edit dialog (bottom sheet on phones): amount, "Every month / <month> only" toggle, Clear budget / Remove override. Meters move before the server answers and snap back if it refuses. Spend with no budget lists "Set budget"; categories with history show "Avg last 6 months: ₹X" with a one-click Use.
 - `setBudget` / `clearBudget` through Zod and cores: top-level, active expense categories of the session user only (others are refused; another user's id as not found). Archived categories keep their budget, hidden.
@@ -419,7 +463,7 @@ Spec document: [`spec/finance/spec 9 - finance-recurring.md`](spec/finance/spec%
 | [#159](https://github.com/Rajnish-J/Task-Tracker/issues/159) | FT-RECUR-03 · Recurring page and due list | P0 | ✅ Closed |
 | [#160](https://github.com/Rajnish-J/Task-Tracker/issues/160) | FT-RECUR-04 · Suggestions from history | P1 | ✅ Closed |
 
-**Built** on `feat/finance-recurring`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
 - Rules: `createRule`, `updateRule`, `pauseRule`, `resumeRule`, `deleteRule` through Zod and cores (the session user's own accounts and categories only). Editing never changes what a rule already posted; deleting keeps posted transactions with the recurring link cleared; resuming starts from the current month, so nothing is back-filled. "Make recurring" in the transaction row menu prefills the rule dialog (next month, or this month for an older row).
 - Generation is lazy: `generateAutoOccurrencesCore` runs from the finance layout, claims each (rule, month) with ON CONFLICT DO NOTHING under the ledger lock, and posts missed months too. An auto rule on an archived account becomes a confirm item. Confirm items are posted or skipped from the Recurring page or the Overview card, which share one row component.
 - `/finance/recurring`: monthly commitment line, Due this month (Post, Skip, confirmed Post all), Upcoming (30 days, read-only), Looks recurring (suggestions: ≥3 of the last 6 months, amount within 20%, day within 7; Create rule prefills the dialog, Dismiss is kept in localStorage) and the rules table.
@@ -444,7 +488,7 @@ Spec document: [`spec/finance/spec 10 - finance-reports.md`](spec/finance/spec%2
 | [#164](https://github.com/Rajnish-J/Task-Tracker/issues/164) | FT-REPORT-04 · Category breakdown and category trend | P0 | ✅ Closed |
 | [#165](https://github.com/Rajnish-J/Task-Tracker/issues/165) | FT-REPORT-05 · Top spends and month comparison | P1 | ✅ Closed |
 
-**Built** on `feat/finance-reports`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
 - `/finance/reports`: `?range=3m|6m|12m|ytd|all` (default 12m, a bad value is redirected to its canonical form) and `?account=`, both in the URL. One loader, `getReportData`, runs the ledger, the category sums per month, the adjustments and the top spends in one `Promise.all`. A range longer than history starts at the first month and says so.
 - KPI row: income, spent, net saved, savings rate, average monthly spend, balance now, all summed from the ledger months the Months page lists.
 - Charts (recharts, one blue/orange palette, tooltips, a screen-reader table each): income vs expense with a net line (a month opens on click, gap months stay as zero bars); balance over time with a "By account" toggle, ringed adjustment points and a zero line; category breakdown (top 8 + Other, subcategories expand, Spending / Income tab, archived hint) and a top-5 stacked trend that a category click filters; top 10 spends (each opens the edit dialog) and this month vs the average of the earlier months, hidden under 2 months.
@@ -468,7 +512,7 @@ Spec document: [`spec/finance/spec 11 - finance-settings-setup-and-export.md`](s
 | [#170](https://github.com/Rajnish-J/Task-Tracker/issues/170) | FT-SET-05 · Excel export | P1 | ✅ Closed |
 | [#171](https://github.com/Rajnish-J/Task-Tracker/issues/171) | FT-SET-06 · CSV export and export route | P1 | ✅ Closed |
 
-**Built** on `feat/finance-settings-setup-and-export`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
 - Setup: `/finance/setup` is a three-step wizard (how to start, accounts with opening balances and an "as of" date, default categories with a checkbox each). `completeFinanceSetupCore` runs in one transaction under the ledger lock and is idempotent (a second or concurrent submit changes nothing; an account that already has the name is left alone). "Import from Excel" seeds every default and a Bank account, then goes to `/finance/import`. `FINANCE_SETUP_REQUIRED` is now `true`.
 - Settings: default account (the add dialog already preselects it) and the "Delete all finance data" danger zone (type `DELETE`; one transaction; only finance tables; lands on `/finance/setup`).
 - Categories: tree under Expense / Income tabs with usage, create / edit / delete for both levels, emoji and colour pickers. Names are unique among siblings ignoring case and emoji, two levels only, a child's kind is its parent's. Delete is refused while a transaction, budget, recurring rule or saved mapping uses it, naming the counts and offering Merge or Archive.
@@ -501,7 +545,7 @@ Spec document: [`spec/finance/spec 12 - finance-excel-import.md`](spec/finance/s
 | [#179](https://github.com/Rajnish-J/Task-Tracker/issues/179) | FT-IMPORT-08 · Import history and undo import | P1 | ✅ Closed |
 | [#180](https://github.com/Rajnish-J/Task-Tracker/issues/180) | FT-IMPORT-09 · Initial load runbook for the two workbooks | P0 | ✅ Closed |
 
-**Built** on `feat/finance-excel-import`, one commit per sub-issue, in one PR into `feat/financial-tracker`.
+**Built**, one PR per sub-issue into `fixes/health-tracker`; HT-FIX-01 is merged.
 - Parsing: `readWorkbook` wraps exceljs (server only) and returns rows of primitive cells. A CSV, a password-protected file, a corrupt zip, more than 5 MB, 20,000 rows or 60 sheets each give a typed `ImportError` with a message, not a 500. `detectFormat` picks `monthly_sheets` or `money_manager`; headers match ignoring case, spacing and punctuation. The monthly adapter also reads this app's own export (Account column, signed amounts, `Bank → Cash` transfers).
 - Mapping: the default table is data in `lib/finance/import/mapping.ts`; resolution is saved, then default, then exact name, then unmapped. A default whose target category the user deleted becomes unmapped. Used mappings are saved on commit (`ON CONFLICT DO UPDATE`). "Create account" for a name that already exists reuses that account.
 - Checkpoints: income rows whose category says "carry forward" or whose description says "previous/last month balance", "carried forwarded" or "remaining cash forwarded". Each is compared with the computed balance at the start of its date (earlier rows, plus an adjustment already posted that day, so re-importing the same file matches instead of posting again).

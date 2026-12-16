@@ -16,13 +16,14 @@ import { parseHealthRange } from "@/lib/health/range";
 import { cn } from "@/lib/utils";
 
 // Horizontal metric switcher for the nutrition and activity pages. Plain links
-// (so each metric has its own URL) that carry the range, and only the range: a
+// (so each metric has its own URL) that carry the range and the day (`?date=`), and nothing else: a
 // page's own params (`?add=`, `?entry=`, `?type=`) stay on that page. Scrolls sideways on narrow screens, with the active
 // tab brought into view.
 export function HealthMetricTabs({ group }: { group: HealthTabGroup }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { range } = parseHealthRange(searchParams.get("range"));
+  const date = searchParams.get("date");
   const config = HEALTH_TAB_GROUPS[group];
   const accent = HEALTH_ACCENT_CLASSES[config.accent];
   const listRef = React.useRef<HTMLUListElement>(null);
@@ -47,7 +48,7 @@ export function HealthMetricTabs({ group }: { group: HealthTabGroup }) {
             <li key={key} className="shrink-0">
               <Link
                 ref={active ? activeRef : undefined}
-                href={healthMetricHref(key, range)}
+                href={healthMetricHref(key, range, date)}
                 scroll={false}
                 aria-current={active ? "page" : undefined}
                 aria-label={metric.label}

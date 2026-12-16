@@ -12,7 +12,7 @@ import { useHealthDeepLink } from "@/components/health/use-health-deep-link";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { MEAL_TYPE_LABELS } from "@/lib/health/constants";
-import { parseIsoDate } from "@/lib/health/dates";
+import { formatTimeOfDay, parseIsoDate } from "@/lib/health/dates";
 import { formatNutrientValue } from "@/lib/health/food-format";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import type { NutrientKey } from "@/lib/health/nutrients";
@@ -35,6 +35,7 @@ function toMealForEdit(date: string, meal: NutritionMealGroup<EditableEntry>): M
   return {
     id: meal.id,
     logDate: date,
+    loggedAt: meal.loggedAt,
     mealType: meal.mealType,
     notes: meal.notes,
     entries: meal.entries.map((entry) => ({
@@ -56,6 +57,7 @@ export function NutritionEntriesTable({
   today,
   recentFoods,
   rangeLabel,
+  timeZone = null,
 }: {
   days: NutritionDayGroup<EditableEntry>[];
   nutrient: NutrientKey;
@@ -63,6 +65,7 @@ export function NutritionEntriesTable({
   today: string;
   recentFoods: FoodSearchResult[];
   rangeLabel: string;
+  timeZone?: string | null;
 }) {
   const [entryParam, clearEntryParam] = useHealthDeepLink("entry");
   const [editing, setEditing] = React.useState<EditableEntry | null>(null);
@@ -127,6 +130,9 @@ export function NutritionEntriesTable({
                   <div className="flex items-center gap-2 pt-1.5">
                     <h4 className="flex-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
                       {MEAL_TYPE_LABELS[meal.mealType]}
+                      <time dateTime={meal.loggedAt} className="ml-2 font-normal normal-case tabular-nums">
+                        {formatTimeOfDay(meal.loggedAt, timeZone)}
+                      </time>
                       <span className="ml-2 font-normal normal-case tabular-nums">
                         {formatNutrientValue(nutrient, meal.totals[nutrient])} {unit}
                       </span>

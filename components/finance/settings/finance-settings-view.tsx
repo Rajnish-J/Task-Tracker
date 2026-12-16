@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 import { ChevronRight, FileSpreadsheet, Landmark, Tags, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { deleteAllFinanceData, updateFinanceSettings } from "@/app/finance-actions";
+import { AppearanceSettings } from "@/components/settings/appearance-settings";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -20,7 +21,13 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { DELETE_ALL_CONFIRMATION } from "@/lib/finance/schemas";
+import {
+  DEFAULT_FINANCE_SETTINGS_TAB,
+  FINANCE_SETTINGS_TABS,
+  type FinanceSettingsTab,
+} from "@/lib/finance/settings-tabs";
 
 export type SettingsAccount = { id: string; name: string };
 
@@ -30,19 +37,34 @@ const DATA_LINKS = [
   { href: "/finance/import", label: "Import from Excel", hint: "Bring in your spreadsheet history", icon: FileSpreadsheet },
 ] as const;
 
-// Module preferences, links to the management pages and the danger zone
-// (spec 11 FT-SET-02). `children` is the export card, rendered between Data
-// and the danger zone.
+// Tabs: General (account, shared with every tracker), Appearance, Notifications
+// and Finance (the module's own preferences, links to the management pages and
+// the danger zone, spec 11 FT-SET-02). `children` is the export card, rendered
+// between Data and the danger zone.
 export function FinanceSettingsView({
   accounts,
   defaultAccountId,
+  initialTab,
+  generalSlot,
+  notificationsSlot,
   children,
 }: {
   accounts: SettingsAccount[];
   defaultAccountId: string | null;
+  initialTab: FinanceSettingsTab;
+  generalSlot: React.ReactNode;
+  notificationsSlot: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const [tab, setTab] = React.useState<FinanceSettingsTab>(initialTab);
+
+  function changeTab(next: FinanceSettingsTab) {
+    setTab(next);
+    // Replace, not push: switching tabs shouldn't fill the back history.
+    router.replace(next === DEFAULT_FINANCE_SETTINGS_TAB ? pathname : `${pathname}?tab=${next}`, { scroll: false });
+  }
   const [selected, setSelected] = React.useState(defaultAccountId ?? "");
   const [saving, startSave] = React.useTransition();
   const items = accounts.map((account) => ({ value: account.id, label: account.name }));
@@ -64,71 +86,89 @@ export function FinanceSettingsView({
   }
 
   return (
-    <div className="space-y-6">
-      <Card className="bg-card/80 backdrop-blur">
-        <CardHeader>
-          <CardTitle>General</CardTitle>
-          <CardDescription>The add dialog starts on your default account.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="max-w-xs space-y-1.5">
-            <span id="default-account-label" className="text-sm font-medium">
-              Default account
-            </span>
-            <Select items={items} value={selected} onValueChange={changeDefault} disabled={saving || items.length === 0}>
-              <SelectTrigger aria-labelledby="default-account-label" className="h-9 w-full">
-                <SelectValue placeholder="Choose an account" />
-              </SelectTrigger>
-              <SelectContent>
-                {items.map((item) => (
-                  <SelectItem key={item.value} value={item.value}>
-                    {item.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        </CardContent>
-      </Card>
+    <Tabs value={tab} onValueChange={(value) => changeTab(value as FinanceSettingsTab)} className="gap-6">
+      <TabsList className="h-auto max-w-full flex-wrap justify-start">
+        {FINANCE_SETTINGS_TABS.map((item) => (
+          <TabsTrigger key={item.value} value={item.value}>
+            {item.label}
+          </TabsTrigger>
+        ))}
+      </TabsList>
 
-      <Card className="bg-card/80 backdrop-blur">
-        <CardHeader>
-          <CardTitle>Data</CardTitle>
-          <CardDescription>Manage what the module is built from.</CardDescription>
-        </CardHeader>
-        <CardContent className="divide-y">
-          {DATA_LINKS.map((link) => (
-            <Link
-              key={link.href}
-              href={link.href}
-              className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
-            >
-              <link.icon className="size-5 text-muted-foreground" />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium">{link.label}</span>
-                <span className="block text-xs text-muted-foreground">{link.hint}</span>
+      <TabsContent value="general">{generalSlot}</TabsContent>
+
+      <TabsContent value="appearance">
+        <AppearanceSettings />
+      </TabsContent>
+
+      <TabsContent value="notifications">{notificationsSlot}</TabsContent>
+
+      <TabsContent value="finance" className="space-y-6">
+        <Card className="bg-card/80 backdrop-blur">
+          <CardHeader>
+            <CardTitle>Default account</CardTitle>
+            <CardDescription>The add dialog starts on your default account.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="max-w-xs space-y-1.5">
+              <span id="default-account-label" className="text-sm font-medium">
+                Default account
               </span>
-              <ChevronRight className="size-4 text-muted-foreground" />
-            </Link>
-          ))}
-        </CardContent>
-      </Card>
+              <Select items={items} value={selected} onValueChange={changeDefault} disabled={saving || items.length === 0}>
+                <SelectTrigger aria-labelledby="default-account-label" className="h-9 w-full">
+                  <SelectValue placeholder="Choose an account" />
+                </SelectTrigger>
+                <SelectContent>
+                  {items.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </CardContent>
+        </Card>
 
-      {children}
+        <Card className="bg-card/80 backdrop-blur">
+          <CardHeader>
+            <CardTitle>Data</CardTitle>
+            <CardDescription>Manage what the module is built from.</CardDescription>
+          </CardHeader>
+          <CardContent className="divide-y">
+            {DATA_LINKS.map((link) => (
+              <Link
+                key={link.href}
+                href={link.href}
+                className="-mx-2 flex items-center gap-3 rounded-lg px-2 py-3 outline-none transition-colors hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+              >
+                <link.icon className="size-5 text-muted-foreground" />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium">{link.label}</span>
+                  <span className="block text-xs text-muted-foreground">{link.hint}</span>
+                </span>
+                <ChevronRight className="size-4 text-muted-foreground" />
+              </Link>
+            ))}
+          </CardContent>
+        </Card>
 
-      <Card className="border-destructive/40 bg-card/80 backdrop-blur">
-        <CardHeader>
-          <CardTitle className="text-destructive">Danger zone</CardTitle>
-          <CardDescription>
-            Removes every account, category, transaction, budget and recurring rule, and starts setup again. Your tasks
-            and health data are not touched.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          <DeleteAllDialog />
-        </CardContent>
-      </Card>
-    </div>
+        {children}
+
+        <Card className="border-destructive/40 bg-card/80 backdrop-blur">
+          <CardHeader>
+            <CardTitle className="text-destructive">Danger zone</CardTitle>
+            <CardDescription>
+              Removes every account, category, transaction, budget and recurring rule, and starts setup again. Your tasks
+              and health data are not touched.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <DeleteAllDialog />
+          </CardContent>
+        </Card>
+      </TabsContent>
+    </Tabs>
   );
 }
 

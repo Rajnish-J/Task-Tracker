@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { PreferencesBoot } from "@/components/preferences-boot";
 import { HealthAddProvider } from "@/components/health/health-add-provider";
 import { HealthShell } from "@/components/health/health-shell";
 import { getBurnWeight, getHealthProfile, getLatestBodyMetric, getRecentFoods } from "@/lib/health/data";
@@ -58,7 +59,7 @@ export default async function HealthLayout({
     getLatestBodyMetric(),
   ]);
 
-  return (
+  const shell = (
     <HealthShell
       user={{
         name: session.user.name,
@@ -66,6 +67,7 @@ export default async function HealthLayout({
         image: session.user.image ?? null,
       }}
       unreadCount={unreadCount}
+      today={today}
       // The sidebar's own cookie: open unless it was last closed.
       defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
     >
@@ -74,4 +76,6 @@ export default async function HealthLayout({
       </HealthAddProvider>
     </HealthShell>
   );
+
+  return <PreferencesBoot>{shell}</PreferencesBoot>;
 }

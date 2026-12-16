@@ -3,6 +3,8 @@
 import * as React from "react";
 import { useServerInsertedHTML } from "next/navigation";
 
+import { notifyPreferenceChange } from "@/lib/preference-bridge";
+
 // Lightweight theme provider replacing next-themes, which renders its no-flash
 // <script> inside the React tree. On React 19 / Next 16 that script is hoisted
 // on the client (triggering "Encountered a script tag while rendering React
@@ -16,7 +18,9 @@ type ResolvedTheme = "light" | "dark";
 type ThemeContextValue = {
   theme: Theme;
   resolvedTheme: ResolvedTheme;
-  setTheme: (theme: Theme) => void;
+  // `sync: false` applies a theme without saving it to the account (used when
+  // the saved value is being applied, or a failed save rolled back).
+  setTheme: (theme: Theme, options?: { sync?: boolean }) => void;
 };
 
 const STORAGE_KEY = "theme";
@@ -83,7 +87,7 @@ export function ThemeProvider({
   }, [theme]);
 
   const setTheme = React.useCallback(
-    (next: Theme) => {
+    (next: Theme, options?: { sync?: boolean }) => {
       if (disableTransitionOnChange) {
         // Suppress CSS transitions during the class swap, then restore them.
         const style = document.createElement("style");
@@ -101,6 +105,7 @@ export function ThemeProvider({
         // Ignore storage failures (private mode, etc.).
       }
       setThemeState(next);
+      if (options?.sync !== false) notifyPreferenceChange({ theme: next });
     },
     [disableTransitionOnChange],
   );

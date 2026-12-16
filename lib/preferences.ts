@@ -1,0 +1,125 @@
+import { z } from "zod";
+
+import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import { DEFAULT_MODEL_ID, isKnownModelId } from "@/lib/ai/model-catalog";
+import { FONT_OPTIONS } from "@/lib/fonts";
+
+// The user's saved preferences (HT-FIX-05). Stored as one JSON object per user
+// in `UserPreference.data`, and mirrored to localStorage on each device so the
+// theme and font apply before paint. Pure: no database or browser access.
+
+// Same values as the task Priority enum (lib/db/schema.ts), kept here so client
+// code never imports the database schema.
+export const PRIORITY_VALUES = ["LOW", "MEDIUM", "HIGH", "URGENT"] as const;
+
+export const THEME_VALUES = ["light", "dark", "system"] as const;
+export type ThemePreference = (typeof THEME_VALUES)[number];
+
+const FONT_VALUES = FONT_OPTIONS.map((option) => option.value) as [string, ...string[]];
+
+export type Preferences = {
+  theme: ThemePreference;
+  font: string;
+  weekStartsOn: 0 | 1;
+  taskDefaults: { priority: string; tagId: string | null };
+  chat: { model: string; disabledTools: string[]; autoSelect: boolean };
+};
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  theme: "system",
+  font: "ubuntu",
+  weekStartsOn: 1,
+  taskDefaults: { priority: "MEDIUM", tagId: null },
+  chat: { model: DEFAULT_MODEL_ID, disabledTools: [], autoSelect: true },
+};
+
+// A change to send: any subset of the keys, one level of nesting.
+export const preferencesPatchSchema = z
+  .object({
+    theme: z.enum(THEME_VALUES),
+    font: z.enum(FONT_VALUES),
+    weekStartsOn: z.union([z.literal(0), z.literal(1)]),
+    taskDefaults: z
+      .object({
+        priority: z.enum(PRIORITY_VALUES),
+        tagId: z.string().min(1).max(64).nullable(),
+      })
+      .partial()
+      .strict(),
+    chat: z
+      .object({
+        model: z.string().refine(isKnownModelId, "Unknown model."),
+        disabledTools: z.array(z.string()).max(200),
+        autoSelect: z.boolean(),
+      })
+      .partial()
+      .strict(),
+  })
+  .partial()
+  .strict();
+
+export type PreferencesPatch = z.infer<typeof preferencesPatchSchema>;
+
+// Unknown tool names (from a retired catalog) are dropped, so counts stay right.
+function cleanTools(names: readonly string[]): string[] {
+  return [...new Set(names.filter((name) => ALL_TOOL_NAMES.includes(name)))];
+}
+
+// Turns whatever is stored into complete, valid preferences: unknown keys and
+// invalid values are ignored one by one, so one bad value never resets the rest.
+export function resolvePreferences(data: unknown): Preferences {
+  const stored = data && typeof data === "object" && !Array.isArray(data) ? (data as Record<string, unknown>) : {};
+  const result: Preferences = structuredClone(DEFAULT_PREFERENCES);
+
+  const theme = z.enum(THEME_VALUES).safeParse(stored.theme);
+  if (theme.success) result.theme = theme.data;
+  const font = z.enum(FONT_VALUES).safeParse(stored.font);
+  if (font.success) result.font = font.data;
+  const week = z.union([z.literal(0), z.literal(1)]).safeParse(stored.weekStartsOn);
+  if (week.success) result.weekStartsOn = week.data;
+
+  const defaults = (stored.taskDefaults ?? {}) as Record<string, unknown>;
+  const priority = z.enum(PRIORITY_VALUES).safeParse(defaults.priority);
+  if (priority.success) result.taskDefaults.priority = priority.data;
+  if (typeof defaults.tagId === "string" && defaults.tagId) result.taskDefaults.tagId = defaults.tagId;
+
+  const chat = (stored.chat ?? {}) as Record<string, unknown>;
+  if (typeof chat.model === "string" && isKnownModelId(chat.model)) result.chat.model = chat.model;
+  if (Array.isArray(chat.disabledTools)) {
+    result.chat.disabledTools = cleanTools(chat.disabledTools.filter((name): name is string => typeof name === "string"));
+  }
+  if (typeof chat.autoSelect === "boolean") result.chat.autoSelect = chat.autoSelect;
+  return result;
+}
+
+// Applies a patch on top of complete preferences (what the client does at once,
+// before the server confirms).
+export function applyPatch(current: Preferences, patch: PreferencesPatch): Preferences {
+  return {
+    ...current,
+    ...(patch.theme === undefined ? {} : { theme: patch.theme }),
+    ...(patch.font === undefined ? {} : { font: patch.font }),
+    ...(patch.weekStartsOn === undefined ? {} : { weekStartsOn: patch.weekStartsOn }),
+    taskDefaults: { ...current.taskDefaults, ...patch.taskDefaults },
+    chat: {
+      ...current.chat,
+      ...patch.chat,
+      disabledTools: patch.chat?.disabledTools ? cleanTools(patch.chat.disabledTools) : current.chat.disabledTools,
+    },
+  };
+}
+
+// Merges two patches (later wins per key), for the debounced save.
+export function mergePatches(first: PreferencesPatch, second: PreferencesPatch): PreferencesPatch {
+  return {
+    ...first,
+    ...second,
+    ...(first.taskDefaults || second.taskDefaults ? { taskDefaults: { ...first.taskDefaults, ...second.taskDefaults } } : {}),
+    ...(first.chat || second.chat ? { chat: { ...first.chat, ...second.chat } } : {}),
+  };
+}
+
+// True when the stored data holds nothing the user chose.
+export function isEmptyStored(data: unknown): boolean {
+  return !data || typeof data !== "object" || Object.keys(data as object).length === 0;
+}

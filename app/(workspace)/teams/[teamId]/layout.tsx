@@ -1,3 +1,4 @@
+import { PreferencesBoot } from "@/components/preferences-boot";
 import { AppShell } from "@/components/app-shell";
 import { getCurrentUser } from "@/lib/auth-session";
 import { flattenSectionTree, getSectionsTree } from "@/lib/data";
@@ -27,17 +28,19 @@ export default async function TeamWorkspaceLayout({
   const sectionOptions = flattenSectionTree(tree);
 
   return (
-    <AppShell
-      tree={tree}
-      ungroupedProjects={ungroupedProjects}
-      sectionOptions={sectionOptions}
-      teamId={teamId}
-      role={space.role}
-      teams={teams}
-      unreadCount={unreadCount}
-      user={{ name: user.name, email: user.email, image: user.image }}
-    >
-      {children}
-    </AppShell>
+    <PreferencesBoot>
+      <AppShell
+        tree={tree}
+        ungroupedProjects={ungroupedProjects}
+        sectionOptions={sectionOptions}
+        teamId={teamId}
+        role={space.role}
+        teams={teams}
+        unreadCount={unreadCount}
+        user={{ name: user.name, email: user.email, image: user.image }}
+      >
+        {children}
+      </AppShell>
+    </PreferencesBoot>
   );
 }

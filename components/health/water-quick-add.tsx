@@ -49,7 +49,7 @@ export function useAddWater() {
   const [pending, setPending] = React.useState(false);
 
   const add = React.useCallback(
-    async function addOnce(amountMl: number, logDate?: string): Promise<AddWaterResult> {
+    async function addOnce(amountMl: number, logDate?: string, time?: string): Promise<AddWaterResult> {
       if (inFlight.current) return undefined;
       inFlight.current = true;
       setPending(true);
@@ -58,6 +58,7 @@ export function useAddWater() {
         const formData = new FormData();
         formData.set("amountMl", String(amountMl));
         if (logDate) formData.set("logDate", logDate);
+        if (time) formData.set("time", time);
         const result = await addWater(formData);
         if (!result.ok) {
           toast.error(result.message);
@@ -87,7 +88,7 @@ export function useAddWater() {
       } catch (error) {
         if (isRedirectError(error)) throw error;
         toast.error(networkFailure("log the water"), {
-          action: { label: "Retry", onClick: () => void addOnce(amountMl, logDate) },
+          action: { label: "Retry", onClick: () => void addOnce(amountMl, logDate, time) },
         });
         return undefined;
       } finally {
@@ -111,6 +112,8 @@ export type AddWaterController = ReturnType<typeof useAddWater>;
 export function WaterPresetButtons({
   size = "large",
   logDate,
+  time,
+  disabled = false,
   onAdded,
   controller,
   className,
@@ -118,6 +121,10 @@ export function WaterPresetButtons({
   size?: "compact" | "large";
   // Defaults to today on the server.
   logDate?: string;
+  // "HH:mm" when the drink was had; omitted means now.
+  time?: string;
+  // Disables the presets (e.g. while the dialog's time is invalid).
+  disabled?: boolean;
   onAdded?: (result: SaveWaterData) => void;
   // Share one in-flight guard with other add controls (the add dialog).
   controller?: AddWaterController;
@@ -127,7 +134,7 @@ export function WaterPresetButtons({
   const { add, pending } = controller ?? own;
 
   async function handle(amountMl: number) {
-    const result = await add(amountMl, logDate);
+    const result = await add(amountMl, logDate, time);
     if (result?.ok) onAdded?.(result.data);
   }
 
@@ -142,7 +149,7 @@ export function WaterPresetButtons({
           key={amountMl}
           type="button"
           variant="outline"
-          disabled={pending}
+          disabled={pending || disabled}
           onClick={() => void handle(amountMl)}
           aria-label={`Add ${formatMl(amountMl)} of water`}
           className={cn(
