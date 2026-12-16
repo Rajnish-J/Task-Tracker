@@ -85,6 +85,13 @@
       "when": 1797417477934,
       "tag": "0011_health_meal_logged_at",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797421039796,
+      "tag": "0012_user_preferences",
+      "breakpoints": true
     }
   ]
 }

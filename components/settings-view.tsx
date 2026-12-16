@@ -422,8 +422,8 @@ export function SettingsView({
           <CardHeader>
             <CardTitle>Task defaults</CardTitle>
             <CardDescription>
-              Applied automatically when you create a new task or checklist item — saved on this
-              device.
+              Applied automatically when you create a new task or checklist item — saved to your
+              account.
             </CardDescription>
           </CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -472,8 +472,8 @@ export function SettingsView({
           <CardHeader>
             <CardTitle>Week starts on</CardTitle>
             <CardDescription>
-              Controls the first day of the week shown in the Timeline&apos;s week view — saved on
-              this device.
+              Controls the first day of the week shown in the Timeline&apos;s week view — saved to
+              your account.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -607,7 +607,7 @@ export function SettingsView({
         <Card>
           <CardHeader>
             <CardTitle>Appearance</CardTitle>
-            <CardDescription>Choose how the app looks on this device.</CardDescription>
+            <CardDescription>Choose how the app looks. Saved to your account, so it follows you to every device.</CardDescription>
           </CardHeader>
           <CardContent>
             <div className="inline-flex rounded-lg border border-border/60 p-1">
@@ -639,7 +639,7 @@ export function SettingsView({
           <CardHeader>
             <CardTitle>Font</CardTitle>
             <CardDescription>
-              Choose the typeface used across the app — saved on this device.
+              Choose the typeface used across the app — saved to your account.
             </CardDescription>
           </CardHeader>
           <CardContent>
