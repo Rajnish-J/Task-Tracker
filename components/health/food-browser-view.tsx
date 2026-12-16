@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ChevronLeft, ChevronRight, Search, SearchX } from "lucide-react";
 
 import { FoodDetailDialog } from "@/components/health/food-detail-dialog";
+import { AddCustomFoodButton } from "@/components/health/add-custom-food-button";
 import { HealthHeader } from "@/components/health/health-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -108,6 +109,7 @@ export async function FoodBrowserPage({ searchParams }: { searchParams: SearchPa
         description="Every food you can log. Pick one to see its nutrients, or to correct them."
         breadcrumb={{ label: "All foods", parent: { label: "Food catalog", href: "/health/settings/foods" } }}
         showRange={false}
+        actions={<AddCustomFoodButton />}
       />
       <div className="space-y-4">
         <Form action={PATH} className="flex gap-2" role="search">

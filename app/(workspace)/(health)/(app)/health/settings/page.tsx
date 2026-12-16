@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Upload } from "lucide-react";
 
+import { AddCustomFoodButton } from "@/components/health/add-custom-food-button";
 import { AccountSettings } from "@/components/settings/account-settings";
 import { NotificationsSettings } from "@/components/settings/notifications-settings";
 import { getGeneralSettingsData } from "@/lib/general-settings-data";
@@ -43,10 +44,13 @@ export default async function HealthSettingsPage({
         description="General settings shared with every tracker, plus your body profile, targets, units and food catalog."
         showRange={false}
         actions={
-          <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
-            <Upload />
-            Import foods
-          </Button>
+          <>
+            <AddCustomFoodButton />
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
+              <Upload />
+              Import foods
+            </Button>
+          </>
         }
       />
       <HealthSettingsView
