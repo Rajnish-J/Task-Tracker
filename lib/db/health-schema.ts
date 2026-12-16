@@ -347,6 +347,9 @@ export const mealLogs = pgTable(
     logDate: date("logDate", { mode: "string" }).notNull(),
     mealType: text("mealType").notNull(), // MealType
     notes: text("notes"),
+    // When the meal was eaten (spec 11 HT-FIX-01). Null on meals logged before
+    // the column existed: read it as `loggedAt ?? createdAt`.
+    loggedAt: timestamp("loggedAt", { mode: "date" }),
     ...timestamps(),
   },
   (table) => [

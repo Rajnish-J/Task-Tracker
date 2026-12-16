@@ -78,6 +78,13 @@
       "when": 1797222848653,
       "tag": "0010_finance_module",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797417477934,
+      "tag": "0011_health_meal_logged_at",
+      "breakpoints": true
     }
   ]
 }

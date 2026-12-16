@@ -393,7 +393,7 @@ function toEntryRow(entry: FoodEntry, meal: MealLog): NutritionEntryRow {
     logDate: meal.logDate,
     mealType: meal.mealType as MealType,
     mealNotes: meal.notes,
-    mealCreatedAt: meal.createdAt.toISOString(),
+    mealLoggedAt: (meal.loggedAt ?? meal.createdAt).toISOString(),
     foodItemId: entry.foodItemId,
     foodName: entry.foodName,
     brand: entry.brand,
@@ -448,6 +448,7 @@ export const getMealForEdit = cache(async (mealLogId: string): Promise<MealForEd
   return {
     id: meal.id,
     logDate: meal.logDate,
+    loggedAt: (meal.loggedAt ?? meal.createdAt).toISOString(),
     mealType: meal.mealType as MealType,
     notes: meal.notes,
     entries: rows.map((row) => ({
@@ -639,7 +640,7 @@ export async function getHealthEntries({
 
 // The newest logs of each kind, whatever the range (spec 8 HT-DASH-07): every
 // list is a bounded `order by … desc limit n` query, never the whole history.
-export type RecentMeal = { id: string; mealType: MealType; items: number; calories: number; createdAt: string };
+export type RecentMeal = { id: string; mealType: MealType; items: number; calories: number; loggedAt: string };
 export type RecentWater = { id: string; logDate: string; amountMl: number; loggedAt: string };
 
 export type HealthRecentActivity = {
@@ -660,7 +661,7 @@ export const getHealthRecentActivity = cache(async (today: string): Promise<Heal
       .select({
         id: mealLogs.id,
         mealType: mealLogs.mealType,
-        createdAt: mealLogs.createdAt,
+        loggedAt: sql<Date>`coalesce(${mealLogs.loggedAt}, ${mealLogs.createdAt})`.mapWith(mealLogs.createdAt),
         items: sql<number>`count(${foodEntries.id})`.mapWith(Number),
         calories: sumNumber(foodEntries.calories),
       })
@@ -668,7 +669,7 @@ export const getHealthRecentActivity = cache(async (today: string): Promise<Heal
       .leftJoin(foodEntries, eq(foodEntries.mealLogId, mealLogs.id))
       .where(and(eq(mealLogs.userId, userId), eq(mealLogs.logDate, today)))
       .groupBy(mealLogs.id)
-      .orderBy(asc(mealLogs.createdAt))
+      .orderBy(sql`coalesce(${mealLogs.loggedAt}, ${mealLogs.createdAt})`, asc(mealLogs.id))
       .limit(RECENT_LIMITS.meals),
     db
       .select({ id: waterLogs.id, logDate: waterLogs.logDate, amountMl: waterLogs.amountMl, loggedAt: waterLogs.loggedAt })
@@ -691,7 +692,7 @@ export const getHealthRecentActivity = cache(async (today: string): Promise<Heal
       mealType: meal.mealType as MealType,
       items: meal.items,
       calories: meal.calories,
-      createdAt: meal.createdAt.toISOString(),
+      loggedAt: meal.loggedAt.toISOString(),
     })),
     water: water.map((row) => ({ ...row, loggedAt: row.loggedAt.toISOString() })),
     activity: activity.map(toActivityEntryRow),

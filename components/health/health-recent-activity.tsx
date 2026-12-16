@@ -117,8 +117,8 @@ export function HealthRecentActivity({
       id: meal.id,
       href: caloriesHref,
       primary: `${label} · ${items}`,
-      secondary: `${whole.format(meal.calories)} kcal`,
-      ariaLabel: `${label}: ${items}, ${whole.format(meal.calories)} kcal. Open the calories page.`,
+      secondary: `${timeLabel(meal.loggedAt, timeZone)} · ${whole.format(meal.calories)} kcal`,
+      ariaLabel: `${label} at ${timeLabel(meal.loggedAt, timeZone)}: ${items}, ${whole.format(meal.calories)} kcal. Open the calories page.`,
     };
   });
 

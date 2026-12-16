@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { createMeal, getLastMeal, updateMeal } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { CustomFoodDialog, EditFoodDialog } from "@/components/health/custom-food-dialog";
+import { LogTimeField, logTimeIssue, logTimeToSend, useLogTime } from "@/components/health/log-time-field";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { FoodQuantityInput, type FoodQuantityValue } from "@/components/health/food-quantity-input";
 import { FoodSearchCombobox } from "@/components/health/food-search-combobox";
@@ -41,6 +42,7 @@ import { countLabel, HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedba
 import { formatNutrientValue } from "@/lib/health/food-format";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import { snapshotFood, type MealForEdit } from "@/lib/health/nutrition";
+import { timeOfDayIn } from "@/lib/health/dates";
 import type { FieldErrors } from "@/lib/health/validation";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
@@ -191,6 +193,10 @@ export function MealLogDialog({
   const [logDate, setLogDate] = React.useState(meal?.logDate ?? defaultLogDate ?? today);
   const [mealType, setMealType] = React.useState<MealType>(meal?.mealType ?? defaultMealType(new Date().getHours()));
   const [notes, setNotes] = React.useState(meal?.notes ?? "");
+  // When it was eaten (spec 11 HT-FIX-01): an edit starts at the meal's time.
+  const logTime = useLogTime();
+  const time = logTimeToSend(logTime, logDate, today);
+  const timeProblem = logTimeIssue(time, logDate, today);
   const [dirty, setDirty] = React.useState(false);
   const [errors, setErrors] = React.useState<FieldErrors>({});
   const formRef = React.useRef<HTMLFormElement>(null);
@@ -217,6 +223,7 @@ export function MealLogDialog({
       setLogDate(meal?.logDate ?? defaultLogDate ?? today);
       setMealType(meal?.mealType ?? defaultMealType(new Date().getHours()));
       setNotes(meal?.notes ?? "");
+      logTime.reset(meal ? timeOfDayIn(new Date(meal.loggedAt)) : undefined);
       setDirty(false);
       setErrors({});
       setRecent(recentFoods);
@@ -315,7 +322,7 @@ export function MealLogDialog({
   }, [rows]);
 
   const validRows = rows.filter(isRowValid);
-  const canSave = !pending && rows.length > 0 && validRows.length === rows.length && logDate !== "" && logDate <= today;
+  const canSave = !pending && rows.length > 0 && validRows.length === rows.length && logDate !== "" && logDate <= today && !timeProblem;
 
   // "Save and add another" keeps the composer open on the same date and meal
   // with empty rows (HT-ADD-05); plain Save closes it.
@@ -324,6 +331,7 @@ export function MealLogDialog({
     const formData = new FormData();
     if (meal) formData.set("mealLogId", meal.id);
     formData.set("logDate", logDate);
+    if (time) formData.set("time", time);
     formData.set("mealType", mealType);
     formData.set("notes", notes);
     formData.set(
@@ -424,26 +432,40 @@ export function MealLogDialog({
             }}
           >
             <HealthFormErrors errors={errors} />
-            <div className="grid gap-4 sm:grid-cols-[minmax(0,12rem)_1fr]">
-              <div className="space-y-1.5">
-                <label htmlFor="meal-log-date" className="text-sm font-medium">
-                  Date
-                </label>
-                <DatePicker
-                  id="meal-log-date"
-                  name="logDate"
-                  value={logDate}
-                  max={today}
-                  onValueChange={(value) => {
+            <div className="grid gap-4 sm:grid-cols-[minmax(0,19rem)_1fr]">
+              <div className="grid grid-cols-[1fr_7rem] items-start gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="meal-log-date" className="text-sm font-medium">
+                    Date
+                  </label>
+                  <DatePicker
+                    id="meal-log-date"
+                    name="logDate"
+                    value={logDate}
+                    max={today}
+                    onValueChange={(value) => {
+                      setDirty(true);
+                      setLogDate(value);
+                    }}
+                    aria-invalid={Boolean(errors.logDate) || logDate > today}
+                    aria-describedby={errors.logDate ? "meal-log-date-error" : undefined}
+                  />
+                  <FieldMessage
+                    id="meal-log-date"
+                    error={errors.logDate ?? (logDate > today ? "The date can't be in the future." : undefined)}
+                  />
+                </div>
+                <LogTimeField
+                  id="meal-log-time"
+                  value={logTime.time}
+                  onChange={(value) => {
                     setDirty(true);
-                    setLogDate(value);
+                    logTime.setTime(value);
+                    if (errors.time) {
+                      setErrors((current) => Object.fromEntries(Object.entries(current).filter(([key]) => key !== "time")));
+                    }
                   }}
-                  aria-invalid={Boolean(errors.logDate) || logDate > today}
-                  aria-describedby={errors.logDate ? "meal-log-date-error" : undefined}
-                />
-                <FieldMessage
-                  id="meal-log-date"
-                  error={errors.logDate ?? (logDate > today ? "The date can't be in the future." : undefined)}
+                  error={errors.time ?? timeProblem}
                 />
               </div>
               <ChoiceGroup
