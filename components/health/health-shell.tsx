@@ -13,17 +13,20 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 export function HealthShell({
   user,
   unreadCount,
+  today,
   defaultRailOpen = true,
   children,
 }: {
   user: HealthShellUser;
   unreadCount: number;
+  // The user's calendar date (getHealthToday), for the day navigator.
+  today?: string;
   // The saved sidebar state (the `sidebar_state` cookie), so a reload keeps it.
   defaultRailOpen?: boolean;
   children: React.ReactNode;
 }) {
   return (
-    <HealthShellProvider user={user} unreadCount={unreadCount}>
+    <HealthShellProvider user={user} unreadCount={unreadCount} today={today}>
       <SidebarProvider defaultOpen={defaultRailOpen} className="relative isolate flex-col bg-background">
         <GlowBackdrop tone="health" />
         <HealthRail className="peer fixed left-4 top-4 z-40 hidden h-[calc(100svh-2rem)] md:flex" />

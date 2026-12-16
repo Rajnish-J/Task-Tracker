@@ -6,9 +6,7 @@ import { Note } from "@/components/health/nutrition-detail-view";
 import { ProgressRing } from "@/components/health/progress-ring";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { HEALTH_RANGE_LABELS } from "@/lib/health/constants";
 import { getHealthProfile, getNutritionEntries } from "@/lib/health/data";
-import { rangeBounds } from "@/lib/health/dates";
 import { HEALTH_METRICS } from "@/lib/health/metrics";
 import {
   MICRO_STATUS_LABELS,
@@ -20,8 +18,7 @@ import {
   type MicroStatus,
   type NutritionEntryRow,
 } from "@/lib/health/nutrition";
-import { parseHealthRange } from "@/lib/health/range";
-import { getHealthToday } from "@/lib/health/today";
+import { getHealthView } from "@/lib/health/view-range";
 import { cn } from "@/lib/utils";
 
 // The 11 tracked vitamins and minerals against the reference intake for the
@@ -45,9 +42,7 @@ function formatAmount(value: number, unit: "mg" | "mcg"): string {
 }
 
 export async function MicroNutrientsPage({ searchParams }: { searchParams: SearchParams }) {
-  const { range } = parseHealthRange((await searchParams).range);
-  const today = await getHealthToday();
-  const { from, to, days } = rangeBounds(range, today);
+  const { today, from, to, days, rangeLabel } = await getHealthView(await searchParams);
   const [profile, rows] = await Promise.all([getHealthProfile(), getNutritionEntries(from, to)]);
 
   const summary = summarizeNutrition(rows, from, to);
@@ -78,7 +73,7 @@ export async function MicroNutrientsPage({ searchParams }: { searchParams: Searc
             <div className="space-y-1.5">
               <p className="text-lg font-semibold">{`${coverage.met} of ${coverage.total} met · ${coverage.pct}% coverage`}</p>
               <p className="text-sm text-muted-foreground">
-                {days === 1 ? "Today's intake" : `Daily average · ${HEALTH_RANGE_LABELS[range]}`} against the recommended
+                {days === 1 ? (rangeLabel === "Today" ? "Today's intake" : `Intake for ${rangeLabel}`) : `Daily average · ${rangeLabel}`} against the recommended
                 amount for your {profile ? "sex and age" : "profile (defaults: 19–30)"}.
                 {summary.daysLogged === 0 ? " Nothing logged yet, so everything reads 0." : null}
               </p>

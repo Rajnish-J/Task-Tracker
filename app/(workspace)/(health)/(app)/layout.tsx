@@ -66,6 +66,7 @@ export default async function HealthLayout({
         image: session.user.image ?? null,
       }}
       unreadCount={unreadCount}
+      today={today}
       // The sidebar's own cookie: open unless it was last closed.
       defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
     >
