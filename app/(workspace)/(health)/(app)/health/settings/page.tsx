@@ -4,6 +4,9 @@ import { redirect } from "next/navigation";
 import { Upload } from "lucide-react";
 
 import { AddCustomFoodButton } from "@/components/health/add-custom-food-button";
+import { AccountSettings } from "@/components/settings/account-settings";
+import { NotificationsSettings } from "@/components/settings/notifications-settings";
+import { getGeneralSettingsData } from "@/lib/general-settings-data";
 import { HealthHeader } from "@/components/health/health-header";
 import { HealthSettingsView } from "@/components/health/health-settings-view";
 import { parseHealthSettingsTab } from "@/lib/health/settings-tabs";
@@ -26,14 +29,19 @@ export default async function HealthSettingsPage({
   searchParams: Promise<{ tab?: string | string[] }>;
 }) {
   const { tab } = await searchParams;
-  const [profile, latest, today] = await Promise.all([getHealthProfile(), getLatestBodyMetric(), getHealthToday()]);
+  const [profile, latest, today, general] = await Promise.all([
+    getHealthProfile(),
+    getLatestBodyMetric(),
+    getHealthToday(),
+    getGeneralSettingsData(),
+  ]);
   if (!profile) redirect("/health/onboarding");
 
   return (
     <>
       <HealthHeader
         title="Settings"
-        description="Your account, body profile, daily targets, units and food catalog."
+        description="General settings shared with every tracker, plus your body profile, targets, units and food catalog."
         showRange={false}
         actions={
           <>
@@ -47,6 +55,20 @@ export default async function HealthSettingsPage({
       />
       <HealthSettingsView
         initialTab={parseHealthSettingsTab(tab)}
+        generalSlot={
+          <AccountSettings
+            user={general.user}
+            currentSessionToken={general.currentSessionToken}
+            sessions={general.sessions}
+            accounts={general.accounts}
+          />
+        }
+        notificationsSlot={
+          <NotificationsSettings
+            notifications={general.notifications}
+            invitationStatuses={general.invitationStatuses}
+          />
+        }
         data={{
           today,
           version: profile.updatedAt.toISOString(),
