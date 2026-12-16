@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.21.0",
+    "date": "2026-12-16",
+    "badge": "New",
+    "title": "A different chart type for each dashboard card (#228)",
+    "commit": "d65ce11"
+  },
+  {
     "version": "0.20.1",
     "date": "2026-12-16",
     "badge": "Fixed",
