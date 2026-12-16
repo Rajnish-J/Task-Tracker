@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { createMeal, getLastMeal, updateMeal } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { CustomFoodDialog, EditFoodDialog } from "@/components/health/custom-food-dialog";
+import { LogDatePicker } from "@/components/health/log-date-picker";
 import { LogTimeField, logTimeIssue, logTimeToSend, useLogTime } from "@/components/health/log-time-field";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { FoodQuantityInput, type FoodQuantityValue } from "@/components/health/food-quantity-input";
@@ -17,7 +18,6 @@ import { focusFirstInvalid, HealthFormErrors } from "@/components/health/health-
 import { RepeatMealsButton } from "@/components/health/repeat-meals-button";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogClose,
@@ -438,11 +438,10 @@ export function MealLogDialog({
                   <label htmlFor="meal-log-date" className="text-sm font-medium">
                     Date
                   </label>
-                  <DatePicker
+                  <LogDatePicker
                     id="meal-log-date"
-                    name="logDate"
                     value={logDate}
-                    max={today}
+                    today={today}
                     onValueChange={(value) => {
                       setDirty(true);
                       setLogDate(value);
