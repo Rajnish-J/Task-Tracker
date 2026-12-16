@@ -12,7 +12,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | --- | --- | --- | --- |
 | Task Tracker | – | – | Shipped on `main` (PRs #1–#4); no spec issues yet |
 | Health Tracker | 10 of 10 closed | 26 of 61 | Merged to `main` in [#191](https://github.com/Rajnish-J/Task-Tracker/pull/191) |
-| Health Tracker fixes | 0 of 1 closed | 0 of 4 | Four fix PRs open into `fixes/health-tracker` (#217–#220); Google Fit ruled out of scope |
+| Health Tracker fixes | 0 of 1 closed | 0 of 6 | Six fix PRs open (#217–#220, #223, #224); #224 is stacked on #223; Google Fit ruled out of scope |
 | Finance Tracker | 0 of 13 closed | 0 of 76 | Specs 1 to 4 merged into `feat/financial-tracker`; spec 5 built on `feat/finance-transactions` (PR open); 6 decisions still open |
 
 ## Task Tracker
@@ -170,7 +170,7 @@ Spec document: [`spec/spec 10 - health-validation-and-quality.md`](spec/spec%201
 
 Labels: `health-tracker` and `bug`, with `priority: P0` or `priority: P1`. The spec is [`spec/spec 11 - health-tracker-fixes.md`](spec/spec%2011%20-%20health-tracker-fixes.md).
 
-Each fix is built on its own branch, taken from `fixes/health-tracker`, with a PR back into it. Once all four are merged, `fixes/health-tracker` goes to `main` in one PR.
+Each fix is built on its own branch, taken from `fixes/health-tracker`, with a PR back into it. Once all six are merged, `fixes/health-tracker` goes to `main` in one PR.
 
 ### [Health Tracker fixes: wayfinder map](https://github.com/Rajnish-J/Task-Tracker/issues/207) · #207 · ⬜ Open
 
@@ -192,18 +192,24 @@ Each fix is built on its own branch, taken from `fixes/health-tracker`, with a P
 | [#213](https://github.com/Rajnish-J/Task-Tracker/issues/213) | HT-FIX-02 · Go to a specific day, and step back or forward a day | P0 | `fix/health-day-navigation` | [#218](https://github.com/Rajnish-J/Task-Tracker/pull/218) | ⬜ Open |
 | [#214](https://github.com/Rajnish-J/Task-Tracker/issues/214) | HT-FIX-03 · Onboarding date of birth: pick year, month and day reliably | P0 | `fix/health-onboarding-dob` | [#219](https://github.com/Rajnish-J/Task-Tracker/pull/219) | ⬜ Open |
 | [#215](https://github.com/Rajnish-J/Task-Tracker/issues/215) | HT-FIX-04 · Add a custom food from Settings | P1 | `fix/health-settings-add-food` | [#220](https://github.com/Rajnish-J/Task-Tracker/pull/220) | ⬜ Open |
+| [#221](https://github.com/Rajnish-J/Task-Tracker/issues/221) | HT-FIX-05 · Save preferences in the database | P0 | `fix/synced-preferences` | [#223](https://github.com/Rajnish-J/Task-Tracker/pull/223) | ⬜ Open |
+| [#222](https://github.com/Rajnish-J/Task-Tracker/issues/222) | HT-FIX-06 · General settings tabs in Health and Finance | P0 | `fix/general-settings-tabs` | [#224](https://github.com/Rajnish-J/Task-Tracker/pull/224) | ⬜ Open (stacked on #223) |
 
 **Built**, one PR per sub-issue into `fixes/health-tracker`; not merged yet.
 - HT-FIX-01: a Time field in the water and meal dialogs. Migration `drizzle/0011_health_meal_logged_at.sql` adds `MealLog.loggedAt` and is applied on the dev DB. `resolveLoggedAt` is in `lib/health/log-time.ts`.
 - HT-FIX-02: a `?date=` anchor with ‹ / ›, a calendar and a Today reset in the header. Every range page reads it through `getHealthView` (`lib/health/view-range.ts`).
 - HT-FIX-03, root cause: the calendar's month nav was laid over the Month and Year dropdowns and swallowed presses. The nav is fixed, and date of birth is now Day / Month / Year selects.
 - HT-FIX-04: "Add food" on Settings, the food catalog and All foods.
+- HT-FIX-05: theme, font, week start, task defaults and chat settings are saved per user in the new `UserPreference` table (migration `0012`, `npm run db:preferences`) and merged key by key, so they follow the user to every device and tracker.
+- HT-FIX-06: shared General / Appearance / Notifications settings in `components/settings/`; Health and Finance settings open on General, followed by their own tabs.
 
 **Gaps (do later):**
 
 - [ ] Merge #217 before #218: they touch the same import block in `components/health/nutrition-detail-view.tsx`, a one-line conflict.
 - [ ] Browser check, signed in, for each PR (listed in each PR's Checks).
-- [ ] Merging into `fixes/health-tracker` doesn't close #212–#215; close them by hand, or when `fixes/health-tracker` reaches `main`.
+- [ ] Merge #223 before #224 (stacked); then change #224's base to `fixes/health-tracker`.
+- [ ] After #217 merges, regenerate `drizzle/meta/0012_snapshot.json` so it includes `MealLog.loggedAt`.
+- [ ] Merging into `fixes/health-tracker` doesn't close #212–#215 or #221–#222; close them by hand, or when `fixes/health-tracker` reaches `main`.
 
 ## Finance Tracker
 
