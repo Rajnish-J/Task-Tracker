@@ -681,7 +681,11 @@ export const getHealthRecentActivity = cache(async (today: string): Promise<Heal
       .select()
       .from(activityLogs)
       .where(eq(activityLogs.userId, userId))
-      .orderBy(desc(activityLogs.logDate), desc(activityLogs.createdAt), desc(activityLogs.id))
+      .orderBy(
+        desc(activityLogs.logDate),
+        sql`coalesce(${activityLogs.loggedAt}, ${activityLogs.createdAt}) desc`,
+        desc(activityLogs.id),
+      )
       .limit(RECENT_LIMITS.activity),
     getLatestBodyMetric(),
   ]);

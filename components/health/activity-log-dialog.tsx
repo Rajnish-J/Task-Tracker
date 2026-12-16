@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { addActivity, updateActivity } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { UnitInput } from "@/components/health/unit-input";
+import { currentTimeOfDay, LogTimeField, logTimeIssue, logTimeToSend } from "@/components/health/log-time-field";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -44,7 +45,7 @@ import {
   type ActivityType,
   type Intensity,
 } from "@/lib/health/constants";
-import { formatIsoDate } from "@/lib/health/dates";
+import { formatIsoDate, timeOfDayIn } from "@/lib/health/dates";
 import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { activityLogSchema, toFieldErrors, type FieldErrors } from "@/lib/health/validation";
 import { isRedirectError } from "@/lib/toast-action";
@@ -102,6 +103,9 @@ export type ActivityDialogMode = "steps" | "workout";
 type FormState = {
   type: ActivityType | null;
   logDate: string;
+  // "HH:mm", or "" on an older entry that never had one.
+  time: string;
+  timeTouched: boolean;
   steps: string;
   durationMin: string;
   distanceKm: string;
@@ -117,6 +121,8 @@ function emptyState(today: string, type: ActivityType | null): FormState {
   return {
     type,
     logDate: today,
+    time: currentTimeOfDay(),
+    timeTouched: false,
     steps: "",
     durationMin: "",
     distanceKm: "",
@@ -132,6 +138,8 @@ function stateFromEntry(entry: ActivityEntryRow): FormState {
   return {
     type: entry.type,
     logDate: entry.logDate,
+    time: entry.loggedAt ? timeOfDayIn(new Date(entry.loggedAt)) : "",
+    timeTouched: Boolean(entry.loggedAt),
     steps: text(entry.steps),
     durationMin: text(entry.durationMin),
     distanceKm: text(entry.distanceKm),
@@ -143,7 +151,11 @@ function stateFromEntry(entry: ActivityEntryRow): FormState {
 }
 
 // What the server receives: only the fields the type uses.
-function toPayload(state: FormState, id?: string): Record<string, string> {
+function timeToSend(state: FormState, today: string): string | undefined {
+  return logTimeToSend({ time: state.time, touched: state.timeTouched }, state.logDate, today);
+}
+
+function toPayload(state: FormState, today: string, id?: string): Record<string, string> {
   const fields = state.type ? activityFields(state.type) : null;
   const payload: Record<string, string> = {
     logDate: state.logDate,
@@ -156,6 +168,8 @@ function toPayload(state: FormState, id?: string): Record<string, string> {
   };
   if (fields?.steps) payload.steps = state.steps;
   if (fields?.distance) payload.distanceKm = state.distanceKm;
+  const time = timeToSend(state, today);
+  if (time) payload.time = time;
   if (id) payload.id = id;
   return payload;
 }
@@ -423,19 +437,28 @@ function ActivityForm({
         </div>
       ) : null}
 
-      <div className="space-y-1.5">
-        <label htmlFor={`${formId}-date`} className="text-sm font-medium">
-          Date
-        </label>
-        <DatePicker
-          id={`${formId}-date`}
-          name="logDate"
-          value={state.logDate}
-          onValueChange={(value) => update("logDate", value || today)}
-          max={today}
-          aria-invalid={Boolean(errors.logDate)}
+      <div className="grid grid-cols-[1fr_8rem] items-start gap-3">
+        <div className="space-y-1.5">
+          <label htmlFor={`${formId}-date`} className="text-sm font-medium">
+            Date
+          </label>
+          <DatePicker
+            id={`${formId}-date`}
+            name="logDate"
+            value={state.logDate}
+            onValueChange={(value) => update("logDate", value || today)}
+            max={today}
+            aria-invalid={Boolean(errors.logDate)}
+          />
+          {errors.logDate ? <p className="text-xs text-destructive">{errors.logDate}</p> : null}
+        </div>
+        <LogTimeField
+          id={`${formId}-time`}
+          value={state.time}
+          onChange={(value) => setState((current) => ({ ...current, time: value, timeTouched: true }))}
+          error={errors.time}
+          isToday={state.logDate === today}
         />
-        {errors.logDate ? <p className="text-xs text-destructive">{errors.logDate}</p> : null}
       </div>
 
       {fields ? (
@@ -557,7 +580,7 @@ function useActivityForm({
   const [submitted, setSubmitted] = React.useState(false);
   const [pending, startTransition] = React.useTransition();
 
-  const payload = toPayload(state, entryId);
+  const payload = toPayload(state, today, entryId);
   const parsed = activityLogSchema(today).safeParse(payload);
   const clientErrors = parsed.success ? {} : toFieldErrors(parsed.error);
   // Before the first submit, only show errors for fields that hold something
@@ -567,7 +590,8 @@ function useActivityForm({
     : Object.fromEntries(
         Object.entries(clientErrors).filter(([key]) => (payload[key] ?? "").toString().trim() !== ""),
       );
-  const errors = { ...visibleClientErrors, ...serverErrors };
+  const timeProblem = logTimeIssue(payload.time, state.logDate, today);
+  const errors: FieldErrors = { ...visibleClientErrors, ...(timeProblem ? { time: timeProblem } : {}), ...serverErrors };
   const firstMissing = parsed.success ? null : (Object.values(clientErrors)[0] ?? null);
   // Rules that allow the save but deserve a second look, shown as you type.
   const warnings = parsed.success
@@ -594,7 +618,7 @@ function useActivityForm({
   function submit(event?: React.FormEvent, { another = false }: { another?: boolean } = {}) {
     event?.preventDefault();
     setSubmitted(true);
-    if (!parsed.success || pending) return;
+    if (!parsed.success || timeProblem || pending) return;
     const label = describeActivity(parsed.data);
     const resend = () => submit(undefined, { another });
     startTransition(async () => {
@@ -633,7 +657,7 @@ function useActivityForm({
     warnings,
     submit,
     pending,
-    canSave: parsed.success && !pending,
+    canSave: parsed.success && !timeProblem && !pending,
     firstMissing,
     submitted,
   };

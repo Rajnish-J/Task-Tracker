@@ -2,7 +2,7 @@
 
 import * as React from "react";
 
-import { Input } from "@/components/ui/input";
+import { TimePicker } from "@/components/ui/time-picker";
 import { timeOfDayIn } from "@/lib/health/dates";
 import { FUTURE_TIME_MESSAGE } from "@/lib/health/log-time";
 
@@ -57,12 +57,15 @@ export function LogTimeField({
   value,
   onChange,
   error,
+  isToday,
   className,
 }: {
   id: string;
   value: string;
   onChange: (value: string) => void;
   error?: string;
+  // On today, times that haven't happened yet can't be picked.
+  isToday: boolean;
   className?: string;
 }) {
   return (
@@ -70,14 +73,12 @@ export function LogTimeField({
       <label htmlFor={id} className="text-sm font-medium">
         Time
       </label>
-      <Input
+      <TimePicker
         id={id}
-        name="time"
-        type="time"
-        step={60}
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-invalid={Boolean(error) || undefined}
+        onValueChange={onChange}
+        max={isToday ? currentTimeOfDay() : undefined}
+        aria-invalid={Boolean(error)}
         aria-describedby={error ? `${id}-error` : undefined}
         className="mt-1.5"
       />

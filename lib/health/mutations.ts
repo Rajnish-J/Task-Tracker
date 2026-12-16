@@ -177,7 +177,13 @@ export type SavedBodyMetric = {
 
 // Upserts the weigh-in for (userId, logDate): a second save on the same day
 // updates that row. currentWeightKg follows whichever weigh-in is latest.
-export async function saveBodyMetricCore(userId: string, values: BodyMetricValues): Promise<SavedBodyMetric> {
+// `loggedAt` is when it was taken (lib/health/log-time.ts); null means now.
+// Re-saving a day without a time keeps the one it has.
+export async function saveBodyMetricCore(
+  userId: string,
+  values: BodyMetricValues,
+  loggedAt: Date | null = null,
+): Promise<SavedBodyMetric> {
   const row = {
     weightKg: values.weightKg as number,
     bodyFatPct: values.bodyFatPct as number | null,
@@ -196,8 +202,11 @@ export async function saveBodyMetricCore(userId: string, values: BodyMetricValue
       .limit(1);
     const [metric] = await tx
       .insert(bodyMetrics)
-      .values({ userId, logDate: values.logDate, ...row })
-      .onConflictDoUpdate({ target: [bodyMetrics.userId, bodyMetrics.logDate], set: row })
+      .values({ userId, logDate: values.logDate, ...row, loggedAt: loggedAt ?? sql`now()` })
+      .onConflictDoUpdate({
+        target: [bodyMetrics.userId, bodyMetrics.logDate],
+        set: values.time && loggedAt ? { ...row, loggedAt } : row,
+      })
       .returning();
     const currentWeightKg = await syncCurrentWeight(tx, userId);
     return {
@@ -1145,14 +1154,18 @@ function assertActivityValues(values: ActivityLogValues): void {
   });
 }
 
-export async function addActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
+export async function addActivityCore(
+  userId: string,
+  values: ActivityLogValues,
+  loggedAt: Date | null = null,
+): Promise<SavedActivity> {
   assertActivityValues(values);
   return db.transaction(async (tx) => {
     await lockUserActivity(tx, userId);
     const { weightKg } = await loadBurnWeight(tx, userId);
     const [created] = await tx
       .insert(activityLogs)
-      .values({ userId, ...activityColumns(values, weightKg) })
+      .values({ userId, ...activityColumns(values, weightKg), loggedAt: loggedAt ?? sql`now()` })
       .returning();
     return toSavedActivity(created);
   });
@@ -1171,7 +1184,12 @@ async function loadOwnedActivity(tx: Tx, userId: string, id: string): Promise<Ac
 // Replaces every field of one of the user's entries. An auto burn is
 // recalculated from the new values and the current weight; a manual one is
 // kept as typed.
-export async function updateActivityCore(userId: string, values: ActivityLogValues): Promise<SavedActivity> {
+// `loggedAt` undefined keeps the entry's time.
+export async function updateActivityCore(
+  userId: string,
+  values: ActivityLogValues,
+  loggedAt?: Date | null,
+): Promise<SavedActivity> {
   if (!values.id) throw new HealthValidationError("not_found", "That entry no longer exists.");
   assertActivityValues(values);
   const id = values.id;
@@ -1181,7 +1199,10 @@ export async function updateActivityCore(userId: string, values: ActivityLogValu
     const { weightKg } = await loadBurnWeight(tx, userId);
     const [updated] = await tx
       .update(activityLogs)
-      .set(activityColumns(values, weightKg))
+      .set({
+        ...activityColumns(values, weightKg),
+        ...(loggedAt === undefined ? {} : { loggedAt: loggedAt ?? sql`now()` }),
+      })
       .where(and(eq(activityLogs.id, row.id), eq(activityLogs.userId, userId)))
       .returning();
     return toSavedActivity(updated);
@@ -1210,9 +1231,16 @@ export function toDeletedActivity(row: ActivityLog): DeletedActivity {
     caloriesBurned: row.caloriesBurned,
     caloriesBurnedManual: row.caloriesBurnedManual,
     notes: row.notes,
+    loggedAt: row.loggedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+// A merged entry starts when its first one did.
+function earliestLoggedAt(rows: ActivityLog[]): Date | null {
+  const times = rows.flatMap((row) => (row.loggedAt ? [row.loggedAt.getTime()] : []));
+  return times.length > 0 ? new Date(Math.min(...times)) : null;
 }
 
 export type MergedActivity = { id: string; logDate: string; steps: number; merged: ActivityLog[] };
@@ -1245,7 +1273,7 @@ export async function mergeStepEntriesCore(
 
     const [created] = await tx
       .insert(activityLogs)
-      .values({ userId, ...plan.merged })
+      .values({ userId, ...plan.merged, loggedAt: earliestLoggedAt(rows) })
       .returning({ id: activityLogs.id });
     await tx.delete(activityLogs).where(and(eq(activityLogs.userId, userId), inArray(activityLogs.id, unique)));
     return { id: created.id, logDate, steps: plan.merged.steps, merged: rows };
@@ -1270,6 +1298,7 @@ export async function restoreActivityCore(
         restore.map((row) => ({
           ...row,
           userId,
+          loggedAt: row.loggedAt ? new Date(row.loggedAt) : null,
           createdAt: new Date(row.createdAt),
           updatedAt: new Date(row.updatedAt),
         })),

@@ -461,6 +461,8 @@ export const activityLogs = pgTable(
     caloriesBurned: integer("caloriesBurned"),
     caloriesBurnedManual: boolean("caloriesBurnedManual").notNull().default(false),
     notes: text("notes"),
+    // When it was done. Null on entries logged before the column existed.
+    loggedAt: timestamp("loggedAt", { mode: "date" }),
     ...timestamps(),
   },
   (table) => [
@@ -492,6 +494,8 @@ export const bodyMetrics = pgTable(
     chestCm: real("chestCm"),
     hipCm: real("hipCm"),
     notes: text("notes"),
+    // When the weigh-in was taken. Null on those saved before the column existed.
+    loggedAt: timestamp("loggedAt", { mode: "date" }),
     createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),
   },
   (table) => [

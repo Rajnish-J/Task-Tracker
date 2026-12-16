@@ -137,7 +137,8 @@ export function HealthRecentActivity({
   const activityRows: Row[] = activity.map((entry) => {
     const metric = isWorkout(entry) ? "activity" : "steps";
     const description = describeActivity(entry);
-    const when = dayLabel(entry.logDate, today);
+    const at = entry.loggedAt ? `, ${timeLabel(entry.loggedAt, timeZone)}` : "";
+    const when = `${dayLabel(entry.logDate, today)}${at}`;
     return {
       id: entry.id,
       href: healthMetricHref(metric, range),
@@ -147,14 +148,17 @@ export function HealthRecentActivity({
     };
   });
 
+  const weighedWhen = latestWeighIn
+    ? `${dayLabel(latestWeighIn.logDate, today)}${latestWeighIn.loggedAt ? `, ${timeLabel(latestWeighIn.loggedAt.toISOString(), timeZone)}` : ""}`
+    : "";
   const weightRows: Row[] = latestWeighIn
     ? [
         {
           id: latestWeighIn.id,
           href: healthMetricHref("weight", range),
           primary: `${latestWeighIn.weightKg.toFixed(1)} kg`,
-          secondary: dayLabel(latestWeighIn.logDate, today),
-          ariaLabel: `Latest weigh-in: ${latestWeighIn.weightKg.toFixed(1)} kg, ${dayLabel(latestWeighIn.logDate, today)}. Open the weight page.`,
+          secondary: weighedWhen,
+          ariaLabel: `Latest weigh-in: ${latestWeighIn.weightKg.toFixed(1)} kg, ${weighedWhen}. Open the weight page.`,
         },
       ]
     : [];

@@ -198,6 +198,7 @@ export function WaterLogDialog({
           </div>
           <LogTimeField
             id="water-time"
+            isToday={logDate === today}
             value={logTime.time}
             onChange={(value) => {
               logTime.setTime(value);

@@ -16,6 +16,7 @@ import {
   summarizeActivity,
   summarizeSteps,
   type ActivityEntryRow,
+  compareActivityEntriesDesc,
 } from "@/lib/health/activity";
 import {
   autoCaloriesBurned,
@@ -581,5 +582,15 @@ describe("planStepMerge (HT-ACT-06)", () => {
       row(day(-1), { steps: 5000 }),
     ];
     expect(mergeableStepEntries(rows, TODAY).map((entry) => entry.steps)).toEqual([2000, 1000]);
+  });
+});
+
+describe("same-day order by time done", () => {
+  it("uses the time done, else when it was saved", () => {
+    const createdAt = "2026-12-16T12:00:00.000Z";
+    const early = row("2026-12-16", { loggedAt: "2026-12-16T06:00:00.000Z", createdAt });
+    const unrecorded = row("2026-12-16", { loggedAt: null, createdAt: "2026-12-16T09:00:00.000Z" });
+    const late = row("2026-12-16", { loggedAt: "2026-12-16T11:00:00.000Z", createdAt });
+    expect([early, unrecorded, late].sort(compareActivityEntriesDesc)).toEqual([late, unrecorded, early]);
   });
 });

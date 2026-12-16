@@ -92,6 +92,13 @@
       "when": 1797421039796,
       "tag": "0012_user_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1797426415719,
+      "tag": "0013_health_activity_weight_logged_at",
+      "breakpoints": true
     }
   ]
 }

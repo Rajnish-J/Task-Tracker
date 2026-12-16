@@ -30,7 +30,7 @@ import {
 } from "@/lib/health/activity";
 import type { BurnWeight } from "@/lib/health/calculations";
 import { ACTIVITY_TYPE_LABELS, HEALTH_LIMITS, INTENSITY_LABELS } from "@/lib/health/constants";
-import { formatIsoDate } from "@/lib/health/dates";
+import { formatIsoDate, formatTimeOfDay } from "@/lib/health/dates";
 import { isRedirectError } from "@/lib/toast-action";
 import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
 import { cn } from "@/lib/utils";
@@ -49,11 +49,13 @@ export function ActivityEntriesTable({
   entries,
   variant,
   today,
+  timeZone,
   burnWeight,
 }: {
   entries: ActivityEntryRow[];
   variant: ActivityTableVariant;
   today: string;
+  timeZone: string | null;
   burnWeight: BurnWeight;
 }) {
   const [editing, setEditing] = React.useState<ActivityEntryRow | null>(null);
@@ -92,7 +94,7 @@ export function ActivityEntriesTable({
           </TableHeader>
           <TableBody>
             {entries.map((entry) => (
-              <EntryRow key={entry.id} entry={entry} variant={variant} today={today} onEdit={setEditing} />
+              <EntryRow key={entry.id} entry={entry} variant={variant} today={today} timeZone={timeZone} onEdit={setEditing} />
             ))}
           </TableBody>
         </Table>
@@ -116,11 +118,13 @@ function EntryRow({
   entry,
   variant,
   today,
+  timeZone,
   onEdit,
 }: {
   entry: ActivityEntryRow;
   variant: ActivityTableVariant;
   today: string;
+  timeZone: string | null;
   onEdit: (entry: ActivityEntryRow) => void;
 }) {
   const router = useRouter();
@@ -179,6 +183,9 @@ function EntryRow({
         {date}
         {variant === "steps" && entry.type !== "walking" ? (
           <span className="ml-1.5 text-xs text-muted-foreground">· {ACTIVITY_TYPE_LABELS[entry.type]}</span>
+        ) : null}
+        {entry.loggedAt ? (
+          <span className="block text-xs text-muted-foreground">{formatTimeOfDay(entry.loggedAt, timeZone)}</span>
         ) : null}
       </TableCell>
       {variant === "steps" ? (

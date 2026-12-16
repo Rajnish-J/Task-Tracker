@@ -457,6 +457,7 @@ export function MealLogDialog({
                 </div>
                 <LogTimeField
                   id="meal-log-time"
+                  isToday={logDate === today}
                   value={logTime.time}
                   onChange={(value) => {
                     setDirty(true);

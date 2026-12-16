@@ -33,7 +33,8 @@ export type ActivityEntryRow = {
   // true: the user typed caloriesBurned; false: it is the server's estimate.
   caloriesBurnedManual: boolean;
   notes: string | null;
-  // ISO timestamp.
+  // ISO timestamps. `loggedAt` is when it was done, if recorded.
+  loggedAt?: string | null;
   createdAt: string;
 };
 
@@ -49,6 +50,7 @@ export function toActivityEntryRow(row: {
   caloriesBurned: number | null;
   caloriesBurnedManual: boolean;
   notes: string | null;
+  loggedAt?: Date | null;
   createdAt: Date;
 }): ActivityEntryRow {
   return {
@@ -62,6 +64,7 @@ export function toActivityEntryRow(row: {
     caloriesBurned: row.caloriesBurned,
     caloriesBurnedManual: row.caloriesBurnedManual,
     notes: row.notes,
+    loggedAt: row.loggedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -161,7 +164,9 @@ export function describeActivity(entry: {
 // Newest day first; within a day, the latest logged first.
 export function compareActivityEntriesDesc(a: ActivityEntryRow, b: ActivityEntryRow): number {
   if (a.logDate !== b.logDate) return a.logDate < b.logDate ? 1 : -1;
-  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1;
+  const aAt = a.loggedAt ?? a.createdAt;
+  const bAt = b.loggedAt ?? b.createdAt;
+  if (aAt !== bAt) return aAt < bAt ? 1 : -1;
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
 }
 
