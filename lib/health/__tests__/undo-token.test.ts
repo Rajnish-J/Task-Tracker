@@ -147,3 +147,30 @@ describe("activity undo tokens (spec 7 HT-ACT-06)", () => {
     expect(verifyActivityUndoToken(createUndoToken(input, SECRET, NOW), "user-1", SECRET, NOW)).toBeNull();
   });
 });
+
+describe("activity undo tokens and the time done", () => {
+  const entry: DeletedActivity = {
+    id: "act-1",
+    logDate: "2026-12-16",
+    type: "walking",
+    steps: 1000,
+    durationMin: null,
+    distanceKm: null,
+    intensity: "moderate",
+    caloriesBurned: null,
+    caloriesBurnedManual: false,
+    notes: null,
+    createdAt: "2026-12-16T08:00:00.000Z",
+    updatedAt: "2026-12-16T08:00:00.000Z",
+  };
+  const roundTrip = (row: DeletedActivity) => {
+    const token = createActivityUndoToken({ userId: "user-1", restore: [row], remove: null }, SECRET, 0);
+    return verifyActivityUndoToken(token, "user-1", SECRET, 1)?.restore[0];
+  };
+
+  it("keeps it, and still accepts a row without one", () => {
+    expect(roundTrip({ ...entry, loggedAt: "2026-12-16T07:30:00.000Z" })?.loggedAt).toBe("2026-12-16T07:30:00.000Z");
+    expect(roundTrip({ ...entry, loggedAt: null })?.loggedAt).toBeNull();
+    expect(roundTrip(entry)).toEqual(entry);
+  });
+});

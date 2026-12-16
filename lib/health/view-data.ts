@@ -19,6 +19,7 @@ export function toWeightRow(metric: BodyMetric) {
     chestCm: metric.chestCm,
     hipCm: metric.hipCm,
     notes: metric.notes,
+    loggedAt: metric.loggedAt?.toISOString() ?? null,
   };
 }
 

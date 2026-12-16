@@ -345,6 +345,7 @@ export type OnboardingValues = z.output<ReturnType<typeof saveOnboardingSchema>>
 export function bodyMetricSchema(latestLogDate: string) {
   return z.object({
     logDate: logDateField(latestLogDate),
+    time: logTimeField,
     weightKg: weightField,
     bodyFatPct: optionalMeasure("body fat", "%", HEALTH_LIMITS.bodyFatPct),
     waistCm: optionalMeasure("waist", "cm", HEALTH_LIMITS.circumferenceCm),
@@ -834,6 +835,7 @@ export function activityLogSchema(latestLogDate: string, today: string = latestL
         (value) => (value === undefined || value === null || (typeof value === "string" && value.trim() === "") ? today : value),
         logDateField(latestLogDate),
       ),
+      time: logTimeField,
       type: enumField(ACTIVITY_TYPE_VALUES, "Choose an activity type."),
       steps: optionalWholeField("steps", "", ACTIVITY.steps),
       durationMin: optionalWholeField("duration", "minutes", ACTIVITY.durationMin),

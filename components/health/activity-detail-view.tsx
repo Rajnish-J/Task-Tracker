@@ -44,11 +44,13 @@ function HeroStat({
 export function ActivityDetailView({
   summary,
   today,
+  timeZone,
   rangeLabel,
   burnWeight,
 }: {
   summary: ActivitySummary;
   today: string;
+  timeZone: string | null;
   rangeLabel: string;
   burnWeight: BurnWeight;
 }) {
@@ -166,7 +168,7 @@ export function ActivityDetailView({
               <HealthAddButton metric="activity" render={<Button size="sm">Log a workout</Button>} />
             </div>
           ) : (
-            <ActivityEntriesTable entries={summary.entries} variant="workouts" today={today} burnWeight={burnWeight} />
+            <ActivityEntriesTable entries={summary.entries} variant="workouts" today={today} timeZone={timeZone} burnWeight={burnWeight} />
           )}
         </CardContent>
       </Card>

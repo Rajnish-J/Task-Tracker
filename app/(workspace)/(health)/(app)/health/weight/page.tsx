@@ -6,6 +6,7 @@ import { WeightDetailView } from "@/components/health/weight-detail-view";
 import { calculateBmi } from "@/lib/health/calculations";
 import { type HealthGoal } from "@/lib/health/constants";
 import { getBodyMetricsInRange, getHealthProfile, getLatestBodyMetric, getWeightHistory } from "@/lib/health/data";
+import { getHealthTimeZone } from "@/lib/health/today";
 import { HEALTH_METRICS } from "@/lib/health/metrics";
 import { movingAverage, rangePaceSummary } from "@/lib/health/progress";
 import { getHealthView } from "@/lib/health/view-range";
@@ -23,11 +24,12 @@ export default async function HealthWeightPage({
 }) {
   const { today, from, to, rangeLabel } = await getHealthView(await searchParams);
 
-  const [profile, latest, { metrics, before }, history] = await Promise.all([
+  const [profile, latest, { metrics, before }, history, timeZone] = await Promise.all([
     getHealthProfile(),
     getLatestBodyMetric(),
     getBodyMetricsInRange(from, to),
     getWeightHistory(),
+    getHealthTimeZone(),
   ]);
 
   const goal = (profile?.goal ?? "maintain") as HealthGoal;
@@ -48,6 +50,7 @@ export default async function HealthWeightPage({
       <WeightDetailView
         data={{
           today,
+          timeZone,
           rangeLabel,
           rows: metrics.map(toWeightRow),
           before: before ? toWeightRow(before) : null,

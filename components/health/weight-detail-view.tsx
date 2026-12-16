@@ -24,7 +24,7 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { BMI_CATEGORY_LABELS, type BmiCategory, type HealthTargets } from "@/lib/health/calculations";
 import { HEALTH_GOAL_LABELS, type HealthGoal } from "@/lib/health/constants";
-import { formatIsoDate } from "@/lib/health/dates";
+import { formatIsoDate, formatTimeOfDay } from "@/lib/health/dates";
 import { formatSignedKg, type WeightPoint } from "@/lib/health/progress";
 import { isRedirectError } from "@/lib/toast-action";
 import { HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedback";
@@ -39,10 +39,12 @@ export type WeightRow = {
   chestCm: number | null;
   hipCm: number | null;
   notes: string | null;
+  loggedAt: string | null;
 };
 
 export type WeightDetailData = {
   today: string;
+  timeZone: string | null;
   rangeLabel: string;
   // Weigh-ins in the selected range, oldest first.
   rows: WeightRow[];
@@ -188,7 +190,14 @@ export function WeightDetailView({ data }: { data: WeightDetailData }) {
               <TableBody>
                 {history.map((row) => (
                   <TableRow key={row.id}>
-                    <TableCell title={row.notes ?? undefined}>{formatIsoDate(row.logDate, { withYear: true })}</TableCell>
+                    <TableCell title={row.notes ?? undefined}>
+                      {formatIsoDate(row.logDate, { withYear: true })}
+                      {row.loggedAt ? (
+                        <span className="block text-xs text-muted-foreground">
+                          {formatTimeOfDay(row.loggedAt, data.timeZone)}
+                        </span>
+                      ) : null}
+                    </TableCell>
                     <TableCell className="text-right font-medium tabular-nums">{kg(row.weightKg)}</TableCell>
                     <TableCell
                       className={cn(

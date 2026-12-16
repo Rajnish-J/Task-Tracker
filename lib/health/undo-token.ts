@@ -214,7 +214,8 @@ export type DeletedActivity = {
   caloriesBurned: number | null;
   caloriesBurnedManual: boolean;
   notes: string | null;
-  // ISO timestamps.
+  // ISO timestamps. `loggedAt` is absent from tokens made before it existed.
+  loggedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -247,6 +248,7 @@ function isDeletedActivity(value: unknown): value is DeletedActivity {
     nullableInteger(row.caloriesBurned) &&
     typeof row.caloriesBurnedManual === "boolean" &&
     (row.notes === null || typeof row.notes === "string") &&
+    (row.loggedAt === undefined || row.loggedAt === null || typeof row.loggedAt === "string") &&
     typeof row.createdAt === "string" &&
     typeof row.updatedAt === "string"
   );

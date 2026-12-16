@@ -14,6 +14,7 @@ import {
 } from "@/components/health/health-form";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { UnitInput } from "@/components/health/unit-input";
+import { currentTimeOfDay, LogTimeField, logTimeIssue } from "@/components/health/log-time-field";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
 import {
@@ -28,6 +29,7 @@ import {
 } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { HEALTH_LIMITS } from "@/lib/health/constants";
+import { timeOfDayIn } from "@/lib/health/dates";
 import { HEALTH_FEEDBACK } from "@/lib/health/feedback";
 import { formatSignedKg } from "@/lib/health/progress";
 import { bodyMetricSchema, formDataToObject, toFieldErrors, type FieldErrors } from "@/lib/health/validation";
@@ -40,6 +42,8 @@ export type BodyMetricPrefill = {
   chestCm: number | null;
   hipCm: number | null;
   notes: string | null;
+  // ISO instant the weigh-in was taken, if recorded.
+  loggedAt?: string | null;
 };
 
 export function weighInToast(data: SaveBodyMetricData): HealthSuccessMessage {
@@ -150,7 +154,7 @@ export function BodyMetricDialog({
   );
 }
 
-// The weigh-in fields: date, weight, optional measurements and notes. Shared
+// The weigh-in fields: date, time, weight, optional measurements and notes. Shared
 // by this dialog and the Body tab of Health settings, so both save the same
 // way (one entry per day; saving a date that has one updates it). Prefilled
 // from the latest weigh-in.
@@ -165,10 +169,19 @@ export function WeighInFields({
   logDate: string;
   autoFocus?: boolean;
 }) {
+  const [date, setDate] = React.useState(logDate);
   return (
     <>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <DateField today={today} defaultValue={logDate} />
+      <div className="grid grid-cols-[1fr_8rem] items-start gap-3">
+        <DateField today={today} defaultValue={logDate} onValueChange={(value) => setDate(value || today)} />
+        <TimeField
+          today={today}
+          logDate={date}
+          savedAt={latest?.logDate === date ? (latest.loggedAt ?? null) : null}
+        />
+      </div>
+
+      <div>
         <HealthField
           name="weightKg"
           label="Weight"
@@ -216,7 +229,35 @@ export function WeighInFields({
   );
 }
 
-function DateField({ today, defaultValue }: { today: string; defaultValue: string }) {
+// Shows the saved time, else now on today. Only a picked time is posted, so
+// re-saving a day keeps the time it has.
+function TimeField({ today, logDate, savedAt }: { today: string; logDate: string; savedAt: string | null }) {
+  const field = useHealthField("time");
+  const [picked, setPicked] = React.useState("");
+  const shown = picked || (savedAt ? timeOfDayIn(new Date(savedAt)) : logDate === today ? currentTimeOfDay() : "");
+  return (
+    <>
+      {picked ? <input type="hidden" name={field.name} value={picked} /> : null}
+      <LogTimeField
+        id={field.id}
+        value={shown}
+        onChange={setPicked}
+        error={field.error ?? logTimeIssue(picked || undefined, logDate, today)}
+        isToday={logDate === today}
+      />
+    </>
+  );
+}
+
+function DateField({
+  today,
+  defaultValue,
+  onValueChange,
+}: {
+  today: string;
+  defaultValue: string;
+  onValueChange: (value: string) => void;
+}) {
   const field = useHealthField("logDate");
   return (
     <div className="space-y-1.5">
@@ -227,6 +268,7 @@ function DateField({ today, defaultValue }: { today: string; defaultValue: strin
         id={field.id}
         name="logDate"
         defaultValue={defaultValue}
+        onValueChange={onValueChange}
         max={today}
         aria-invalid={Boolean(field.error)}
         aria-describedby={field.error ? `${field.id}-error` : undefined}

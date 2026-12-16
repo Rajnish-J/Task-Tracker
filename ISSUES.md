@@ -24,6 +24,7 @@ No issues are open on GitHub. Closing them did not finish the items below.
 - [ ] "Show paise" on Finance Settings is not built.
 - [ ] Real-data import of the two workbooks, compared with the Money Manager balances.
 - [ ] The smaller gaps listed as unchecked under each spec below.
+- [ ] Health time picker: apply migration `0013` (`npm run db:health`) to each database before deploying, then browser QA. See [the section below](#health-time-picker).
 
 ## Task Tracker
 
@@ -215,6 +216,15 @@ Each fix is built on its own branch, taken from `fixes/health-tracker`, with a P
 **Gaps (do later):**
 
 - [ ] Browser check, signed in, for each PR (listed in each PR's Checks).
+
+## Health time picker
+
+No spec or GitHub issue. Built on `feat/health-time-picker`; the PR to `main` is not raised yet.
+
+- A custom time picker (hour, minute, AM/PM) replaces the browser's time input for water and meals.
+- Activities (steps and workouts) and weigh-ins now record a time, shown in their tables and in Recent.
+- Migration `drizzle/0013_health_activity_weight_logged_at.sql` adds a nullable `loggedAt` to `ActivityLog` and `BodyMetric`. Older entries show no time.
+- Editing a water entry still changes only the amount.
 
 ## Finance Tracker
 

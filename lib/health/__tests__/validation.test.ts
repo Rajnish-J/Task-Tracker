@@ -485,3 +485,17 @@ describe("target bounds (spec 10 §3)", () => {
     expect(targets({ stepTarget: "50001" }).success).toBe(false);
   });
 });
+
+describe("activity and weigh-in time", () => {
+  const walk = { type: "walking", steps: "1000", logDate: TODAY };
+  const weigh = { logDate: TODAY, weightKg: "70" };
+
+  it("accepts HH:mm and reads blank as no time", () => {
+    for (const [schema, values] of [[activityLogSchema(TODAY), walk], [bodyMetricSchema(TODAY), weigh]] as const) {
+      expect(schema.parse({ ...values, time: "07:30" }).time).toBe("07:30");
+      expect(schema.parse({ ...values, time: "" }).time).toBeUndefined();
+      expect(schema.parse(values).time).toBeUndefined();
+      expect(schema.safeParse({ ...values, time: "7:30" }).success).toBe(false);
+    }
+  });
+});

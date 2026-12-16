@@ -49,6 +49,7 @@ export function StepsDetailView({
   summary,
   target,
   today,
+  timeZone,
   rangeLabel,
   burnWeight,
   mergeable,
@@ -56,6 +57,7 @@ export function StepsDetailView({
   summary: StepsSummary;
   target: DailyTarget;
   today: string;
+  timeZone: string | null;
   rangeLabel: string;
   burnWeight: BurnWeight;
   // Today's steps-only entries; two or more offer "Merge".
@@ -165,7 +167,7 @@ export function StepsDetailView({
               <HealthAddButton metric="steps" render={<Button size="sm">Log today&apos;s steps</Button>} />
             </div>
           ) : (
-            <ActivityEntriesTable entries={summary.entries} variant="steps" today={today} burnWeight={burnWeight} />
+            <ActivityEntriesTable entries={summary.entries} variant="steps" today={today} timeZone={timeZone} burnWeight={burnWeight} />
           )}
         </CardContent>
       </Card>

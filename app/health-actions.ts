@@ -160,12 +160,14 @@ export type SaveBodyMetricData = {
 
 export async function saveBodyMetric(formData: FormData): Promise<HealthActionResult<SaveBodyMetricData>> {
   const userId = await getHealthUserId();
-  const latest = await getLatestAllowedLogDate();
+  const [latest, today, timeZone] = await Promise.all([getLatestAllowedLogDate(), getHealthToday(), getHealthTimeZone()]);
   const parsed = bodyMetricSchema(latest).safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  const when = resolveLoggedAt({ logDate: parsed.data.logDate, time: parsed.data.time, today, timeZone });
+  if (!when.ok) return invalid({ time: when.message });
 
   try {
-    const saved = await saveBodyMetricCore(userId, parsed.data);
+    const saved = await saveBodyMetricCore(userId, parsed.data, when.loggedAt);
     revalidateHealth();
     return {
       ok: true,
@@ -704,16 +706,20 @@ function activityWarnings(values: ActivityLogValues): string[] {
 }
 
 async function parseActivity(formData: FormData) {
-  const [latest, today] = await Promise.all([getLatestAllowedLogDate(), getHealthToday()]);
-  return activityLogSchema(latest, today).safeParse(formDataToObject(formData));
+  const [latest, today, timeZone] = await Promise.all([getLatestAllowedLogDate(), getHealthToday(), getHealthTimeZone()]);
+  const parsed = activityLogSchema(latest, today).safeParse(formDataToObject(formData));
+  if (!parsed.success) return { ok: false as const, errors: toFieldErrors(parsed.error) };
+  const when = resolveLoggedAt({ logDate: parsed.data.logDate, time: parsed.data.time, today, timeZone });
+  if (!when.ok) return { ok: false as const, errors: { time: when.message } };
+  return { ok: true as const, data: parsed.data, loggedAt: when.loggedAt };
 }
 
 export async function addActivity(formData: FormData): Promise<HealthActionResult<SaveActivityData>> {
   const userId = await getHealthUserId();
   const parsed = await parseActivity(formData);
-  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  if (!parsed.ok) return invalid(parsed.errors);
   try {
-    const saved = await addActivityCore(userId, parsed.data);
+    const saved = await addActivityCore(userId, parsed.data, parsed.loggedAt);
     revalidateHealth();
     return { ok: true, data: { ...saved, warnings: activityWarnings(parsed.data) } };
   } catch (error) {
@@ -724,10 +730,11 @@ export async function addActivity(formData: FormData): Promise<HealthActionResul
 export async function updateActivity(formData: FormData): Promise<HealthActionResult<SaveActivityData>> {
   const userId = await getHealthUserId();
   const parsed = await parseActivity(formData);
-  if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  if (!parsed.ok) return invalid(parsed.errors);
   if (!parsed.data.id) return invalid({}, "That entry no longer exists.", "not_found");
   try {
-    const saved = await updateActivityCore(userId, parsed.data);
+    // No time sent: the entry keeps the one it has.
+    const saved = await updateActivityCore(userId, parsed.data, parsed.data.time ? parsed.loggedAt : undefined);
     revalidateHealth();
     return { ok: true, data: { ...saved, warnings: activityWarnings(parsed.data) } };
   } catch (error) {

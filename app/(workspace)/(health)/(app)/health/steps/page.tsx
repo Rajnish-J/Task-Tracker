@@ -5,6 +5,7 @@ import { HealthHeader } from "@/components/health/health-header";
 import { StepsDetailView } from "@/components/health/steps-detail-view";
 import { mergeableStepEntries, stepHistoryFrom, stepTarget, summarizeSteps } from "@/lib/health/activity";
 import { getActivityLogs, getBurnWeight, getHealthProfile } from "@/lib/health/data";
+import { getHealthTimeZone } from "@/lib/health/today";
 import { HEALTH_METRICS } from "@/lib/health/metrics";
 import { getHealthView } from "@/lib/health/view-range";
 
@@ -20,10 +21,11 @@ export default async function HealthStepsPage({
 }) {
   const { today, from, to, rangeLabel } = await getHealthView(await searchParams);
   const historyFrom = stepHistoryFrom(from, to);
-  const [profile, rows, burnWeight] = await Promise.all([
+  const [profile, rows, burnWeight, timeZone] = await Promise.all([
     getHealthProfile(),
     getActivityLogs(historyFrom, to),
     getBurnWeight(),
+    getHealthTimeZone(),
   ]);
   const target = stepTarget(profile);
 
@@ -39,6 +41,7 @@ export default async function HealthStepsPage({
         summary={summarizeSteps(rows, from, to, target.value, historyFrom)}
         target={target}
         today={today}
+        timeZone={timeZone}
         rangeLabel={rangeLabel}
         burnWeight={burnWeight}
         mergeable={mergeableStepEntries(rows, today)}
