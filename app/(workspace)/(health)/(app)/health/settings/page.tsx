@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Upload } from "lucide-react";
 
+import { AddCustomFoodButton } from "@/components/health/add-custom-food-button";
 import { HealthHeader } from "@/components/health/health-header";
 import { HealthSettingsView } from "@/components/health/health-settings-view";
 import { parseHealthSettingsTab } from "@/lib/health/settings-tabs";
@@ -35,10 +36,13 @@ export default async function HealthSettingsPage({
         description="Your account, body profile, daily targets, units and food catalog."
         showRange={false}
         actions={
-          <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
-            <Upload />
-            Import foods
-          </Button>
+          <>
+            <AddCustomFoodButton />
+            <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/health/settings/foods" />}>
+              <Upload />
+              Import foods
+            </Button>
+          </>
         }
       />
       <HealthSettingsView

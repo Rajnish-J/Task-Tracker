@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 
+import { AddCustomFoodButton } from "@/components/health/add-custom-food-button";
 import { FoodImportHistory } from "@/components/health/food-import-history";
 import { FoodImportPanel } from "@/components/health/food-import-panel";
 import { FoodLookupPanel } from "@/components/health/food-lookup-panel";
@@ -35,6 +36,7 @@ export default async function HealthFoodCatalogPage() {
         description="Import foods from a CSV or JSON file, and search what's there."
         breadcrumb={{ label: "Food catalog", parent: { label: "Settings", href: "/health/settings" } }}
         showRange={false}
+        actions={<AddCustomFoodButton />}
       />
       <div className="space-y-6">
         <div className="flex flex-wrap items-end justify-between gap-3">
