@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { PreferencesBoot } from "@/components/preferences-boot";
 import { FinanceShell } from "@/components/finance/finance-shell";
 import { getFinanceSettings, getHasOverBudget, getTransactionFormData, runAutoRecurring } from "@/lib/finance/data";
 import { requireFinanceSession } from "@/lib/finance/session";
@@ -51,20 +52,22 @@ export default async function FinanceLayout({
   }
 
   return (
-    <FinanceShell
-      user={{
-        name: session.user.name,
-        email: session.user.email,
-        image: session.user.image ?? null,
-      }}
-      unreadCount={unreadCount}
-      today={today}
-      overBudget={overBudget}
-      formData={formData}
-      // The sidebar's own cookie: open unless it was last closed.
-      defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
-    >
-      {children}
-    </FinanceShell>
+    <PreferencesBoot>
+      <FinanceShell
+        user={{
+          name: session.user.name,
+          email: session.user.email,
+          image: session.user.image ?? null,
+        }}
+        unreadCount={unreadCount}
+        today={today}
+        overBudget={overBudget}
+        formData={formData}
+        // The sidebar's own cookie: open unless it was last closed.
+        defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
+      >
+        {children}
+      </FinanceShell>
+    </PreferencesBoot>
   );
 }

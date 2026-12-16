@@ -78,6 +78,13 @@
       "when": 1797222848653,
       "tag": "0010_finance_module",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1797421039796,
+      "tag": "0012_user_preferences",
+      "breakpoints": true
     }
   ]
 }

@@ -3,19 +3,15 @@
 import * as React from "react";
 import { useServerInsertedHTML } from "next/navigation";
 
+import { DEFAULT_FONT, FONT_OPTIONS, type AppFont } from "@/lib/fonts";
+import { notifyPreferenceChange } from "@/lib/preference-bridge";
+
 // Per-device app font preference. Mirrors ThemeProvider: an inline script in
 // <head> (server-inserted, never in the client React tree) applies the stored
 // choice to <html data-font> before paint, so there is no font flash on reload.
 // globals.css maps each data-font value to --font-sans; no attribute = default.
 
-export const FONT_OPTIONS = [
-  { value: "ubuntu", label: "Ubuntu", cssVar: "--font-ubuntu" },
-  { value: "poppins", label: "Poppins", cssVar: "--font-poppins" },
-] as const;
-
-export type AppFont = (typeof FONT_OPTIONS)[number]["value"];
-
-export const DEFAULT_FONT: AppFont = "ubuntu";
+export { DEFAULT_FONT, FONT_OPTIONS, type AppFont };
 
 const STORAGE_KEY = "app-font";
 
@@ -40,7 +36,8 @@ const fontScript = `(function(){try{var f=localStorage.getItem('${STORAGE_KEY}')
 
 type FontContextValue = {
   font: AppFont;
-  setFont: (font: AppFont) => void;
+  // `sync: false` applies a font without saving it to the account.
+  setFont: (font: AppFont, options?: { sync?: boolean }) => void;
 };
 
 const FontContext = React.createContext<FontContextValue | undefined>(undefined);
@@ -73,7 +70,7 @@ export function FontProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const setFont = React.useCallback((next: AppFont) => {
+  const setFont = React.useCallback((next: AppFont, options?: { sync?: boolean }) => {
     try {
       localStorage.setItem(STORAGE_KEY, next);
     } catch {
@@ -81,6 +78,7 @@ export function FontProvider({ children }: { children: React.ReactNode }) {
     }
     applyFont(next);
     setFontState(next);
+    if (options?.sync !== false) notifyPreferenceChange({ font: next });
   }, []);
 
   const value = React.useMemo(() => ({ font, setFont }), [font, setFont]);

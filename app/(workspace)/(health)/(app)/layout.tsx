@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { PreferencesBoot } from "@/components/preferences-boot";
 import { HealthAddProvider } from "@/components/health/health-add-provider";
 import { HealthShell } from "@/components/health/health-shell";
 import { getBurnWeight, getHealthProfile, getLatestBodyMetric, getRecentFoods } from "@/lib/health/data";
@@ -59,19 +60,21 @@ export default async function HealthLayout({
   ]);
 
   return (
-    <HealthShell
-      user={{
-        name: session.user.name,
-        email: session.user.email,
-        image: session.user.image ?? null,
-      }}
-      unreadCount={unreadCount}
-      // The sidebar's own cookie: open unless it was last closed.
-      defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
-    >
-      <HealthAddProvider data={{ today, burnWeight, recentFoods, latestWeighIn: toPrefill(latest) }}>
-        {children}
-      </HealthAddProvider>
-    </HealthShell>
+    <PreferencesBoot>
+      <HealthShell
+        user={{
+          name: session.user.name,
+          email: session.user.email,
+          image: session.user.image ?? null,
+        }}
+        unreadCount={unreadCount}
+        // The sidebar's own cookie: open unless it was last closed.
+        defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
+      >
+        <HealthAddProvider data={{ today, burnWeight, recentFoods, latestWeighIn: toPrefill(latest) }}>
+          {children}
+        </HealthAddProvider>
+      </HealthShell>
+    </PreferencesBoot>
   );
 }

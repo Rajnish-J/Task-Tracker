@@ -249,6 +249,17 @@ export const teamMemberPermissions = pgTable(
   ],
 );
 
+// One row of personal preferences per user (HT-FIX-05): theme, font, week
+// start, task defaults and chat settings, as validated JSON (lib/preferences.ts).
+// Kept in the database so they follow the user to every device.
+export const userPreferences = pgTable("UserPreference", {
+  userId: text("userId")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
+  updatedAt: timestamp("updatedAt", { mode: "date" }).notNull().defaultNow(),
+});
+
 export const notifications = pgTable(
   "Notification",
   {
