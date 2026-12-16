@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.20.1",
+    "date": "2026-12-16",
+    "badge": "Fixed",
+    "title": "Month and year dropdowns on the health log date pickers (#227)",
+    "commit": "ea362c3"
+  },
+  {
     "version": "0.20.0",
     "date": "2026-12-16",
     "badge": "New",
