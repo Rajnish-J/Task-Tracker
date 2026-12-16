@@ -225,7 +225,8 @@ No spec or GitHub issue. Built on `feat/health-time-picker`; merged to `main` in
 - Activities (steps and workouts) and weigh-ins now record a time, shown in their tables and in Recent.
 - Migration `drizzle/0013_health_activity_weight_logged_at.sql` adds a nullable `loggedAt` to `ActivityLog` and `BodyMetric`. Older entries show no time.
 - Editing a water entry still changes only the amount.
-- Follow-up on `fix/health-date-picker`: the date fields have month and year dropdowns. [#227](https://github.com/Rajnish-J/Task-Tracker/pull/227) into `main` is open.
+- Follow-up on `fix/health-date-picker`: the date fields have month and year dropdowns. Merged to `main` in [#227](https://github.com/Rajnish-J/Task-Tracker/pull/227).
+- Dashboard charts (`feat/health-dashboard-chart-types`): calories is an area chart, macros a donut and hydration a progress ring. [#228](https://github.com/Rajnish-J/Task-Tracker/pull/228) into `main` is open.
 
 ## Finance Tracker
 
