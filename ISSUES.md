@@ -205,7 +205,7 @@ Each fix is built on its own branch, taken from `fixes/health-tracker`, with a P
 
 **Gaps (do later):**
 
-- [ ] Merge in this order, each with "Squash and merge": #218, #219, #220, #223, #224, then #216.
+- [ ] Merge in this order, each with "Create a merge commit" (not squash): #218, #219, #220, #223, #224, then #216.
 - [ ] Browser check, signed in, for each PR (listed in each PR's Checks).
 - [ ] Merging into `fixes/health-tracker` doesn't close #212–#215 or #221–#222; close them by hand, or when `fixes/health-tracker` reaches `main`.
 
