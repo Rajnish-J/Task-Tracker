@@ -219,7 +219,7 @@ Each fix is built on its own branch, taken from `fixes/health-tracker`, with a P
 
 ## Health time picker
 
-No spec or GitHub issue. Built on `feat/health-time-picker`; the PR to `main` is not raised yet.
+No spec or GitHub issue. Built on `feat/health-time-picker`; [#226](https://github.com/Rajnish-J/Task-Tracker/pull/226) into `main` is open.
 
 - A custom time picker (hour, minute, AM/PM) replaces the browser's time input for water and meals.
 - Activities (steps and workouts) and weigh-ins now record a time, shown in their tables and in Recent.
