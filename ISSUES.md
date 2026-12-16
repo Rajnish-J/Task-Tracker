@@ -219,12 +219,13 @@ Each fix is built on its own branch, taken from `fixes/health-tracker`, with a P
 
 ## Health time picker
 
-No spec or GitHub issue. Built on `feat/health-time-picker`; [#226](https://github.com/Rajnish-J/Task-Tracker/pull/226) into `main` is open.
+No spec or GitHub issue. Built on `feat/health-time-picker`; merged to `main` in [#226](https://github.com/Rajnish-J/Task-Tracker/pull/226).
 
 - A custom time picker (hour, minute, AM/PM) replaces the browser's time input for water and meals.
 - Activities (steps and workouts) and weigh-ins now record a time, shown in their tables and in Recent.
 - Migration `drizzle/0013_health_activity_weight_logged_at.sql` adds a nullable `loggedAt` to `ActivityLog` and `BodyMetric`. Older entries show no time.
 - Editing a water entry still changes only the amount.
+- Follow-up on `fix/health-date-picker`: the date fields have month and year dropdowns. No PR yet.
 
 ## Finance Tracker
 

@@ -8,11 +8,11 @@ import { toast } from "sonner";
 import { addActivity, updateActivity } from "@/app/health-actions";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { UnitInput } from "@/components/health/unit-input";
+import { LogDatePicker } from "@/components/health/log-date-picker";
 import { currentTimeOfDay, LogTimeField, logTimeIssue, logTimeToSend } from "@/components/health/log-time-field";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogContent,
@@ -442,12 +442,11 @@ function ActivityForm({
           <label htmlFor={`${formId}-date`} className="text-sm font-medium">
             Date
           </label>
-          <DatePicker
+          <LogDatePicker
             id={`${formId}-date`}
-            name="logDate"
             value={state.logDate}
             onValueChange={(value) => update("logDate", value || today)}
-            max={today}
+            today={today}
             aria-invalid={Boolean(errors.logDate)}
           />
           {errors.logDate ? <p className="text-xs text-destructive">{errors.logDate}</p> : null}

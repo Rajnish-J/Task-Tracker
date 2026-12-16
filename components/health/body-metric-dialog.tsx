@@ -14,9 +14,9 @@ import {
 } from "@/components/health/health-form";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
 import { UnitInput } from "@/components/health/unit-input";
+import { LogDatePicker } from "@/components/health/log-date-picker";
 import { currentTimeOfDay, LogTimeField, logTimeIssue } from "@/components/health/log-time-field";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogClose,
@@ -264,12 +264,11 @@ function DateField({
       <label className="text-sm font-medium" htmlFor={field.id}>
         Date
       </label>
-      <DatePicker
+      <LogDatePicker
         id={field.id}
-        name="logDate"
         defaultValue={defaultValue}
         onValueChange={onValueChange}
-        max={today}
+        today={today}
         aria-invalid={Boolean(field.error)}
         aria-describedby={field.error ? `${field.id}-error` : undefined}
       />

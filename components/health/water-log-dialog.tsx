@@ -8,10 +8,10 @@ import { toast } from "sonner";
 import { updateWater } from "@/app/health-actions";
 import { UnitInput } from "@/components/health/unit-input";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
+import { LogDatePicker } from "@/components/health/log-date-picker";
 import { LogTimeField, logTimeIssue, logTimeToSend, useLogTime } from "@/components/health/log-time-field";
 import { useAddWater, WaterPresetButtons } from "@/components/health/water-quick-add";
 import { Button } from "@/components/ui/button";
-import { DatePicker } from "@/components/ui/date-picker";
 import {
   Dialog,
   DialogClose,
@@ -185,15 +185,14 @@ export function WaterLogDialog({
             <label htmlFor="water-date" className="text-sm font-medium">
               Date
             </label>
-            <DatePicker
+            <LogDatePicker
               id="water-date"
-              name="logDate"
               value={logDate}
               onValueChange={(value) => {
                 setLogDate(value || today);
                 setTimeError(undefined);
               }}
-              max={today}
+              today={today}
             />
           </div>
           <LogTimeField
