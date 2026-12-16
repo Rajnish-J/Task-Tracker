@@ -20,7 +20,7 @@ import { TargetFields } from "@/components/health/target-fields";
 import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { DatePicker } from "@/components/ui/date-picker";
+import { DateOfBirthField } from "@/components/health/date-of-birth-field";
 import { HEALTH_TARGET_KEYS, type HealthTargetKey } from "@/lib/health/calculations";
 import {
   ACTIVITY_LEVEL_DESCRIPTIONS,
@@ -39,7 +39,6 @@ import {
 } from "@/lib/health/constants";
 import { AppearanceSettings } from "@/components/settings/appearance-settings";
 import { DEFAULT_HEALTH_SETTINGS_TAB, HEALTH_SETTINGS_TABS, type HealthSettingsTab } from "@/lib/health/settings-tabs";
-import { addDaysIso } from "@/lib/health/dates";
 
 export type HealthSettingsData = {
   today: string;
@@ -265,19 +264,16 @@ function SectionFooter({ label = "Save" }: { label?: string }) {
 
 function DobField({ today, defaultValue }: { today: string; defaultValue: string }) {
   const field = useHealthField("dateOfBirth");
-  const max = `${Number(today.slice(0, 4)) - HEALTH_LIMITS.ageYears.min}${today.slice(4)}`;
   return (
     <div className="space-y-1.5">
       <label htmlFor={field.id} className="text-sm font-medium">
         Date of birth
       </label>
-      <DatePicker
+      <DateOfBirthField
         id={field.id}
         name="dateOfBirth"
+        today={today}
         defaultValue={defaultValue}
-        min={addDaysIso(today, -(HEALTH_LIMITS.ageYears.max + 1) * 366)}
-        max={max}
-        captionLayout="dropdown"
         aria-invalid={Boolean(field.error)}
         aria-describedby={field.error ? `${field.id}-error` : undefined}
       />
