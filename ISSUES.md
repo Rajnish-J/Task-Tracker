@@ -4,7 +4,7 @@ Every spec issue and its sub-issues on GitHub, grouped by module.
 Each spec's sub-issues are linked on GitHub, so the spec issue shows their progress.
 
 - **Repository issues:** https://github.com/Rajnish-J/Task-Tracker/issues
-- **Last updated:** 2026-12-14. ✅ means closed, ⬜ means open.
+- **Last updated:** 2026-12-16. ✅ means closed, ⬜ means open.
 
 ## Summary
 
@@ -12,6 +12,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | --- | --- | --- | --- |
 | Task Tracker | – | – | Shipped on `main` (PRs #1–#4); no spec issues yet |
 | Health Tracker | 10 of 10 closed | 26 of 61 | Merged to `main` in [#191](https://github.com/Rajnish-J/Task-Tracker/pull/191) |
+| Health Tracker fixes | 0 of 1 closed | 0 of 4 | Four bugs, one branch each off `fixes/health-tracker`; Google Fit ruled out of scope |
 | Finance Tracker | 0 of 13 closed | 0 of 76 | Specs 1 to 4 merged into `feat/financial-tracker`; spec 5 built on `feat/finance-transactions` (PR open); 6 decisions still open |
 
 ## Task Tracker
@@ -164,6 +165,33 @@ Spec document: [`spec/spec 10 - health-validation-and-quality.md`](spec/spec%201
 | [#74](https://github.com/Rajnish-J/Task-Tracker/issues/74) | HT-VALID-04 · Error handling and user-facing messages | ⬜ Open |
 | [#75](https://github.com/Rajnish-J/Task-Tracker/issues/75) | HT-VALID-05 · Automated tests | ⬜ Open |
 | [#76](https://github.com/Rajnish-J/Task-Tracker/issues/76) | HT-VALID-06 · Manual QA matrix and non-functional checks | ⬜ Open |
+
+## Health Tracker fixes
+
+Labels: `health-tracker` and `bug`, with `priority: P0` or `priority: P1`. The spec is [`spec/spec 11 - health-tracker-fixes.md`](spec/spec%2011%20-%20health-tracker-fixes.md).
+
+Each fix is built on its own branch, taken from `fixes/health-tracker`, with a PR back into it. Once all four are merged, `fixes/health-tracker` goes to `main` in one PR.
+
+### [Health Tracker fixes: wayfinder map](https://github.com/Rajnish-J/Task-Tracker/issues/207) · #207 · ⬜ Open
+
+| # | Ticket | Kind | Status |
+| - | --- | --- | --- |
+| [#208](https://github.com/Rajnish-J/Task-Tracker/issues/208) | Google Fit live activity data | research | ✅ Closed (out of scope) |
+| [#209](https://github.com/Rajnish-J/Task-Tracker/issues/209) | Meal time storage | grilling | ✅ Closed |
+| [#210](https://github.com/Rajnish-J/Task-Tracker/issues/210) | Specific-day navigation model | grilling | ✅ Closed |
+
+- **Meal time storage:** a nullable `MealLog.loggedAt`, set from the dialog's date + time. Old rows fall back to `createdAt`.
+- **Specific-day navigation:** a `?date=` anchor that every range ends on, with ‹ / ›, a date picker and a Today reset.
+- **Out of scope:** Google Fit live data on the Activity page. Google closed Fit API sign-ups in May 2024 and ends the APIs at the end of 2026.
+
+### [Spec 11 · Health Tracker Fixes](https://github.com/Rajnish-J/Task-Tracker/issues/211) · #211 · ⬜ Open
+
+| # | Sub-issue | Priority | Branch | Status |
+| - | --- | --- | --- | --- |
+| [#212](https://github.com/Rajnish-J/Task-Tracker/issues/212) | HT-FIX-01 · Log water and meals at an earlier time | P0 | `fix/health-log-time` | ⬜ Open |
+| [#213](https://github.com/Rajnish-J/Task-Tracker/issues/213) | HT-FIX-02 · Go to a specific day, and step back or forward a day | P0 | `fix/health-day-navigation` | ⬜ Open |
+| [#214](https://github.com/Rajnish-J/Task-Tracker/issues/214) | HT-FIX-03 · Onboarding date of birth: pick year, month and day reliably | P0 | `fix/health-onboarding-dob` | ⬜ Open |
+| [#215](https://github.com/Rajnish-J/Task-Tracker/issues/215) | HT-FIX-04 · Add a custom food from Settings | P1 | `fix/health-settings-add-food` | ⬜ Open |
 
 ## Finance Tracker
 
