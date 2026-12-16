@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.19.0",
+    "date": "2026-12-16",
+    "badge": "New",
+    "title": "225 - feat: health tracker fixes and settings synced across all trackers (#225)",
+    "commit": "2394a80"
+  },
+  {
     "version": "0.18.1",
     "date": "2026-12-15",
     "badge": "Changed",
