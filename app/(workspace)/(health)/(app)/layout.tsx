@@ -59,23 +59,23 @@ export default async function HealthLayout({
     getLatestBodyMetric(),
   ]);
 
-  return (
-    <PreferencesBoot>
-      <HealthShell
-        user={{
-          name: session.user.name,
-          email: session.user.email,
-          image: session.user.image ?? null,
-        }}
-        unreadCount={unreadCount}
-        today={today}
-        // The sidebar's own cookie: open unless it was last closed.
-        defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
-      >
-        <HealthAddProvider data={{ today, burnWeight, recentFoods, latestWeighIn: toPrefill(latest) }}>
-          {children}
-        </HealthAddProvider>
-      </HealthShell>
-    </PreferencesBoot>
+  const shell = (
+    <HealthShell
+      user={{
+        name: session.user.name,
+        email: session.user.email,
+        image: session.user.image ?? null,
+      }}
+      unreadCount={unreadCount}
+      today={today}
+      // The sidebar's own cookie: open unless it was last closed.
+      defaultRailOpen={cookieStore.get("sidebar_state")?.value !== "false"}
+    >
+      <HealthAddProvider data={{ today, burnWeight, recentFoods, latestWeighIn: toPrefill(latest) }}>
+        {children}
+      </HealthAddProvider>
+    </HealthShell>
   );
+
+  return <PreferencesBoot>{shell}</PreferencesBoot>;
 }
