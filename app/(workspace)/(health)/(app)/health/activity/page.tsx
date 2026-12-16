@@ -4,12 +4,9 @@ import { ActivityDetailView } from "@/components/health/activity-detail-view";
 import { HealthAddButton } from "@/components/health/health-add-button";
 import { HealthHeader } from "@/components/health/health-header";
 import { parseActivityTypeFilter, stepHistoryFrom, summarizeActivity } from "@/lib/health/activity";
-import { HEALTH_RANGE_LABELS } from "@/lib/health/constants";
 import { getActivityLogs, getBurnWeight } from "@/lib/health/data";
-import { rangeBounds } from "@/lib/health/dates";
 import { HEALTH_METRICS } from "@/lib/health/metrics";
-import { parseHealthRange } from "@/lib/health/range";
-import { getHealthToday } from "@/lib/health/today";
+import { getHealthView } from "@/lib/health/view-range";
 
 export const dynamic = "force-dynamic";
 
@@ -22,10 +19,8 @@ export default async function HealthActivityPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const { range } = parseHealthRange(params.range);
+  const { today, from, to, rangeLabel } = await getHealthView(params);
   const type = parseActivityTypeFilter(params.type);
-  const today = await getHealthToday();
-  const { from, to } = rangeBounds(range, today);
   const historyFrom = stepHistoryFrom(from, to);
   const [rows, burnWeight] = await Promise.all([getActivityLogs(historyFrom, to), getBurnWeight()]);
 
@@ -40,7 +35,7 @@ export default async function HealthActivityPage({
       <ActivityDetailView
         summary={summarizeActivity(rows, from, to, type)}
         today={today}
-        rangeLabel={HEALTH_RANGE_LABELS[range]}
+        rangeLabel={rangeLabel}
         burnWeight={burnWeight}
       />
     </>

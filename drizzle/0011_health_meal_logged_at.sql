@@ -1,0 +1,1 @@
+ALTER TABLE "MealLog" ADD COLUMN "loggedAt" timestamp;

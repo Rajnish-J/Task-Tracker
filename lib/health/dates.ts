@@ -114,3 +114,64 @@ export function formatIsoDate(value: string, { withYear = false }: { withYear?: 
     ...(withYear ? { year: "numeric" } : {}),
   }).format(date);
 }
+
+// ---------------------------------------------------------------------------
+// Times of day (spec 11 HT-FIX-01)
+// ---------------------------------------------------------------------------
+
+const TIME_OF_DAY = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+// "HH:mm" on a 24-hour clock, as <input type="time"> sends it.
+export function isTimeOfDay(value: unknown): value is string {
+  return typeof value === "string" && TIME_OF_DAY.test(value);
+}
+
+// The wall-clock offset of `timeZone` from UTC at `instant`, in ms.
+function zoneOffsetMs(instant: Date, timeZone: string | undefined): number {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone,
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).formatToParts(instant);
+  const get = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((part) => part.type === type)?.value);
+  const wall = Date.UTC(get("year"), get("month") - 1, get("day"), get("hour"), get("minute"), get("second"));
+  return wall - Math.floor(instant.getTime() / 1000) * 1000;
+}
+
+// The instant at which the clock in `timeZone` (the runtime's zone when
+// missing or invalid) reads `date` `time`. A time skipped by a DST change
+// lands just after the gap; a repeated one picks the first.
+export function zonedInstant(date: string, time: string, timeZone?: string | null): Date {
+  const day = parseIsoDate(date);
+  const match = TIME_OF_DAY.exec(time);
+  if (!day || !match) throw new RangeError(`Invalid date or time: ${date} ${time}`);
+  const zone = isValidTimeZone(timeZone) ? timeZone : undefined;
+  const wall = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), Number(match[1]), Number(match[2]));
+  const guess = wall - zoneOffsetMs(new Date(wall), zone);
+  return new Date(wall - zoneOffsetMs(new Date(guess), zone));
+}
+
+// "HH:mm" for `instant` on the clock in `timeZone`.
+export function timeOfDayIn(instant: Date, timeZone?: string | null): string {
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: isValidTimeZone(timeZone) ? timeZone : undefined,
+    hourCycle: "h23",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(instant);
+}
+
+// "8:30 AM" for `instant` on the clock in `timeZone`. Pass the zone from the
+// server (getHealthTimeZone) so server and browser render the same text.
+export function formatTimeOfDay(instant: string | Date, timeZone?: string | null): string {
+  return new Intl.DateTimeFormat("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+    ...(isValidTimeZone(timeZone) ? { timeZone } : {}),
+  }).format(typeof instant === "string" ? new Date(instant) : instant);
+}

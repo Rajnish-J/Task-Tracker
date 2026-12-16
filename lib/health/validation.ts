@@ -203,6 +203,18 @@ export function logDateField(latest: string) {
     });
 }
 
+// An optional "HH:mm" time of day for a log (spec 11 HT-FIX-01). Blank means
+// "now" (or noon on a past day); whether it is in the future is checked
+// against the user's clock in the action (lib/health/log-time.ts).
+export const logTimeField = z.preprocess(
+  (value) => (value === null || (typeof value === "string" && value.trim() === "") ? undefined : value),
+  z
+    .string()
+    .trim()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Enter a time like 08:30.")
+    .optional(),
+);
+
 // ---------------------------------------------------------------------------
 // Cross-field rules
 // ---------------------------------------------------------------------------
@@ -652,6 +664,7 @@ export function mealLogSchema(latestLogDate: string) {
     // Present when editing an existing meal.
     mealLogId: idField("That meal no longer exists.").optional(),
     logDate: logDateField(latestLogDate),
+    time: logTimeField,
     mealType: mealTypeField,
     notes: mealNotes,
     entries: entriesField,
@@ -728,6 +741,7 @@ export function waterLogSchema(latestLogDate: string, today: string = latestLogD
       (value) => (value === undefined || value === null || (typeof value === "string" && value.trim() === "") ? today : value),
       logDateField(latestLogDate),
     ),
+    time: logTimeField,
   });
 }
 

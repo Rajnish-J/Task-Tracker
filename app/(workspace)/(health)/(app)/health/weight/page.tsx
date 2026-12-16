@@ -4,13 +4,11 @@ import { HealthAddButton } from "@/components/health/health-add-button";
 import { HealthHeader } from "@/components/health/health-header";
 import { WeightDetailView } from "@/components/health/weight-detail-view";
 import { calculateBmi } from "@/lib/health/calculations";
-import { HEALTH_RANGE_LABELS, type HealthGoal } from "@/lib/health/constants";
+import { type HealthGoal } from "@/lib/health/constants";
 import { getBodyMetricsInRange, getHealthProfile, getLatestBodyMetric, getWeightHistory } from "@/lib/health/data";
-import { rangeBounds } from "@/lib/health/dates";
 import { HEALTH_METRICS } from "@/lib/health/metrics";
 import { movingAverage, rangePaceSummary } from "@/lib/health/progress";
-import { parseHealthRange } from "@/lib/health/range";
-import { getHealthToday } from "@/lib/health/today";
+import { getHealthView } from "@/lib/health/view-range";
 import { recalcHint, toWeightRow } from "@/lib/health/view-data";
 
 export const dynamic = "force-dynamic";
@@ -23,9 +21,7 @@ export default async function HealthWeightPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { range } = parseHealthRange((await searchParams).range);
-  const today = await getHealthToday();
-  const { from, to } = rangeBounds(range, today);
+  const { today, from, to, rangeLabel } = await getHealthView(await searchParams);
 
   const [profile, latest, { metrics, before }, history] = await Promise.all([
     getHealthProfile(),
@@ -52,7 +48,7 @@ export default async function HealthWeightPage({
       <WeightDetailView
         data={{
           today,
-          rangeLabel: HEALTH_RANGE_LABELS[range],
+          rangeLabel,
           rows: metrics.map(toWeightRow),
           before: before ? toWeightRow(before) : null,
           latest: latestRow,

@@ -1,6 +1,6 @@
 {
   "id": "4449711d-3613-4d15-a6e9-d22e408950d2",
-  "prevId": "87030a50-95a4-4b32-94a8-dfdce6b2a4c4",
+  "prevId": "679e5766-026d-4c50-a785-0e041e86c1cf",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3535,6 +3535,12 @@
         "notes": {
           "name": "notes",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "loggedAt": {
+          "name": "loggedAt",
+          "type": "timestamp",
           "primaryKey": false,
           "notNull": false
         },

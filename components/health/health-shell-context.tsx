@@ -14,6 +14,9 @@ export type HealthShellUser = {
 type HealthShellValue = {
   user: HealthShellUser;
   unreadCount: number;
+  // The user's calendar date from the server (getHealthToday); undefined in
+  // shells that don't pass it.
+  today?: string;
 };
 
 const HealthShellContext = React.createContext<HealthShellValue | null>(null);
@@ -24,9 +27,10 @@ const HealthShellContext = React.createContext<HealthShellValue | null>(null);
 export function HealthShellProvider({
   user,
   unreadCount,
+  today,
   children,
 }: HealthShellValue & { children: React.ReactNode }) {
-  const value = React.useMemo(() => ({ user, unreadCount }), [user, unreadCount]);
+  const value = React.useMemo(() => ({ user, unreadCount, today }), [user, unreadCount, today]);
   return (
     <HealthShellContext.Provider value={value}>
       <HealthTzSync />

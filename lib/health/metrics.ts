@@ -368,10 +368,11 @@ export const HEALTH_NAV_ITEMS: readonly HealthNavItem[] = [
   },
 ];
 
-// A metric's page for the same range (spec 8 HT-DASH-05). Only the range is
-// carried over: a dialog param such as `?add=` never follows a card link.
-export function healthMetricHref(key: HealthMetricKey, range: HealthRange): string {
-  return buildHealthHref(HEALTH_METRICS[key].href, null, { range });
+// A metric's page for the same range (spec 8 HT-DASH-05) and anchor day
+// (`?date=`, spec 11 HT-FIX-02). Only those are carried over: a dialog param
+// such as `?add=` never follows a card link.
+export function healthMetricHref(key: HealthMetricKey, range: HealthRange, date?: string | null): string {
+  return buildHealthHref(HEALTH_METRICS[key].href, null, date ? { range, date } : { range });
 }
 
 export function matchesHealthRoute(pathname: string, route: string): boolean {

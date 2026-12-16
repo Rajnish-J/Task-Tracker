@@ -9,7 +9,8 @@
 //                                 range and steps-or-duration CHECKs
 //   0009_health_food_details.sql  FoodItem aliases, diet, servings,
 //                                 providedNutrients, editedAt/editedByUserId
-// 0005–0007 and 0009 are additive (0007 only relaxes a NOT NULL). 0008 tightens
+//   0011_health_meal_logged_at.sql MealLog.loggedAt (nullable; spec 11)
+// 0005–0007, 0009 and 0011 are additive (0007 only relaxes a NOT NULL). 0008 tightens
 // ActivityLog's CHECKs: it fails, changing nothing, if an existing row breaks
 // them (durationMin 0, or neither steps nor duration); fix those rows first.
 // No task-tracker table is altered, so existing users/projects/tasks are untouched.
@@ -35,6 +36,8 @@
 //   ALTER TABLE "FoodItem" DROP COLUMN IF EXISTS "aliases", DROP COLUMN IF EXISTS "diet",
 //     DROP COLUMN IF EXISTS "servings", DROP COLUMN IF EXISTS "providedNutrients",
 //     DROP COLUMN IF EXISTS "editedAt", DROP COLUMN IF EXISTS "editedByUserId";
+// Rollback 0011 only:
+//   ALTER TABLE "MealLog" DROP COLUMN IF EXISTS "loggedAt";
 // Rollback everything (drop in dependency order; keep pg_trgm if anything else uses it):
 //   DROP TABLE IF EXISTS "FoodEntry", "MealLog", "FoodImportBatch", "FoodItem",
 //     "WaterLog", "ActivityLog", "BodyMetric", "HealthProfile";
@@ -53,6 +56,7 @@ const MIGRATIONS = [
   new URL("../drizzle/0007_health_food_import.sql", import.meta.url),
   new URL("../drizzle/0008_health_activity.sql", import.meta.url),
   new URL("../drizzle/0009_health_food_details.sql", import.meta.url),
+  new URL("../drizzle/0011_health_meal_logged_at.sql", import.meta.url),
 ];
 
 // Postgres SQLSTATEs meaning "this object is already there".

@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { HealthMetricTabs } from "@/components/health/health-metric-tabs";
 import { HealthProfileChip } from "@/components/health/health-profile-chip";
-import { HealthRangeCanonicalizer, HealthRangeFilter } from "@/components/health/health-range-filter";
+import { HealthDayNavigator, HealthRangeCanonicalizer, HealthRangeFilter } from "@/components/health/health-range-filter";
 import { useHealthHomeHref } from "@/components/health/health-rail";
 import { useHealthShell } from "@/components/health/health-shell-context";
 import { HeaderNotificationBell } from "@/components/header-notification-bell";
@@ -86,7 +86,12 @@ export function HealthHeader({
             they sit between the title and the account controls. */}
         {showRange || actions ? (
           <div className="order-3 flex w-full flex-wrap items-center gap-2 lg:order-2 lg:w-auto lg:self-end">
-            {showRange ? <HealthRangeFilter /> : null}
+            {showRange ? (
+              <>
+                <HealthDayNavigator />
+                <HealthRangeFilter />
+              </>
+            ) : null}
             {actions}
           </div>
         ) : null}
