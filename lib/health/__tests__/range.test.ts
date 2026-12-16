@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { HEALTH_RANGE_DAYS, HEALTH_RANGE_VALUES } from "@/lib/health/constants";
 import { daysBetween } from "@/lib/health/dates";
-import { buildHealthHref, parseHealthRange, resolveHealthRange } from "@/lib/health/range";
+import {
+  buildHealthHref,
+  healthDateParam,
+  parseHealthDate,
+  parseHealthRange,
+  resolveHealthRange,
+  shiftHealthDate,
+} from "@/lib/health/range";
 
 describe("parseHealthRange", () => {
   it("accepts every known range and defaults a missing one to today", () => {
@@ -67,5 +74,71 @@ describe("resolveHealthRange", () => {
 
   it("crosses a leap day without a UTC shift", () => {
     expect(resolveHealthRange("3d", "2028-03-01")).toMatchObject({ from: "2028-02-28", to: "2028-03-01" });
+  });
+});
+
+describe("parseHealthDate (HT-FIX-02)", () => {
+  const today = "2026-12-16";
+
+  it("defaults to today and accepts past days", () => {
+    expect(parseHealthDate(undefined, today)).toEqual({ date: today, valid: true });
+    expect(parseHealthDate("2026-12-13", today)).toEqual({ date: "2026-12-13", valid: true });
+  });
+
+  it("flags today, future, malformed and repeated values", () => {
+    expect(parseHealthDate(today, today)).toEqual({ date: today, valid: false });
+    expect(parseHealthDate("2026-12-17", today)).toEqual({ date: today, valid: false });
+    expect(parseHealthDate("2026-02-30", today)).toEqual({ date: today, valid: false });
+    expect(parseHealthDate(["2026-12-01", "2026-12-02"], today)).toEqual({ date: today, valid: false });
+  });
+});
+
+describe("shiftHealthDate and healthDateParam", () => {
+  const today = "2026-12-16";
+
+  it("steps a day and never passes today", () => {
+    expect(shiftHealthDate("2026-12-14", -1, today)).toBe("2026-12-13");
+    expect(shiftHealthDate("2026-12-15", 1, today)).toBe(today);
+    expect(shiftHealthDate(today, 1, today)).toBe(today);
+    expect(shiftHealthDate("2026-03-01", -1, today)).toBe("2026-02-28");
+  });
+
+  it("drops today from the URL", () => {
+    expect(healthDateParam(today, today)).toBeNull();
+    expect(healthDateParam("2026-12-01", today)).toBe("2026-12-01");
+  });
+});
+
+describe("buildHealthHref with a date", () => {
+  it("keeps a valid date and drops a malformed or repeated one", () => {
+    expect(buildHealthHref("/health/water", new URLSearchParams("range=7d"), { date: "2026-12-01" })).toBe(
+      "/health/water?range=7d&date=2026-12-01",
+    );
+    expect(buildHealthHref("/health", new URLSearchParams("date=nope"))).toBe("/health");
+    expect(buildHealthHref("/health", new URLSearchParams("date=2026-12-01&date=2026-12-02"))).toBe("/health");
+    expect(buildHealthHref("/health", new URLSearchParams("date=2026-12-01"), { date: null })).toBe("/health");
+  });
+});
+
+describe("resolveHealthRange with an anchor", () => {
+  const today = "2026-12-16";
+
+  it("ends the window on the anchor", () => {
+    expect(resolveHealthRange("7d", today, "2026-12-01")).toMatchObject({
+      from: "2026-11-25",
+      to: "2026-12-01",
+      label: "7 days to Dec 1",
+      previous: { from: "2026-11-18", to: "2026-11-24" },
+    });
+  });
+
+  it("labels a single past day", () => {
+    expect(resolveHealthRange("1d", today, "2026-12-15")).toMatchObject({ label: "Yesterday", previousLabel: "the day before" });
+    expect(resolveHealthRange("1d", today, "2026-12-10")).toMatchObject({ label: "Dec 10", dates: "Dec 10" });
+    expect(resolveHealthRange("1d", today, "2025-12-10").label).toBe("Dec 10, 2025");
+  });
+
+  it("clamps a future anchor to today", () => {
+    expect(resolveHealthRange("1d", today, "2026-12-20")).toMatchObject({ to: today, label: "Today" });
   });
 });

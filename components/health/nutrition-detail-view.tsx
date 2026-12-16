@@ -7,9 +7,9 @@ import { NutritionEntriesTable } from "@/components/health/nutrition-entries-tab
 import { NutritionMetricSummary } from "@/components/health/nutrition-metric-summary";
 import { NutritionTrendChart } from "@/components/health/nutrition-trend-chart";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { HEALTH_LIMITS, HEALTH_RANGE_LABELS, MEAL_TYPE_LABELS, MEAL_TYPE_ORDER, type MealType } from "@/lib/health/constants";
+import { HEALTH_LIMITS, MEAL_TYPE_LABELS, MEAL_TYPE_ORDER, type MealType } from "@/lib/health/constants";
 import { getHealthProfile, getNutritionEntries, getRecentFoods, type NutritionEntryWithFood } from "@/lib/health/data";
-import { addDaysIso, rangeBounds } from "@/lib/health/dates";
+import { addDaysIso } from "@/lib/health/dates";
 import { HEALTH_ACCENT_CLASSES, HEALTH_METRICS, type HealthAccent } from "@/lib/health/metrics";
 import type { NutrientKey, Nutrients } from "@/lib/health/nutrients";
 import {
@@ -25,8 +25,8 @@ import {
   type NutritionMetric,
 } from "@/lib/health/nutrition";
 import { SMOOTHING_DAYS, SMOOTHING_MIN_SPAN_DAYS } from "@/lib/health/progress";
-import { parseHealthRange } from "@/lib/health/range";
-import { getHealthToday } from "@/lib/health/today";
+import { getHealthTimeZone } from "@/lib/health/today";
+import { getHealthView } from "@/lib/health/view-range";
 import { cn } from "@/lib/utils";
 
 // One template for the six macro pages (spec 5 HT-NUTRI-03/04): header with
@@ -57,18 +57,17 @@ const COPY: Record<NutritionMetric, { chart: string; note?: string }> = {
 };
 
 export async function NutritionDetailPage({ metric, searchParams }: { metric: NutritionMetric; searchParams: SearchParams }) {
-  const { range } = parseHealthRange((await searchParams).range);
-  const today = await getHealthToday();
-  const { from, to, days } = rangeBounds(range, today);
+  const { today, from, to, days, rangeLabel } = await getHealthView(await searchParams);
   const smoothing = days >= SMOOTHING_MIN_SPAN_DAYS;
   // Fetch the six days before the range too, so the first days' moving
   // average isn't taken over a partial week.
   const fetchFrom = smoothing ? addDaysIso(from, -(SMOOTHING_DAYS - 1)) : from;
 
-  const [profile, rows, recentFoods] = await Promise.all([
+  const [profile, rows, recentFoods, timeZone] = await Promise.all([
     getHealthProfile(),
     getNutritionEntries(fetchFrom, to),
     getRecentFoods(),
+    getHealthTimeZone(),
   ]);
 
   const config = HEALTH_METRICS[metric];
@@ -98,9 +97,10 @@ export async function NutritionDetailPage({ metric, searchParams }: { metric: Nu
         fetchFrom={fetchFrom}
         smoothing={smoothing}
         today={today}
-        rangeLabel={HEALTH_RANGE_LABELS[range]}
+        rangeLabel={rangeLabel}
         recentFoods={recentFoods}
         profile={profile}
+        timeZone={timeZone}
       />
     </>
   );
@@ -118,6 +118,7 @@ function NutritionDetailView({
   rangeLabel,
   recentFoods,
   profile,
+  timeZone,
 }: {
   metric: NutritionMetric;
   rows: NutritionEntryWithFood[];
@@ -130,6 +131,7 @@ function NutritionDetailView({
   rangeLabel: string;
   recentFoods: Awaited<ReturnType<typeof getRecentFoods>>;
   profile: Awaited<ReturnType<typeof getHealthProfile>>;
+  timeZone: string | null;
 }) {
   const config = HEALTH_METRICS[metric];
   const rule = NUTRITION_METRIC_RULES[metric];
@@ -217,6 +219,7 @@ function NutritionDetailView({
         today={today}
         recentFoods={recentFoods}
         rangeLabel={rangeLabel}
+        timeZone={timeZone}
       />
     </div>
   );

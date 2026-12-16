@@ -452,7 +452,12 @@ async function findDuplicateMeal(tx: Tx, userId: string, values: MealLogValues):
 
 // Logs one meal and its entries atomically. Submitting the identical meal
 // again within 10 seconds returns the first one instead of a copy.
-export async function createMealLogCore(userId: string, values: MealLogValues): Promise<SavedMeal> {
+// `loggedAt` is when it was eaten (lib/health/log-time.ts); null means now.
+export async function createMealLogCore(
+  userId: string,
+  values: MealLogValues,
+  loggedAt: Date | null = null,
+): Promise<SavedMeal> {
   const foodIds = values.entries.map((row) => row.foodItemId).filter((id): id is string => Boolean(id));
   if (foodIds.length !== values.entries.length) throw entryError("Pick a food for every row.");
 
@@ -471,7 +476,13 @@ export async function createMealLogCore(userId: string, values: MealLogValues): 
 
     const [meal] = await tx
       .insert(mealLogs)
-      .values({ userId, logDate: values.logDate, mealType: values.mealType, notes: values.notes })
+      .values({
+        userId,
+        logDate: values.logDate,
+        mealType: values.mealType,
+        notes: values.notes,
+        loggedAt: loggedAt ?? sql`now()`,
+      })
       .returning({ id: mealLogs.id });
     await tx.insert(foodEntries).values(rows.map((row) => newEntryRow(userId, meal.id, row.food, row.quantity, row.unit)));
     return { mealLogId: meal.id, entryCount: rows.length, duplicate: false };
@@ -480,8 +491,13 @@ export async function createMealLogCore(userId: string, values: MealLogValues): 
 
 // Edits a meal: date, type, notes and its rows. Rows are matched by entry id.
 // Changed rows are recomputed, new rows inserted, missing rows deleted, and
-// untouched rows keep their snapshot exactly.
-export async function updateMealLogCore(userId: string, values: MealLogValues): Promise<SavedMeal> {
+// untouched rows keep their snapshot exactly. `loggedAt` undefined keeps the
+// meal's time; null sets it to now.
+export async function updateMealLogCore(
+  userId: string,
+  values: MealLogValues,
+  loggedAt?: Date | null,
+): Promise<SavedMeal> {
   const mealLogId = values.mealLogId;
   if (!mealLogId) throw new HealthValidationError("not_found", "That meal no longer exists.");
 
@@ -527,7 +543,12 @@ export async function updateMealLogCore(userId: string, values: MealLogValues): 
 
     await tx
       .update(mealLogs)
-      .set({ logDate: values.logDate, mealType: values.mealType, notes: values.notes })
+      .set({
+        logDate: values.logDate,
+        mealType: values.mealType,
+        notes: values.notes,
+        ...(loggedAt === undefined ? {} : { loggedAt: loggedAt ?? sql`now()` }),
+      })
       .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)));
     for (const update of updates) {
       await tx.update(foodEntries).set(update.set).where(and(eq(foodEntries.id, update.id), eq(foodEntries.userId, userId)));
@@ -923,7 +944,12 @@ async function findDuplicateWater(tx: Tx, userId: string, logDate: string, amoun
 // Logs one drink. Rejects it when the day would go past 15,000 ml. The same
 // amount for the same day again within 1.5 s returns the first row instead of
 // a second one; the advisory lock makes that hold for concurrent requests.
-export async function addWaterCore(userId: string, values: WaterLogValues): Promise<SavedWater> {
+// `loggedAt` is when it was drunk (lib/health/log-time.ts); null means now.
+export async function addWaterCore(
+  userId: string,
+  values: WaterLogValues,
+  loggedAt: Date | null = null,
+): Promise<SavedWater> {
   const amountMl = values.amountMl as number;
   return db.transaction(async (tx) => {
     await lockUserWater(tx, userId);
@@ -949,7 +975,7 @@ export async function addWaterCore(userId: string, values: WaterLogValues): Prom
         userId,
         logDate: values.logDate,
         amountMl,
-        loggedAt: sql`clock_timestamp()`,
+        loggedAt: loggedAt ?? sql`clock_timestamp()`,
         createdAt: sql`clock_timestamp()`,
       })
       .returning({ id: waterLogs.id });

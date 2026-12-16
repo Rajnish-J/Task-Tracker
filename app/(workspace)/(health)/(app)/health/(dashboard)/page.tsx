@@ -24,8 +24,9 @@ import {
 } from "@/lib/health/data";
 import { addDaysIso } from "@/lib/health/dates";
 import { buildInsights, goalProgress, INSIGHT_WINDOW_DAYS } from "@/lib/health/progress";
-import { parseHealthRange } from "@/lib/health/range";
-import { getHealthTimeZone, getHealthToday } from "@/lib/health/today";
+import { healthDateParam } from "@/lib/health/range";
+import { getHealthView } from "@/lib/health/view-range";
+import { getHealthTimeZone } from "@/lib/health/today";
 
 export const dynamic = "force-dynamic";
 
@@ -36,12 +37,11 @@ export default async function HealthDashboardPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { range } = parseHealthRange((await searchParams).range);
-  const today = await getHealthToday();
+  const { range, today, anchor } = await getHealthView(await searchParams);
   const view = parseHealthDashboardView((await cookies()).get(HEALTH_DASHBOARD_VIEW_COOKIE)?.value);
   const insightFrom = addDaysIso(today, -(INSIGHT_WINDOW_DAYS - 1));
   const [data, profile, history, daily, recent, timeZone] = await Promise.all([
-    getHealthDashboardData(range),
+    getHealthDashboardData(range, anchor),
     getHealthProfile(),
     getWeightHistory(),
     getDailyInsightTotals(insightFrom, today),
@@ -107,6 +107,7 @@ export default async function HealthDashboardPage({
             <HealthDashboardCards
               cards={dashboardCards(data)}
               range={range}
+              date={healthDateParam(anchor, today)}
               actions={{
                 water: <WaterQuickAddPopover />,
                 steps: <HealthAddButton metric="steps" iconOnly variant="outline" className="bg-background/80" />,

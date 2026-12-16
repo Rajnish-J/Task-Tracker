@@ -243,7 +243,7 @@ function entry(partial: Partial<NutritionEntryRow> & { id: string }): NutritionE
     logDate: "2026-12-13",
     mealType: "breakfast",
     mealNotes: null,
-    mealCreatedAt: "2026-12-13T08:00:00.000Z",
+    mealLoggedAt: "2026-12-13T08:00:00.000Z",
     foodItemId: "f1",
     foodName: "Roti",
     brand: null,
@@ -259,7 +259,7 @@ describe("summarizeNutrition", () => {
   const rows = [
     entry({ id: "a", calories: 120, proteinG: 4 }),
     entry({ id: "b", calories: 200, foodName: "Dal", createdAt: "2026-12-13T08:01:00.000Z" }),
-    entry({ id: "c", calories: 500, mealLogId: "m2", mealType: "dinner", mealCreatedAt: "2026-12-13T20:00:00.000Z" }),
+    entry({ id: "c", calories: 500, mealLogId: "m2", mealType: "dinner", mealLoggedAt: "2026-12-13T20:00:00.000Z" }),
     entry({ id: "d", calories: 300, mealLogId: "m3", mealType: "lunch", logDate: "2026-12-11" }),
     entry({ id: "out", calories: 999, mealLogId: "m4", logDate: "2026-12-01" }),
   ];

@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 
 import { HealthAddChooserDialog } from "@/components/health/health-add-chooser";
 import { ADD_REGISTRY, type HealthAddData } from "@/components/health/health-add-registry";
 import { useHealthAddParam } from "@/components/health/use-health-add-param";
 import type { AddKind, HealthAddTarget } from "@/lib/health/metrics";
+import { parseHealthDate } from "@/lib/health/range";
 
 // Owns the one add dialog of the health module (spec 9 HT-ADD-01). Every
 // "+ Add" calls openAdd(); the provider mounts only the requested dialog, so
@@ -47,6 +48,9 @@ export function HealthAddProvider({ data, children }: { data: HealthAddData; chi
   // it opens the form directly, whatever the page (`/health/carbs?add=food`).
   const pathname = usePathname();
   const onDashboard = pathname === "/health";
+  // While a past day is shown (`?date=`, spec 11 HT-FIX-02), a new log
+  // defaults to that day unless the opener set its own date.
+  const viewDate = parseHealthDate(useSearchParams().get("date") ?? undefined, data.today).date;
   const clearAddParam = useHealthAddParam((target) =>
     setState((current) =>
       current.status === "idle"
@@ -115,9 +119,13 @@ export function HealthAddProvider({ data, children }: { data: HealthAddData; chi
     );
   } else if (state.status !== "idle") {
     const Form = ADD_REGISTRY[state.target.kind];
+    const target =
+      state.target.defaults?.logDate || viewDate === data.today
+        ? state.target
+        : { ...state.target, defaults: { ...state.target.defaults, logDate: viewDate } };
     dialog = (
       <Form
-        target={state.target}
+        target={target}
         data={data}
         open={state.status === "open"}
         onOpenChange={onOpenChange}

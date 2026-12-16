@@ -23,13 +23,14 @@ import { MODULE_ACCENTS } from "@/lib/modules";
 import { buildHealthHref, parseHealthRange } from "@/lib/health/range";
 import { cn } from "@/lib/utils";
 
-// Destination href for a rail item, carrying the current date range (but no
-// other params) into the pages that have a range filter.
+// Destination href for a rail item, carrying the current date range and day
+// (`?range=`, `?date=`; no other params) into the pages that have a range filter.
 export function useHealthNavHref() {
   const searchParams = useSearchParams();
   const { range } = parseHealthRange(searchParams.get("range"));
+  const date = searchParams.get("date");
   return (item: HealthNavItem) =>
-    item.key === "settings" ? item.href : buildHealthHref(item.href, null, { range });
+    item.key === "settings" ? item.href : buildHealthHref(item.href, null, date ? { range, date } : { range });
 }
 
 // The dashboard for the current range, for "home" links (the rail logo, the
@@ -37,7 +38,8 @@ export function useHealthNavHref() {
 export function useHealthHomeHref(): string {
   const searchParams = useSearchParams();
   const { range } = parseHealthRange(searchParams.get("range"));
-  return buildHealthHref("/health", null, { range });
+  const date = searchParams.get("date");
+  return buildHealthHref("/health", null, date ? { range, date } : { range });
 }
 
 function HealthRailItem({ item, pathname, href }: { item: HealthNavItem; pathname: string; href: string }) {
