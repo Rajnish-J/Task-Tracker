@@ -2,7 +2,9 @@
 // reloads and makes each linkable (the dashboard links to ?tab=targets).
 // Kept out of the "use client" view so the server page can parse `?tab=`.
 export const HEALTH_SETTINGS_TABS = [
-  { value: "account", label: "Account" },
+  { value: "general", label: "General" },
+  { value: "appearance", label: "Appearance" },
+  { value: "notifications", label: "Notifications" },
   { value: "body", label: "Body" },
   { value: "goal", label: "Goal & activity" },
   { value: "targets", label: "Targets" },
@@ -11,7 +13,13 @@ export const HEALTH_SETTINGS_TABS = [
 
 export type HealthSettingsTab = (typeof HEALTH_SETTINGS_TABS)[number]["value"];
 
+export const DEFAULT_HEALTH_SETTINGS_TAB: HealthSettingsTab = "general";
+
 export function parseHealthSettingsTab(raw: string | string[] | undefined): HealthSettingsTab {
   const value = Array.isArray(raw) ? raw[0] : raw;
-  return HEALTH_SETTINGS_TABS.some((tab) => tab.value === value) ? (value as HealthSettingsTab) : "account";
+  // "account" was the old name of the General tab; keep old links working.
+  if (value === "account") return DEFAULT_HEALTH_SETTINGS_TAB;
+  return HEALTH_SETTINGS_TABS.some((tab) => tab.value === value)
+    ? (value as HealthSettingsTab)
+    : DEFAULT_HEALTH_SETTINGS_TAB;
 }

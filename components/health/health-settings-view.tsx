@@ -12,7 +12,6 @@ import {
   WeighInFields,
   type BodyMetricPrefill,
 } from "@/components/health/body-metric-dialog";
-import { HealthAccountSection } from "@/components/health/health-account-section";
 import { ChoiceGroup } from "@/components/health/choice-group";
 import { HealthSection, HealthWarning } from "@/components/health/health-section";
 import { FieldMessage, HealthField, HealthForm, HealthSubmitButton, useHealthField, useHealthForm } from "@/components/health/health-form";
@@ -38,7 +37,8 @@ import {
   type HealthGoal,
   type Sex,
 } from "@/lib/health/constants";
-import { HEALTH_SETTINGS_TABS, type HealthSettingsTab } from "@/lib/health/settings-tabs";
+import { AppearanceSettings } from "@/components/settings/appearance-settings";
+import { DEFAULT_HEALTH_SETTINGS_TAB, HEALTH_SETTINGS_TABS, type HealthSettingsTab } from "@/lib/health/settings-tabs";
 import { addDaysIso } from "@/lib/health/dates";
 
 export type HealthSettingsData = {
@@ -62,7 +62,18 @@ export type HealthSettingsData = {
   recalc: React.ComponentProps<typeof RecalculateHint> | null;
 };
 
-export function HealthSettingsView({ data, initialTab }: { data: HealthSettingsData; initialTab: HealthSettingsTab }) {
+export function HealthSettingsView({
+  data,
+  initialTab,
+  generalSlot,
+  notificationsSlot,
+}: {
+  data: HealthSettingsData;
+  initialTab: HealthSettingsTab;
+  // The shared account and notifications sections, rendered by the server page.
+  generalSlot: React.ReactNode;
+  notificationsSlot: React.ReactNode;
+}) {
   const { profile, targets, preview, today, version } = data;
   const floor = HEALTH_LIMITS.calorieFloor[profile.sex];
   const belowFloor = targets.calorieTarget !== null && targets.calorieTarget < floor;
@@ -75,7 +86,7 @@ export function HealthSettingsView({ data, initialTab }: { data: HealthSettingsD
   function changeTab(next: HealthSettingsTab) {
     setTab(next);
     // Replace, not push: switching tabs shouldn't fill the back history.
-    router.replace(next === "account" ? pathname : `${pathname}?tab=${next}`, { scroll: false });
+    router.replace(next === DEFAULT_HEALTH_SETTINGS_TAB ? pathname : `${pathname}?tab=${next}`, { scroll: false });
   }
 
   return (
@@ -91,9 +102,13 @@ export function HealthSettingsView({ data, initialTab }: { data: HealthSettingsD
           ))}
         </TabsList>
 
-        <TabsContent value="account">
-          <HealthAccountSection />
+        <TabsContent value="general">{generalSlot}</TabsContent>
+
+        <TabsContent value="appearance">
+          <AppearanceSettings />
         </TabsContent>
+
+        <TabsContent value="notifications">{notificationsSlot}</TabsContent>
 
         <TabsContent value="body" className="grid gap-6 xl:grid-cols-2 xl:items-start">
           <HealthSection icon={UserRound} title="Body profile" description="Used to calculate your energy needs.">
