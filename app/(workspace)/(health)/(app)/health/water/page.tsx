@@ -3,12 +3,10 @@ import type { Metadata } from "next";
 import { HealthHeader } from "@/components/health/health-header";
 import { WaterDetailView } from "@/components/health/water-detail-view";
 import { HealthAddButton } from "@/components/health/health-add-button";
-import { HEALTH_RANGE_LABELS } from "@/lib/health/constants";
 import { getHealthProfile, getWaterLogs } from "@/lib/health/data";
-import { rangeBounds } from "@/lib/health/dates";
 import { HEALTH_METRICS } from "@/lib/health/metrics";
-import { parseHealthRange } from "@/lib/health/range";
-import { getHealthTimeZone, getHealthToday } from "@/lib/health/today";
+import { getHealthView } from "@/lib/health/view-range";
+import { getHealthTimeZone } from "@/lib/health/today";
 import { summarizeWater, waterTarget } from "@/lib/health/water";
 
 export const dynamic = "force-dynamic";
@@ -21,9 +19,10 @@ export default async function HealthWaterPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const { range } = parseHealthRange((await searchParams).range);
-  const [today, timeZone] = await Promise.all([getHealthToday(), getHealthTimeZone()]);
-  const { from, to } = rangeBounds(range, today);
+  const [{ today, from, to, rangeLabel }, timeZone] = await Promise.all([
+    getHealthView(await searchParams),
+    getHealthTimeZone(),
+  ]);
   const [profile, rows] = await Promise.all([getHealthProfile(), getWaterLogs(from, to)]);
   const target = waterTarget(profile);
 
@@ -39,7 +38,7 @@ export default async function HealthWaterPage({
         target={target}
         today={today}
         timeZone={timeZone}
-        rangeLabel={HEALTH_RANGE_LABELS[range]}
+        rangeLabel={rangeLabel}
       />
     </>
   );

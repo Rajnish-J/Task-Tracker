@@ -535,9 +535,11 @@ const workoutFilter = sql`${activityLogs.durationMin} > 0`;
 // range plus the window before it (for deltas and the weekly workout goal),
 // and the weigh-ins in the range plus the last one before it. SQL does the
 // summing; buildDashboardData (lib/health/dashboard.ts) shapes the result.
-export const getHealthDashboardData = cache(async (range: HealthRange): Promise<HealthDashboardData> => {
+// `anchor` is the last day of the window (`?date=`); it defaults to today.
+export const getHealthDashboardData = cache(async (range: HealthRange, anchor?: string): Promise<HealthDashboardData> => {
   const userId = await getHealthUserId();
-  const resolved = resolveHealthRange(range, await getHealthToday());
+  const today = await getHealthToday();
+  const resolved = resolveHealthRange(range, today, anchor ?? today);
   const loadFrom = dashboardLoadFrom(resolved);
   const { from, to } = resolved;
 

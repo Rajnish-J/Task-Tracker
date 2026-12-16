@@ -28,10 +28,13 @@ const DELTA_ICON = { up: ArrowUpRight, down: ArrowDownRight, flat: Minus } as co
 export function HealthKpiCard({
   card,
   range,
+  date,
   action,
 }: {
   card: DashboardCardModel;
   range: HealthRange;
+  // `?date=` of the dashboard, carried to the metric page.
+  date?: string | null;
   action?: React.ReactNode;
 }) {
   const metric = HEALTH_METRICS[card.key];
@@ -48,7 +51,7 @@ export function HealthKpiCard({
       )}
     >
       <Link
-        href={healthMetricHref(card.key, range)}
+        href={healthMetricHref(card.key, range, date)}
         scroll={false}
         aria-label={card.ariaLabel}
         className={cn(
@@ -109,16 +112,18 @@ export function HealthKpiCard({
 export function HealthDashboardCards({
   cards,
   range,
+  date,
   actions = {},
 }: {
   cards: readonly DashboardCardModel[];
   range: HealthRange;
+  date?: string | null;
   actions?: Partial<Record<DashboardCardKey, React.ReactNode>>;
 }) {
   return (
     <section aria-label="Metric summaries" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
       {cards.map((card) => (
-        <HealthKpiCard key={card.key} card={card} range={range} action={actions[card.key]} />
+        <HealthKpiCard key={card.key} card={card} range={range} date={date} action={actions[card.key]} />
       ))}
     </section>
   );
