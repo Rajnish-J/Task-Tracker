@@ -387,7 +387,8 @@ export type NutritionEntryRow = Nutrients & {
   logDate: string;
   mealType: MealType;
   mealNotes: string | null;
-  mealCreatedAt: string;
+  // When the meal was eaten: MealLog.loggedAt, or createdAt for older meals.
+  mealLoggedAt: string;
   foodItemId: string | null;
   foodName: string;
   brand: string | null;
@@ -401,6 +402,8 @@ export type NutritionMealGroup<T extends NutritionEntryRow = NutritionEntryRow> 
   id: string;
   mealType: MealType;
   notes: string | null;
+  // ISO instant the meal was eaten (see NutritionEntryRow.mealLoggedAt).
+  loggedAt: string;
   totals: Nutrients;
   entries: T[];
 };
@@ -437,7 +440,7 @@ export function summarizeNutrition<T extends NutritionEntryRow>(
   const totals = zeroNutrients();
   const byDate = new Map<string, Nutrients>();
   const mealTotals = Object.fromEntries(MEAL_TYPE_VALUES.map((type) => [type, zeroNutrients()])) as Record<MealType, Nutrients>;
-  const meals = new Map<string, NutritionMealGroup<T> & { date: string; createdAt: string }>();
+  const meals = new Map<string, NutritionMealGroup<T> & { date: string }>();
 
   for (const row of inRange) {
     const nutrients = pickNutrients(row);
@@ -456,7 +459,7 @@ export function summarizeNutrition<T extends NutritionEntryRow>(
         totals: zeroNutrients(),
         entries: [],
         date: row.logDate,
-        createdAt: row.mealCreatedAt,
+        loggedAt: row.mealLoggedAt,
       };
       meals.set(row.mealLogId, meal);
     }
@@ -465,7 +468,7 @@ export function summarizeNutrition<T extends NutritionEntryRow>(
   }
 
   const mealRank = (type: MealType) => MEAL_TYPE_ORDER.indexOf(type);
-  const groups = new Map<string, (NutritionMealGroup<T> & { createdAt: string })[]>();
+  const groups = new Map<string, NutritionMealGroup<T>[]>();
   for (const { date, ...meal } of meals.values()) {
     meal.entries.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     const list = groups.get(date) ?? [];
@@ -478,8 +481,15 @@ export function summarizeNutrition<T extends NutritionEntryRow>(
       date,
       totals: byDate.get(date) ?? zeroNutrients(),
       meals: list
-        .sort((a, b) => mealRank(a.mealType) - mealRank(b.mealType) || a.createdAt.localeCompare(b.createdAt))
-        .map((meal) => ({ id: meal.id, mealType: meal.mealType, notes: meal.notes, totals: meal.totals, entries: meal.entries })),
+        .sort((a, b) => mealRank(a.mealType) - mealRank(b.mealType) || a.loggedAt.localeCompare(b.loggedAt))
+        .map((meal) => ({
+          id: meal.id,
+          mealType: meal.mealType,
+          notes: meal.notes,
+          loggedAt: meal.loggedAt,
+          totals: meal.totals,
+          entries: meal.entries,
+        })),
     }));
 
   return {
@@ -588,6 +598,8 @@ export function snapshotFood(entry: {
 export type MealForEdit = {
   id: string;
   logDate: string;
+  // ISO instant the meal was eaten (loggedAt, or createdAt for older meals).
+  loggedAt: string;
   mealType: MealType;
   notes: string | null;
   entries: {

@@ -79,7 +79,8 @@ import {
   type ActivityLogValues,
   type FieldErrors,
 } from "@/lib/health/validation";
-import { getHealthToday, getLatestAllowedLogDate } from "@/lib/health/today";
+import { resolveLoggedAt } from "@/lib/health/log-time";
+import { getHealthTimeZone, getHealthToday, getLatestAllowedLogDate } from "@/lib/health/today";
 import {
   createActivityUndoToken,
   createUndoToken,
@@ -479,13 +480,19 @@ export type SaveMealData = { mealLogId: string; entryCount: number; duplicate: b
 
 async function saveMeal(formData: FormData, mode: "create" | "update"): Promise<HealthActionResult<SaveMealData>> {
   const userId = await getHealthUserId();
-  const parsed = mealLogSchema(await getLatestAllowedLogDate()).safeParse(formDataToObject(formData));
+  const [latest, today, timeZone] = await Promise.all([getLatestAllowedLogDate(), getHealthToday(), getHealthTimeZone()]);
+  const parsed = mealLogSchema(latest).safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
   if (mode === "update" && !parsed.data.mealLogId) return invalid({}, "That meal no longer exists.", "not_found");
+  const when = resolveLoggedAt({ logDate: parsed.data.logDate, time: parsed.data.time, today, timeZone });
+  if (!when.ok) return invalid({ time: when.message });
 
   try {
     const saved =
-      mode === "create" ? await createMealLogCore(userId, parsed.data) : await updateMealLogCore(userId, parsed.data);
+      mode === "create"
+        ? await createMealLogCore(userId, parsed.data, when.loggedAt)
+        : // An edit without a time keeps the meal's time.
+          await updateMealLogCore(userId, parsed.data, parsed.data.time ? when.loggedAt : undefined);
     revalidateHealth();
     return { ok: true, data: saved };
   } catch (error) {
@@ -604,11 +611,13 @@ export type SaveWaterData = SavedWater;
 
 export async function addWater(formData: FormData): Promise<HealthActionResult<SaveWaterData>> {
   const userId = await getHealthUserId();
-  const [latest, today] = await Promise.all([getLatestAllowedLogDate(), getHealthToday()]);
+  const [latest, today, timeZone] = await Promise.all([getLatestAllowedLogDate(), getHealthToday(), getHealthTimeZone()]);
   const parsed = waterLogSchema(latest, today).safeParse(formDataToObject(formData));
   if (!parsed.success) return invalid(toFieldErrors(parsed.error));
+  const when = resolveLoggedAt({ logDate: parsed.data.logDate, time: parsed.data.time, today, timeZone });
+  if (!when.ok) return invalid({ time: when.message });
   try {
-    const saved = await addWaterCore(userId, parsed.data);
+    const saved = await addWaterCore(userId, parsed.data, when.loggedAt);
     revalidateHealth();
     return { ok: true, data: saved };
   } catch (error) {

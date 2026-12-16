@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { updateWater } from "@/app/health-actions";
 import { UnitInput } from "@/components/health/unit-input";
 import { DialogBackButton } from "@/components/health/dialog-back-button";
+import { LogTimeField, logTimeIssue, logTimeToSend, useLogTime } from "@/components/health/log-time-field";
 import { useAddWater, WaterPresetButtons } from "@/components/health/water-quick-add";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -105,6 +106,10 @@ export function WaterLogDialog({
   const [logDate, setLogDate] = React.useState(today);
   const [amount, setAmount] = React.useState("");
   const [error, setError] = React.useState<string | undefined>();
+  const logTime = useLogTime();
+  const [timeError, setTimeError] = React.useState<string | undefined>();
+  const time = logTimeToSend(logTime, logDate, today);
+  const timeProblem = timeError ?? logTimeIssue(time, logDate, today);
 
   // Fresh state on every open (render-time adjustment, not an effect).
   const [wasOpen, setWasOpen] = React.useState(open);
@@ -114,6 +119,8 @@ export function WaterLogDialog({
       setLogDate(defaultLogDate ?? today);
       setAmount("");
       setError(undefined);
+      logTime.reset();
+      setTimeError(undefined);
     }
   }
 
@@ -124,10 +131,12 @@ export function WaterLogDialog({
 
   async function addCustom(event: React.FormEvent) {
     event.preventDefault();
-    const parsed = waterLogSchema(today).safeParse({ amountMl: amount, logDate });
+    if (timeProblem) return;
+    const parsed = waterLogSchema(today).safeParse({ amountMl: amount, logDate, time });
     if (!parsed.success) {
       const errors = toFieldErrors(parsed.error);
       setError(errors.amountMl ?? errors.logDate);
+      setTimeError(errors.time);
       return;
     }
     const stepped = customWaterAmountSchema.safeParse(amount);
@@ -135,10 +144,12 @@ export function WaterLogDialog({
       setError(stepped.error.issues[0]?.message);
       return;
     }
-    const result = await controller.add(parsed.data.amountMl as number, logDate);
+    const result = await controller.add(parsed.data.amountMl as number, logDate, time);
     if (!result) return;
-    if (!result.ok) setError(result.fieldErrors.amountMl ?? result.fieldErrors.logDate ?? result.message);
-    else setOpen(false);
+    if (!result.ok) {
+      if (result.fieldErrors.time) setTimeError(result.fieldErrors.time);
+      else setError(result.fieldErrors.amountMl ?? result.fieldErrors.logDate ?? result.message);
+    } else setOpen(false);
   }
 
   const backfill = logDate !== today;
@@ -169,20 +180,41 @@ export function WaterLogDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-1.5">
-          <label htmlFor="water-date" className="text-sm font-medium">
-            Date
-          </label>
-          <DatePicker
-            id="water-date"
-            name="logDate"
-            value={logDate}
-            onValueChange={(value) => setLogDate(value || today)}
-            max={today}
+        <div className="grid grid-cols-[1fr_8rem] items-start gap-3">
+          <div className="space-y-1.5">
+            <label htmlFor="water-date" className="text-sm font-medium">
+              Date
+            </label>
+            <DatePicker
+              id="water-date"
+              name="logDate"
+              value={logDate}
+              onValueChange={(value) => {
+                setLogDate(value || today);
+                setTimeError(undefined);
+              }}
+              max={today}
+            />
+          </div>
+          <LogTimeField
+            id="water-time"
+            value={logTime.time}
+            onChange={(value) => {
+              logTime.setTime(value);
+              setTimeError(undefined);
+            }}
+            error={timeProblem}
           />
         </div>
 
-        <WaterPresetButtons size="compact" logDate={logDate} controller={controller} onAdded={() => setOpen(false)} />
+        <WaterPresetButtons
+          size="compact"
+          logDate={logDate}
+          time={time}
+          controller={controller}
+          onAdded={() => setOpen(false)}
+          disabled={Boolean(timeProblem)}
+        />
 
         <form onSubmit={addCustom} className="space-y-4 border-t pt-4" noValidate>
           <AmountField

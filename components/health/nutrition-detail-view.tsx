@@ -26,7 +26,7 @@ import {
 } from "@/lib/health/nutrition";
 import { SMOOTHING_DAYS, SMOOTHING_MIN_SPAN_DAYS } from "@/lib/health/progress";
 import { parseHealthRange } from "@/lib/health/range";
-import { getHealthToday } from "@/lib/health/today";
+import { getHealthTimeZone, getHealthToday } from "@/lib/health/today";
 import { cn } from "@/lib/utils";
 
 // One template for the six macro pages (spec 5 HT-NUTRI-03/04): header with
@@ -65,10 +65,11 @@ export async function NutritionDetailPage({ metric, searchParams }: { metric: Nu
   // average isn't taken over a partial week.
   const fetchFrom = smoothing ? addDaysIso(from, -(SMOOTHING_DAYS - 1)) : from;
 
-  const [profile, rows, recentFoods] = await Promise.all([
+  const [profile, rows, recentFoods, timeZone] = await Promise.all([
     getHealthProfile(),
     getNutritionEntries(fetchFrom, to),
     getRecentFoods(),
+    getHealthTimeZone(),
   ]);
 
   const config = HEALTH_METRICS[metric];
@@ -101,6 +102,7 @@ export async function NutritionDetailPage({ metric, searchParams }: { metric: Nu
         rangeLabel={HEALTH_RANGE_LABELS[range]}
         recentFoods={recentFoods}
         profile={profile}
+        timeZone={timeZone}
       />
     </>
   );
@@ -118,6 +120,7 @@ function NutritionDetailView({
   rangeLabel,
   recentFoods,
   profile,
+  timeZone,
 }: {
   metric: NutritionMetric;
   rows: NutritionEntryWithFood[];
@@ -130,6 +133,7 @@ function NutritionDetailView({
   rangeLabel: string;
   recentFoods: Awaited<ReturnType<typeof getRecentFoods>>;
   profile: Awaited<ReturnType<typeof getHealthProfile>>;
+  timeZone: string | null;
 }) {
   const config = HEALTH_METRICS[metric];
   const rule = NUTRITION_METRIC_RULES[metric];
@@ -217,6 +221,7 @@ function NutritionDetailView({
         today={today}
         recentFoods={recentFoods}
         rangeLabel={rangeLabel}
+        timeZone={timeZone}
       />
     </div>
   );
