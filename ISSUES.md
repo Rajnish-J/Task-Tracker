@@ -12,7 +12,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | --- | --- | --- | --- |
 | Task Tracker | – | – | Shipped on `main` (PRs #1–#4); no spec issues yet |
 | Health Tracker | 10 of 10 closed | 26 of 61 | Merged to `main` in [#191](https://github.com/Rajnish-J/Task-Tracker/pull/191) |
-| Health Tracker fixes | 0 of 1 closed | 0 of 4 | Four bugs, one branch each off `fixes/health-tracker`; Google Fit ruled out of scope |
+| Health Tracker fixes | 0 of 1 closed | 0 of 4 | Four fix PRs open into `fixes/health-tracker` (#217–#220); Google Fit ruled out of scope |
 | Finance Tracker | 0 of 13 closed | 0 of 76 | Specs 1 to 4 merged into `feat/financial-tracker`; spec 5 built on `feat/finance-transactions` (PR open); 6 decisions still open |
 
 ## Task Tracker
@@ -186,12 +186,24 @@ Each fix is built on its own branch, taken from `fixes/health-tracker`, with a P
 
 ### [Spec 11 · Health Tracker Fixes](https://github.com/Rajnish-J/Task-Tracker/issues/211) · #211 · ⬜ Open
 
-| # | Sub-issue | Priority | Branch | Status |
-| - | --- | --- | --- | --- |
-| [#212](https://github.com/Rajnish-J/Task-Tracker/issues/212) | HT-FIX-01 · Log water and meals at an earlier time | P0 | `fix/health-log-time` | ⬜ Open |
-| [#213](https://github.com/Rajnish-J/Task-Tracker/issues/213) | HT-FIX-02 · Go to a specific day, and step back or forward a day | P0 | `fix/health-day-navigation` | ⬜ Open |
-| [#214](https://github.com/Rajnish-J/Task-Tracker/issues/214) | HT-FIX-03 · Onboarding date of birth: pick year, month and day reliably | P0 | `fix/health-onboarding-dob` | ⬜ Open |
-| [#215](https://github.com/Rajnish-J/Task-Tracker/issues/215) | HT-FIX-04 · Add a custom food from Settings | P1 | `fix/health-settings-add-food` | ⬜ Open |
+| # | Sub-issue | Priority | Branch | PR | Status |
+| - | --- | --- | --- | --- | --- |
+| [#212](https://github.com/Rajnish-J/Task-Tracker/issues/212) | HT-FIX-01 · Log water and meals at an earlier time | P0 | `fix/health-log-time` | [#217](https://github.com/Rajnish-J/Task-Tracker/pull/217) | ⬜ Open |
+| [#213](https://github.com/Rajnish-J/Task-Tracker/issues/213) | HT-FIX-02 · Go to a specific day, and step back or forward a day | P0 | `fix/health-day-navigation` | [#218](https://github.com/Rajnish-J/Task-Tracker/pull/218) | ⬜ Open |
+| [#214](https://github.com/Rajnish-J/Task-Tracker/issues/214) | HT-FIX-03 · Onboarding date of birth: pick year, month and day reliably | P0 | `fix/health-onboarding-dob` | [#219](https://github.com/Rajnish-J/Task-Tracker/pull/219) | ⬜ Open |
+| [#215](https://github.com/Rajnish-J/Task-Tracker/issues/215) | HT-FIX-04 · Add a custom food from Settings | P1 | `fix/health-settings-add-food` | [#220](https://github.com/Rajnish-J/Task-Tracker/pull/220) | ⬜ Open |
+
+**Built**, one PR per sub-issue into `fixes/health-tracker`; not merged yet.
+- HT-FIX-01: a Time field in the water and meal dialogs. Migration `drizzle/0011_health_meal_logged_at.sql` adds `MealLog.loggedAt` and is applied on the dev DB. `resolveLoggedAt` is in `lib/health/log-time.ts`.
+- HT-FIX-02: a `?date=` anchor with ‹ / ›, a calendar and a Today reset in the header. Every range page reads it through `getHealthView` (`lib/health/view-range.ts`).
+- HT-FIX-03, root cause: the calendar's month nav was laid over the Month and Year dropdowns and swallowed presses. The nav is fixed, and date of birth is now Day / Month / Year selects.
+- HT-FIX-04: "Add food" on Settings, the food catalog and All foods.
+
+**Gaps (do later):**
+
+- [ ] Merge #217 before #218: they touch the same import block in `components/health/nutrition-detail-view.tsx`, a one-line conflict.
+- [ ] Browser check, signed in, for each PR (listed in each PR's Checks).
+- [ ] Merging into `fixes/health-tracker` doesn't close #212–#215; close them by hand, or when `fixes/health-tracker` reaches `main`.
 
 ## Finance Tracker
 
