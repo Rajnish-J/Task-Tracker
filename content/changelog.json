@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.20.0",
+    "date": "2026-12-16",
+    "badge": "New",
+    "title": "Custom time picker for health entries, with a time on activities and weigh-ins (#226)",
+    "commit": "2f925e9"
+  },
+  {
     "version": "0.19.0",
     "date": "2026-12-16",
     "badge": "New",
