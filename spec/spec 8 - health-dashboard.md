@@ -218,12 +218,12 @@ Four charts built with the existing Recharts + `components/ui/chart.tsx` convent
 **Tasks**
 
 - [x] `components/health/health-charts.tsx` (client):
-  - **Calories vs target**: bars for intake, dashed line for target, per day.
-  - **Macros**: stacked bars for protein/carbs/fat grams per day.
-  - **Hydration**: bars for ml per day with a target reference line.
+  - **Calories vs target**: area for intake per day, dashed line for target; days over target are marked in rose.
+  - **Macros**: donut of protein/carbs/fat grams summed over the range.
+  - **Hydration**: progress ring of average water per day against the target.
   - **Steps**: bars for steps per day with a target reference line.
 - [x] Use `ChartContainer`/`ChartTooltip`/`ChartLegend` and CSS variables `--chart-1..5` or health-specific `--health-*` vars. _(per-metric light/dark colours through `ChartConfig` themes, as `NutritionTrendChart` already does; `--chart-*` are greys in this theme)_
-- [x] Single-day ranges should still render: one bar per chart plus the target line.
+- [x] Single-day ranges should still render: a dot for calories and a bar for steps, each with the target line; the donut and ring show that day.
 - [x] Format tick labels: `0.5k`, `1.2k` for large numbers; `L` for water.
 - [x] Empty state per chart: "No data for this range" instead of an empty axis.
 - [x] Charts must be client components; data is passed from the server page.
