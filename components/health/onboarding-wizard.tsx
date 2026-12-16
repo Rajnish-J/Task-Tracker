@@ -11,7 +11,7 @@ import { TargetFields } from "@/components/health/target-fields";
 import { UnitInput } from "@/components/health/unit-input";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { DatePicker } from "@/components/ui/date-picker";
+import { DateOfBirthField } from "@/components/health/date-of-birth-field";
 import {
   calculateHealthTargets,
   HEALTH_TARGET_KEYS,
@@ -33,7 +33,6 @@ import {
   type HealthGoal,
   type Sex,
 } from "@/lib/health/constants";
-import { addDaysIso } from "@/lib/health/dates";
 import {
   aboutYouSchema,
   activityStepSchema,
@@ -246,8 +245,6 @@ export function OnboardingWizard({ today, profile }: { today: string; profile: O
 
   const current = STEPS[step];
   const isLast = step === STEPS.length - 1;
-  const dobMin = addDaysIso(today, -(HEALTH_LIMITS.ageYears.max + 1) * 366);
-  const dobMax = `${Number(today.slice(0, 4)) - HEALTH_LIMITS.ageYears.min}${today.slice(4)}`;
 
   return (
     <div className="space-y-6">
@@ -305,15 +302,12 @@ export function OnboardingWizard({ today, profile }: { today: string; profile: O
                   <label htmlFor="onboarding-dateOfBirth" className="text-sm font-medium">
                     Date of birth
                   </label>
-                  <DatePicker
+                  <DateOfBirthField
                     id="onboarding-dateOfBirth"
                     name="dateOfBirth"
+                    today={today}
                     value={values.dateOfBirth}
                     onValueChange={(value) => set("dateOfBirth", value)}
-                    min={dobMin}
-                    max={dobMax}
-                    captionLayout="dropdown"
-                    placeholder="Pick your date of birth"
                     aria-invalid={Boolean(errors.dateOfBirth)}
                     aria-describedby={errors.dateOfBirth ? "onboarding-dateOfBirth-error" : "onboarding-dateOfBirth-hint"}
                   />
