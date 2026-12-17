@@ -1056,7 +1056,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 | [#294](https://github.com/Rajnish-J/Task-Tracker/issues/294) | AND-TAPI-07 · Chat on the token | P0 | AND-API-02 | ✅ |
 | [#295](https://github.com/Rajnish-J/Task-Tracker/issues/295) | AND-TAPI-08 · Permission tests | P0 | AND-TAPI-03 | ✅ |
 
-**Notes:** all `/api/v1` task routes take an optional `teamId` query (absent means the personal space). Chat needed no code change: its routes already read the bearer token (AND-API-01), and AND-TAPI-07 pins that with tests. Not covered: a user search for the invite flow (`searchUsersByEmail`); the app needs it for AND-TASK-07.
+**Notes:** all `/api/v1` task routes take an optional `teamId` query (absent means the personal space). Chat needed no code change: its routes already read the bearer token (AND-API-01), and AND-TAPI-07 pins that with tests. `GET /api/v1/users/search?q=&teamId=` finds people to invite (shared with the web via `searchUsers` in `lib/team-data.ts`).
 
 **Details:**
 

@@ -117,3 +117,13 @@ describe("personal-only chat tools", () => {
     }
   });
 });
+
+describe("user search", () => {
+  it("needs a sign-in and a query", async () => {
+    const { GET: search } = await import("@/app/api/v1/users/search/route");
+    getSession.mockResolvedValue(null);
+    expect((await search(new Request("http://x/api/v1/users/search?q=a"), ctx({}))).status).toBe(401);
+    getSession.mockResolvedValue(USER);
+    expect((await search(new Request("http://x/api/v1/users/search"), ctx({}))).status).toBe(400);
+  });
+});

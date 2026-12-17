@@ -2,14 +2,11 @@
 
 import { revalidatePath } from "next/cache";
 import { notFound, redirect } from "next/navigation";
-import { and, eq, ilike, or } from "drizzle-orm";
 import { z } from "zod";
 
 import { getCurrentUser, getCurrentUserId } from "@/lib/auth-session";
-import { db } from "@/lib/db";
 import { MutationError } from "@/lib/db/mutations";
-import { teamInvitations, teamMembers, user } from "@/lib/db/schema";
-import { getNotifications, getPendingInvitationStatuses } from "@/lib/team-data";
+import { getNotifications, getPendingInvitationStatuses, searchUsers, type UserSearchResult } from "@/lib/team-data";
 import {
   cancelInvitationCore,
   createTeamCore,
@@ -178,49 +175,11 @@ export async function getNotificationsAction() {
 // exposes registered emails to signed-in users — accepted product decision.
 // ---------------------------------------------------------------------------
 
-export type UserSearchResult = {
-  id: string;
-  name: string;
-  email: string;
-  image: string | null;
-};
+export type { UserSearchResult };
 
 export async function searchUsersByEmail(
   query: string,
   excludeTeamId?: string,
 ): Promise<UserSearchResult[]> {
-  const uid = await getCurrentUserId();
-  const term = query.trim().toLowerCase();
-  if (!term) return [];
-
-  // Escape LIKE wildcards so "100%" searches literally.
-  const escaped = term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
-
-  const excludedIds = new Set<string>([uid]);
-  if (excludeTeamId) {
-    const [members, pending] = await Promise.all([
-      db.query.teamMembers.findMany({
-        where: eq(teamMembers.teamId, excludeTeamId),
-        columns: { userId: true },
-      }),
-      db.query.teamInvitations.findMany({
-        where: and(
-          eq(teamInvitations.teamId, excludeTeamId),
-          eq(teamInvitations.status, "pending"),
-        ),
-        columns: { inviteeId: true },
-      }),
-    ]);
-    for (const member of members) excludedIds.add(member.userId);
-    for (const invite of pending) excludedIds.add(invite.inviteeId);
-  }
-
-  const rows = await db.query.user.findMany({
-    where: or(ilike(user.name, `%${escaped}%`), ilike(user.email, `%${escaped}%`)),
-    columns: { id: true, name: true, email: true, image: true },
-    orderBy: (user, { asc }) => [asc(user.email)],
-    limit: 8 + excludedIds.size,
-  });
-
-  return rows.filter((row) => !excludedIds.has(row.id)).slice(0, 8);
+  return searchUsers(await getCurrentUserId(), query, excludeTeamId);
 }

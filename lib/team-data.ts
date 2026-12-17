@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
 import { getTags } from "@/lib/data";
@@ -6,7 +6,7 @@ import { db } from "@/lib/db";
 import { getTeamPermissionGrid } from "@/lib/db/permissions";
 import { isExemptFromTeamLimit } from "@/lib/db/team-mutations";
 import { TEAM_CREATION_LIMIT } from "@/lib/constants";
-import { notifications, projects, sections, teamMembers, teams } from "@/lib/db/schema";
+import { notifications, projects, sections, teamInvitations, teamMembers, teams, user } from "@/lib/db/schema";
 
 // ---------------------------------------------------------------------------
 // Team reads. Same posture as lib/data.ts: every function resolves the
@@ -225,4 +225,58 @@ export async function getPendingInvitationStatuses(invitationIds: string[], uid:
     columns: { id: true, status: true },
   });
   return new Map(rows.map((row) => [row.id, row.status]));
+}
+
+// ---------------------------------------------------------------------------
+// User search for the invite flow. Prefix-matches on name or email. Excludes
+// the caller and, when a team is given, its members and pending invitees.
+// Intentionally exposes registered emails to signed-in users (accepted
+// product decision).
+// ---------------------------------------------------------------------------
+
+export type UserSearchResult = {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+};
+
+export async function searchUsers(
+  uid: string,
+  query: string,
+  excludeTeamId?: string,
+): Promise<UserSearchResult[]> {
+  const term = query.trim().toLowerCase();
+  if (!term) return [];
+
+  // Escape LIKE wildcards so "100%" searches literally.
+  const escaped = term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+
+  const excludedIds = new Set<string>([uid]);
+  if (excludeTeamId) {
+    const [members, pending] = await Promise.all([
+      db.query.teamMembers.findMany({
+        where: eq(teamMembers.teamId, excludeTeamId),
+        columns: { userId: true },
+      }),
+      db.query.teamInvitations.findMany({
+        where: and(
+          eq(teamInvitations.teamId, excludeTeamId),
+          eq(teamInvitations.status, "pending"),
+        ),
+        columns: { inviteeId: true },
+      }),
+    ]);
+    for (const member of members) excludedIds.add(member.userId);
+    for (const invite of pending) excludedIds.add(invite.inviteeId);
+  }
+
+  const rows = await db.query.user.findMany({
+    where: or(ilike(user.name, `%${escaped}%`), ilike(user.email, `%${escaped}%`)),
+    columns: { id: true, name: true, email: true, image: true },
+    orderBy: (user, { asc }) => [asc(user.email)],
+    limit: 8 + excludedIds.size,
+  });
+
+  return rows.filter((row) => !excludedIds.has(row.id)).slice(0, 8);
 }

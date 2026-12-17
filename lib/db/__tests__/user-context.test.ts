@@ -44,7 +44,6 @@ const ALLOWED_DB_IMPORTERS = new Set([
   "app/api/chat/conversations/route.ts",
   "app/api/chat/route.ts",
   "app/finance-actions.ts",
-  "app/team-actions.ts",
   "lib/ai/context.ts",
   "lib/ai/tools.ts",
   "lib/data.ts",
