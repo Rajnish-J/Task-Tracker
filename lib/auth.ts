@@ -1,5 +1,7 @@
+import { expo } from "@better-auth/expo";
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
+import { bearer } from "better-auth/plugins";
 
 import { db } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
@@ -12,6 +14,17 @@ export const auth = betterAuth({
     provider: "pg",
     schema,
   }),
+  // The Android app (Expo) signs in over the same endpoints. `expo()` handles
+  // the app's origin and the Google redirect; `bearer()` lets a client send the
+  // session token as `Authorization: Bearer <token>`, which getSession resolves
+  // to the same user as the web cookie. Sign-in responses carry the token in
+  // the `set-auth-token` header.
+  plugins: [expo(), bearer()],
+  trustedOrigins: [
+    "tasktracker://",
+    // Expo development builds, only outside production.
+    ...(process.env.NODE_ENV === "production" ? [] : ["exp://", "exp://**"]),
+  ],
   emailAndPassword: {
     enabled: true,
     // Sign the user in immediately after a successful sign-up so the client
