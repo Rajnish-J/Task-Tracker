@@ -61,3 +61,38 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # The Expo app in mobile/ (Android spec 7). It has its own dependencies and
+  # tooling, so a type error or failing test there fails this job without
+  # touching the web build above. Shared code from ../lib is resolved through
+  # mobile/tsconfig.json and metro.config.js, so no root install is needed.
+  mobile:
+    name: Mobile lint, typecheck & test
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: mobile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Test
+        run: npm test

@@ -15,7 +15,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 4 of 15 (Specs 1–4 merged, Spec 5 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Android App | 6 of 15 (Specs 1–6 merged, Spec 7 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -1191,19 +1191,19 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** ownership, kind rules, paging, undo and import, all through the API.
   - **Done when:** the tests run in `npm test`.
 
-### Android Spec 7 · Expo App Foundation · not on GitHub yet
+### Android Spec 7 · Expo App Foundation · [#258](https://github.com/Rajnish-J/Task-Tracker/issues/258) · in review
 
 **Branch:** `feat/android-app-foundation` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** an Expo app in `mobile/` that builds, talks to the API, caches reads and looks like the web.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-APP-01 · Scaffold `mobile/` | P0 | AND-API-05 | ⬜ |
-| – | AND-APP-02 · Shared-code bridge | P0 | Sharing `lib/` code with the Expo app, AND-API-04 | ⬜ |
-| – | AND-APP-03 · API client | P0 | AND-APP-01 | ⬜ |
-| – | AND-APP-04 · Data layer and cached reads | P0 | AND-APP-03 | ⬜ |
-| – | AND-APP-05 · Theme | P0 | AND-APP-01 | ⬜ |
-| – | AND-APP-06 · Tooling and CI | P0 | AND-APP-01 | ⬜ |
-| – | AND-APP-07 · Minimum version gate | P1 | AND-APP-03, API versioning for sideloaded APKs | ⬜ |
+| [#312](https://github.com/Rajnish-J/Task-Tracker/issues/312) | AND-APP-01 · Scaffold `mobile/` | P0 | AND-API-05 | ✅ |
+| [#313](https://github.com/Rajnish-J/Task-Tracker/issues/313) | AND-APP-02 · Shared-code bridge | P0 | Sharing `lib/` code with the Expo app, AND-API-04 | ✅ |
+| [#314](https://github.com/Rajnish-J/Task-Tracker/issues/314) | AND-APP-03 · API client | P0 | AND-APP-01 | ✅ |
+| [#315](https://github.com/Rajnish-J/Task-Tracker/issues/315) | AND-APP-04 · Data layer and cached reads | P0 | AND-APP-03 | ✅ |
+| [#316](https://github.com/Rajnish-J/Task-Tracker/issues/316) | AND-APP-05 · Theme | P0 | AND-APP-01 | ✅ |
+| [#317](https://github.com/Rajnish-J/Task-Tracker/issues/317) | AND-APP-06 · Tooling and CI | P0 | AND-APP-01 | ✅ |
+| [#318](https://github.com/Rajnish-J/Task-Tracker/issues/318) | AND-APP-07 · Minimum version gate | P1 | AND-APP-03, API versioning for sideloaded APKs | ✅ |
 
 **Details:**
 

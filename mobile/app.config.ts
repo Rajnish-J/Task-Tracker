@@ -1,0 +1,35 @@
+import type { ExpoConfig } from "expo/config";
+
+// API base URL per environment (Android spec 7, AND-APP-01):
+//   development -> the dev machine on the LAN (set API_URL, or it falls back to the emulator's host alias)
+//   preview / production -> the Vercel deployment (set API_URL in the EAS profile)
+const profile = process.env.APP_ENV ?? "development";
+const apiUrl =
+  process.env.API_URL ?? (profile === "development" ? "http://10.0.2.2:3000" : "https://task-tracker.vercel.app");
+
+const config: ExpoConfig = {
+  name: "Task Tracker",
+  slug: "task-tracker",
+  version: "0.1.0",
+  orientation: "portrait",
+  icon: "./assets/images/icon.png",
+  scheme: "tasktracker",
+  userInterfaceStyle: "automatic",
+  android: {
+    package: "com.rajnishj.tasktracker",
+    adaptiveIcon: {
+      backgroundColor: "#E6F4FE",
+      foregroundImage: "./assets/images/android-icon-foreground.png",
+      backgroundImage: "./assets/images/android-icon-background.png",
+      monochromeImage: "./assets/images/android-icon-monochrome.png",
+    },
+  },
+  plugins: [
+    "expo-router",
+    ["expo-splash-screen", { backgroundColor: "#208AEF", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
+  ],
+  experiments: { typedRoutes: true, reactCompiler: true },
+  extra: { apiUrl, appEnv: profile },
+};
+
+export default config;
