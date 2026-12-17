@@ -523,6 +523,7 @@ export const chatMessages = pgTable(
     // Verbatim Anthropic content-block array (text / tool_use / tool_result).
     content: jsonb("content").notNull(),
     contentEnc: text("contentEnc"),
+    textEnc: text("textEnc"),
     // Concatenated text blocks — render fallback and conversation previews.
     text: text("text"),
     createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),

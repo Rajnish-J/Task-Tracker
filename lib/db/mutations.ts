@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, ilike, inArray, isNull } from "drizzle-orm";
+import { sealTaskText, spaceCipher, STORY, TASK } from "@/lib/security/task-tree";
 import { cache } from "react";
 import { z } from "zod";
 
@@ -582,12 +583,17 @@ export async function createTaskCore(
     .orderBy(desc(tasks.position))
     .limit(1);
 
+  const sealedText = sealTaskText(await spaceCipher(space), TASK, {
+    title: values.title,
+    description: values.description || null,
+  });
   const [created] = await db
     .insert(tasks)
     .values({
       title: values.title,
       shortDescription: values.shortDescription || null,
       description: values.description || null,
+      ...sealedText,
       notes: values.notes || null,
       referenceUrl: values.referenceUrl || null,
       priority: values.priority,
@@ -615,6 +621,10 @@ export async function updateTaskCore(
   const tagId = await resolveTagId(values, space);
   const movedColumn = existingTask.columnId !== values.columnId;
 
+  const sealedText = sealTaskText(await spaceCipher(space), TASK, {
+    title: values.title,
+    description: values.description || null,
+  });
   await db.transaction(async (tx) => {
     let positionUpdate: number | undefined;
 
@@ -635,6 +645,7 @@ export async function updateTaskCore(
         title: values.title,
         shortDescription: values.shortDescription || null,
         description: values.description || null,
+        ...sealedText,
         notes: values.notes || null,
         referenceUrl: values.referenceUrl || null,
         priority: values.priority,
@@ -979,6 +990,7 @@ export async function createStoryTaskCore(
     .insert(storyTasks)
     .values({
       title: values.title,
+      ...sealTaskText(await spaceCipher(space), STORY, { title: values.title }),
       description: values.description || null,
       referenceUrl: values.referenceUrl || null,
       priority: values.priority,
@@ -1008,6 +1020,7 @@ export async function updateStoryTaskCore(
     .update(storyTasks)
     .set({
       title: values.title,
+      ...sealTaskText(await spaceCipher(space), STORY, { title: values.title }),
       description: values.description || null,
       referenceUrl: values.referenceUrl || null,
       priority: values.priority,
@@ -1031,12 +1044,14 @@ export async function updateStoryTasksBatchCore(
     values.items.map(async (item) => ({ item, tagId: await resolveTagId(item, space) })),
   );
 
+  const storyCipher = await spaceCipher(space);
   await db.transaction(async (tx) => {
     for (const { item, tagId } of resolved) {
       await tx
         .update(storyTasks)
         .set({
           title: item.title,
+          ...sealTaskText(storyCipher, STORY, { title: item.title }),
           description: item.description || null,
           referenceUrl: item.referenceUrl || null,
           priority: item.priority,

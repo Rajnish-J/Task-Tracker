@@ -113,6 +113,13 @@
       "when": 1797503738122,
       "tag": "0015_encrypted_columns",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1797505439405,
+      "tag": "0016_chat_text_enc",
+      "breakpoints": true
     }
   ]
 }

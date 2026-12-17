@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { userCipher } from "@/lib/security/cipher";
+import { openTaskTree } from "@/lib/security/task-tree";
 import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
 
 import { db } from "@/lib/db";
@@ -106,7 +108,7 @@ export async function getProjectBoard(projectId: string, teamId?: string) {
     notFound();
   }
 
-  return project;
+  return openTaskTree(project, space);
 }
 
 // Everything carrying a given tag — sections, projects, boards (cards) and tasks
@@ -123,7 +125,7 @@ export async function getTaggedItems(tagId: string, teamId?: string) {
     db.query.tasks.findMany({
       where: eq(tasks.tagId, tagId),
       orderBy: (tasks) => [desc(tasks.updatedAt)],
-      columns: { id: true, title: true, projectId: true },
+      columns: { id: true, title: true, titleEnc: true, projectId: true },
       with: {
         tag: true,
         project: { columns: { id: true, name: true } },
@@ -133,16 +135,18 @@ export async function getTaggedItems(tagId: string, teamId?: string) {
     db.query.storyTasks.findMany({
       where: eq(storyTasks.tagId, tagId),
       orderBy: (storyTasks) => [desc(storyTasks.updatedAt)],
-      columns: { id: true, title: true, isDone: true, taskId: true },
+      columns: { id: true, title: true, titleEnc: true, isDone: true, taskId: true },
       with: {
         tag: true,
         task: {
-          columns: { id: true, title: true },
+          columns: { id: true, title: true, titleEnc: true },
           with: { project: { columns: { id: true, name: true } } },
         },
       },
     }),
   ]);
+
+  await openTaskTree([boards, items], space);
 
   // Every project involved in this tag, so the list mirrors the filtered KPIs:
   // projects carrying the tag directly, projects inside a tagged section, and
@@ -255,6 +259,8 @@ export async function getDashboardData(tagId?: string, teamId?: string) {
       },
     },
   });
+
+  await openTaskTree(projects, space);
 
   // When a tag filter is active, narrow the data to anything carrying that tag.
   // A whole project's cards are kept when the project itself, or its section
@@ -421,7 +427,7 @@ export async function getDashboardData(tagId?: string, teamId?: string) {
 // Full project/column/task/storyTask tree for the cross-project timeline view.
 export async function getTimelineData(teamId?: string) {
   const space = await getSpaceContext(teamId);
-  return db.query.projects.findMany({
+  const timeline = await db.query.projects.findMany({
     where: projectScope(space),
     orderBy: (projects) => [asc(projects.name)],
     with: {
@@ -440,6 +446,7 @@ export async function getTimelineData(teamId?: string) {
       },
     },
   });
+  return openTaskTree(timeline, space);
 }
 
 export type TimelineData = Awaited<ReturnType<typeof getTimelineData>>;
@@ -699,6 +706,8 @@ export async function getSectionBoard(sectionId: string, teamId?: string) {
     },
   });
 
+  await openTaskTree(rows, space);
+
   for (const row of rows) {
     // The section board only surfaces todo/inProgress/done lanes, so collapse
     // the two removed keys onto surviving lanes: review folds into In Progress,
@@ -769,6 +778,7 @@ export async function getTaskForSheet(taskId: string, teamId?: string) {
   if (!task || !inSpace) {
     return null;
   }
+  await openTaskTree(task, space);
 
   const projectColumns = await db.query.columns.findMany({
     where: eq(columns.projectId, task.projectId),
@@ -779,6 +789,20 @@ export async function getTaskForSheet(taskId: string, teamId?: string) {
   return { projectId: task.projectId, task, columns: projectColumns };
 }
 
+// Chat titles are stored encrypted beside the plaintext column (AND-SEC-06).
+async function openConversationTitles(
+  rows: { id: string; title: string; titleEnc: string | null; updatedAt: Date }[],
+  userId: string,
+): Promise<RecentConversation[]> {
+  if (rows.length === 0) return [];
+  const cipher = await userCipher(userId);
+  return rows.map((row) => ({
+    id: row.id,
+    updatedAt: row.updatedAt,
+    title: cipher.openText("Conversation", "title", row.titleEnc, row.title) ?? row.title,
+  }));
+}
+
 export type RecentConversation = { id: string; title: string; updatedAt: Date };
 
 // Most recently used chats, for the sidebar. The assistant is personal-space
@@ -786,12 +810,15 @@ export type RecentConversation = { id: string; title: string; updatedAt: Date };
 // callers in a team space should not render it at all.
 export async function getRecentConversations(limit = 8): Promise<RecentConversation[]> {
   const space = await getSpaceContext();
-  return db.query.conversations.findMany({
-    where: eq(conversations.userId, space.uid),
-    orderBy: (conversations) => [desc(conversations.updatedAt)],
-    limit,
-    columns: { id: true, title: true, updatedAt: true },
-  });
+  return openConversationTitles(
+    await db.query.conversations.findMany({
+      where: eq(conversations.userId, space.uid),
+      orderBy: (conversations) => [desc(conversations.updatedAt)],
+      limit,
+      columns: { id: true, title: true, titleEnc: true, updatedAt: true },
+    }),
+    space.uid,
+  );
 }
 
 // Every chat the user owns, for the /chats index. Capped rather than unbounded:
@@ -799,10 +826,13 @@ export async function getRecentConversations(limit = 8): Promise<RecentConversat
 // otherwise ship all of them to the browser.
 export async function getAllConversations(limit = 500): Promise<RecentConversation[]> {
   const space = await getSpaceContext();
-  return db.query.conversations.findMany({
-    where: eq(conversations.userId, space.uid),
-    orderBy: (conversations) => [desc(conversations.updatedAt)],
-    limit,
-    columns: { id: true, title: true, updatedAt: true },
-  });
+  return openConversationTitles(
+    await db.query.conversations.findMany({
+      where: eq(conversations.userId, space.uid),
+      orderBy: (conversations) => [desc(conversations.updatedAt)],
+      limit,
+      columns: { id: true, title: true, titleEnc: true, updatedAt: true },
+    }),
+    space.uid,
+  );
 }

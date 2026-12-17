@@ -13,7 +13,10 @@ import ws from "ws";
 neonConfig.webSocketConstructor = ws;
 neonConfig.poolQueryViaFetch = true;
 
-const MIGRATIONS = [new URL("../drizzle/0015_encrypted_columns.sql", import.meta.url)];
+const MIGRATIONS = [
+  new URL("../drizzle/0015_encrypted_columns.sql", import.meta.url),
+  new URL("../drizzle/0016_chat_text_enc.sql", import.meta.url),
+];
 const ALREADY_EXISTS = new Set(["42P07", "42710", "42P06", "42723", "42701"]);
 
 const statements = [];

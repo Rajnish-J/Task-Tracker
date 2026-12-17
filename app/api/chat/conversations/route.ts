@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { userCipher } from "@/lib/security/cipher";
 import { desc, eq } from "drizzle-orm";
 
 import { auth } from "@/lib/auth";
@@ -18,6 +19,7 @@ export async function GET(req: Request) {
     .select({
       id: conversations.id,
       title: conversations.title,
+      titleEnc: conversations.titleEnc,
       updatedAt: conversations.updatedAt,
     })
     .from(conversations)
@@ -25,5 +27,11 @@ export async function GET(req: Request) {
     .orderBy(desc(conversations.updatedAt))
     .limit(50);
 
-  return NextResponse.json({ conversations: rows });
+  const cipher = await userCipher(session.user.id);
+  return NextResponse.json({
+    conversations: rows.map(({ titleEnc, ...row }) => ({
+      ...row,
+      title: cipher.openText("Conversation", "title", titleEnc, row.title) ?? row.title,
+    })),
+  });
 }

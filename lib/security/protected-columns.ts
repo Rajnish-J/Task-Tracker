@@ -80,6 +80,11 @@ export const PROTECTED: readonly ProtectedColumn[] = [
     typeExpr: `'user'`,
     idExpr: `c."userId"`,
   }),
+  col("ChatMessage", "text", "text", {
+    join: `JOIN "Conversation" c ON c."id" = t."conversationId"`,
+    typeExpr: `'user'`,
+    idExpr: `c."userId"`,
+  }),
 ];
 
 /** Scan list for db:security:verify: every encrypted column. */
