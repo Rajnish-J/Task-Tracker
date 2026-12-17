@@ -74,7 +74,7 @@ export const apiGet = <T>(path: string, query?: Options["query"], signal?: Abort
 export const apiPost = <T>(path: string, body?: unknown) => api<T>(path, { method: "POST", body });
 export const apiPatch = <T>(path: string, body?: unknown) => api<T>(path, { method: "PATCH", body });
 export const apiPut = <T>(path: string, body?: unknown) => api<T>(path, { method: "PUT", body });
-export const apiDelete = <T>(path: string) => api<T>(path, { method: "DELETE" });
+export const apiDelete = <T>(path: string, body?: unknown) => api<T>(path, { method: "DELETE", body });
 
 // A file the server sends as-is (the health export), as text. Errors still arrive as the JSON envelope.
 export async function apiText(path: string, query?: Options["query"]): Promise<string> {

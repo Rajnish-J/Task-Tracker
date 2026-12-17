@@ -95,3 +95,11 @@ export type ReportData = {
   adjustments: (BalanceAdjustment & { accountName?: string })[]; topSpends: TransactionRow[];
 };
 export type ReportsResponse = { range: ReportRange; accountId: string | null; fellBack: boolean; data: ReportData | null; comparison: MonthComparison | null };
+
+// ---- Categories and settings ----
+export type CategoryUsage = { transactions: number; yearMinor: number; budgets: number; rules: number; mappings: number };
+export type CategoryNode = {
+  id: string; kind: CategoryKind; parentId: string | null; name: string; icon: string | null; color: string | null;
+  sortOrder: number; archived: boolean; usage: CategoryUsage;
+};
+export type FinanceSettings = { setupComplete: boolean; defaultAccountId: string | null; weekStartsOn: number };

@@ -29,7 +29,7 @@ export default function FinanceLayout() {
     <FinanceMonthProvider>
     <ModuleTabs
       module="finance"
-      hidden={["setup", "transaction", "months", "months/[month]", "accounts", "account", "budgets", "recurring", "recurring-rule", "reports"]}
+      hidden={["setup", "transaction", "months", "months/[month]", "accounts", "account", "budgets", "recurring", "recurring-rule", "reports", "categories", "settings"]}
       tabs={[
         { name: "index", title: "Overview", icon: Wallet },
         { name: "transactions", title: "Transactions", icon: ArrowLeftRight },
