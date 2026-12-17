@@ -1,5 +1,5 @@
 import { FOOD_BASE_UNIT_VALUES, FOOD_CATEGORY_VALUES, FOOD_DIET_VALUES } from "@/lib/health/constants";
-import type { FoodDetail } from "@/lib/health/data";
+import type { FoodDetail } from "./types";
 import { NUTRIENT_KEYS, NUTRIENTS, type NutrientKey } from "@/lib/health/nutrients";
 import { parseFoodForm, toFieldErrors, type FieldErrors } from "@/lib/health/validation";
 

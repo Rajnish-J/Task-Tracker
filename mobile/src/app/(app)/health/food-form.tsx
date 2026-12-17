@@ -11,7 +11,7 @@ import { ApiError, apiDelete, apiGet, apiPost, api } from "~/lib/api/client";
 import { CORE_NUTRIENTS, DIET_OPTIONS, emptyFood, foodBody, foodFromDetail, MORE_NUTRIENTS, NUTRIENTS, validateFood, type FoodFormValues } from "~/lib/health/foods";
 import { hapticDelete, hapticSave } from "~/lib/ui/haptics";
 import { FOOD_BASE_UNIT_LABELS, FOOD_BASE_UNIT_VALUES, FOOD_CATEGORY_LABELS, FOOD_CATEGORY_VALUES } from "@/lib/health/constants";
-import type { FoodDetail } from "@/lib/health/data";
+import type { FoodDetail } from "~/lib/health/types";
 
 // Create one of your own foods, or correct one (a catalog food is shared, so everyone sees the fix).
 export default function FoodForm() {

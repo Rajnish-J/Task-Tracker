@@ -10,7 +10,7 @@ import { useOverlays } from "~/components/ui/overlays";
 import { apiPost } from "~/lib/api/client";
 import { hapticSave } from "~/lib/ui/haptics";
 import { useTheme } from "~/theme/theme";
-import type { FoodImportPreview } from "@/lib/health/food-import-form";
+import type { FoodImportPreview } from "~/lib/health/types";
 
 // Two steps, as on the web: preview writes nothing; import re-sends the same data with the preview's hash.
 function form(payload: string, hash?: string) {

@@ -10,7 +10,7 @@ import { ErrorState, SkeletonRows } from "~/components/ui/list";
 import { apiGet } from "~/lib/api/client";
 import { nextPage, SCOPE_OPTIONS } from "~/lib/health/foods";
 import { useTheme } from "~/theme/theme";
-import type { FoodCatalogPage } from "@/lib/health/data";
+import type { FoodCatalogPage } from "~/lib/health/types";
 
 // The food catalog plus the user's own foods, a page at a time.
 export default function Foods() {
