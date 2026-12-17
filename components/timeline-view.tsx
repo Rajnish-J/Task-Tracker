@@ -2,10 +2,11 @@ import { HeaderBreadcrumb } from "@/components/header-slots";
 import { TaskDetailsSheet } from "@/components/task-details-sheet";
 import { TimelineBoard } from "@/components/timeline-board";
 import { getTimelineData } from "@/lib/data";
+import { getSpaceContext } from "@/lib/space";
 
 // Server view shared by the personal and team timeline pages.
 export async function TimelineView({ taskId, teamId }: { taskId?: string; teamId?: string }) {
-  const projects = await getTimelineData(teamId);
+  const projects = await getTimelineData(await getSpaceContext(teamId));
 
   // Locate the selected task (and its parent project's columns) across every project.
   const selected = taskId

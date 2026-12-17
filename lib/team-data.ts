@@ -1,13 +1,12 @@
-import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
+import { and, asc, count, desc, eq, ilike, isNull, or } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
-import { getCurrentUser, getCurrentUserId } from "@/lib/auth-session";
 import { getTags } from "@/lib/data";
 import { db } from "@/lib/db";
 import { getTeamPermissionGrid } from "@/lib/db/permissions";
 import { isExemptFromTeamLimit } from "@/lib/db/team-mutations";
 import { TEAM_CREATION_LIMIT } from "@/lib/constants";
-import { notifications, projects, sections, teamMembers, teams } from "@/lib/db/schema";
+import { notifications, projects, sections, teamInvitations, teamMembers, teams, user } from "@/lib/db/schema";
 
 // ---------------------------------------------------------------------------
 // Team reads. Same posture as lib/data.ts: every function resolves the
@@ -24,8 +23,7 @@ export type UserTeam = {
 };
 
 // Teams the user belongs to, for the sidebar space switcher.
-export async function getUserTeams(): Promise<UserTeam[]> {
-  const uid = await getCurrentUserId();
+export async function getUserTeams(uid: string): Promise<UserTeam[]> {
   const rows = await db.query.teamMembers.findMany({
     where: eq(teamMembers.userId, uid),
     columns: { role: true },
@@ -44,8 +42,7 @@ export async function getUserTeams(): Promise<UserTeam[]> {
 }
 
 // Teams overview for /teams, plus whether the user may create another team.
-export async function getTeamsOverview() {
-  const user = await getCurrentUser();
+export async function getTeamsOverview(user: { id: string; email: string }) {
   const [memberships, [{ value: createdCount }]] = await Promise.all([
     db.query.teamMembers.findMany({
       where: eq(teamMembers.userId, user.id),
@@ -115,8 +112,7 @@ function loadTeamSections(teamId: string) {
 
 // Full team detail for the team settings page. Membership-guarded; pending
 // invitations are included only for the owner (members see the roster only).
-export async function getTeam(teamId: string) {
-  const uid = await getCurrentUserId();
+export async function getTeam(teamId: string, uid: string) {
   const membership = await db.query.teamMembers.findFirst({
     where: and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, uid)),
     columns: { role: true },
@@ -158,7 +154,7 @@ export async function getTeam(teamId: string) {
     role === "owner" ? loadMemberPermissions(teamId) : Promise.resolve({} as Record<string, Record<string, string[]>>),
     role === "owner" ? loadTeamProjects(teamId) : Promise.resolve(emptyProjects),
     role === "owner" ? loadTeamSections(teamId) : Promise.resolve(emptySections),
-    getTags(teamId),
+    getTags({ uid, teamId, role }),
   ]);
 
   return {
@@ -201,8 +197,7 @@ export type TeamDetail = Awaited<ReturnType<typeof getTeam>>;
 // Notifications
 // ---------------------------------------------------------------------------
 
-export async function getNotifications(limit = 30) {
-  const uid = await getCurrentUserId();
+export async function getNotifications(uid: string, limit = 30) {
   return db.query.notifications.findMany({
     where: eq(notifications.userId, uid),
     orderBy: [desc(notifications.createdAt)],
@@ -212,8 +207,7 @@ export async function getNotifications(limit = 30) {
 
 export type NotificationRow = Awaited<ReturnType<typeof getNotifications>>[number];
 
-export async function getUnreadNotificationCount(): Promise<number> {
-  const uid = await getCurrentUserId();
+export async function getUnreadNotificationCount(uid: string): Promise<number> {
   const [{ value }] = await db
     .select({ value: count() })
     .from(notifications)
@@ -223,13 +217,66 @@ export async function getUnreadNotificationCount(): Promise<number> {
 
 // Pending invitations addressed to the current user, with live status of the
 // underlying invitation so Accept/Decline buttons only render while actionable.
-export async function getPendingInvitationStatuses(invitationIds: string[]) {
+export async function getPendingInvitationStatuses(invitationIds: string[], uid: string) {
   if (invitationIds.length === 0) return new Map<string, string>();
-  const uid = await getCurrentUserId();
   const rows = await db.query.teamInvitations.findMany({
     where: (teamInvitations, { and, eq, inArray }) =>
       and(inArray(teamInvitations.id, invitationIds), eq(teamInvitations.inviteeId, uid)),
     columns: { id: true, status: true },
   });
   return new Map(rows.map((row) => [row.id, row.status]));
+}
+
+// ---------------------------------------------------------------------------
+// User search for the invite flow. Prefix-matches on name or email. Excludes
+// the caller and, when a team is given, its members and pending invitees.
+// Intentionally exposes registered emails to signed-in users (accepted
+// product decision).
+// ---------------------------------------------------------------------------
+
+export type UserSearchResult = {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+};
+
+export async function searchUsers(
+  uid: string,
+  query: string,
+  excludeTeamId?: string,
+): Promise<UserSearchResult[]> {
+  const term = query.trim().toLowerCase();
+  if (!term) return [];
+
+  // Escape LIKE wildcards so "100%" searches literally.
+  const escaped = term.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+
+  const excludedIds = new Set<string>([uid]);
+  if (excludeTeamId) {
+    const [members, pending] = await Promise.all([
+      db.query.teamMembers.findMany({
+        where: eq(teamMembers.teamId, excludeTeamId),
+        columns: { userId: true },
+      }),
+      db.query.teamInvitations.findMany({
+        where: and(
+          eq(teamInvitations.teamId, excludeTeamId),
+          eq(teamInvitations.status, "pending"),
+        ),
+        columns: { inviteeId: true },
+      }),
+    ]);
+    for (const member of members) excludedIds.add(member.userId);
+    for (const invite of pending) excludedIds.add(invite.inviteeId);
+  }
+
+  const rows = await db.query.user.findMany({
+    where: or(ilike(user.name, `%${escaped}%`), ilike(user.email, `%${escaped}%`)),
+    columns: { id: true, name: true, email: true, image: true },
+    orderBy: (user, { asc }) => [asc(user.email)],
+    limit: 8 + excludedIds.size,
+  });
+
+  return rows.filter((row) => !excludedIds.has(row.id)).slice(0, 8);
 }

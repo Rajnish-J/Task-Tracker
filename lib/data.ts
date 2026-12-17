@@ -15,7 +15,6 @@ import {
   tags,
   tasks,
 } from "@/lib/db/schema";
-import { getSpaceContext } from "@/lib/space";
 
 type Priority = (typeof PRIORITY_VALUES)[number];
 
@@ -45,8 +44,7 @@ function tagScope(space: MutationSpace) {
 export type Tag = { id: string; name: string; color: string };
 
 // All workspace tags, alphabetized for stable pickers and filters.
-export async function getTags(teamId?: string): Promise<Tag[]> {
-  const space = await getSpaceContext(teamId);
+export async function getTags(space: MutationSpace): Promise<Tag[]> {
   return db.query.tags.findMany({
     where: tagScope(space),
     orderBy: (tags) => [asc(tags.name)],
@@ -54,8 +52,7 @@ export async function getTags(teamId?: string): Promise<Tag[]> {
   });
 }
 
-export async function getProjects(teamId?: string) {
-  const space = await getSpaceContext(teamId);
+export async function getProjects(space: MutationSpace) {
   const rows = await db.query.projects.findMany({
     where: projectScope(space),
     orderBy: (projects) => [
@@ -80,8 +77,7 @@ export async function getProjects(teamId?: string) {
   }));
 }
 
-export async function getProjectBoard(projectId: string, teamId?: string) {
-  const space = await getSpaceContext(teamId);
+export async function getProjectBoard(projectId: string, space: MutationSpace) {
   const project = await db.query.projects.findFirst({
     where: and(eq(projects.id, projectId), projectScope(space)),
     with: {
@@ -114,8 +110,7 @@ export async function getProjectBoard(projectId: string, teamId?: string) {
 // Everything carrying a given tag — sections, projects, boards (cards) and tasks
 // (checklist items) — each with the context needed to link back to it from the
 // dashboard.
-export async function getTaggedItems(tagId: string, teamId?: string) {
-  const space = await getSpaceContext(teamId);
+export async function getTaggedItems(tagId: string, space: MutationSpace) {
   const [sectionRows, boards, items] = await Promise.all([
     db.query.sections.findMany({
       where: and(eq(sections.tagId, tagId), sectionScope(space)),
@@ -240,8 +235,7 @@ async function getProjectIdsMatchingTag(tagId: string, space: MutationSpace): Pr
   return matchedProjectIds;
 }
 
-export async function getDashboardData(tagId?: string, teamId?: string) {
-  const space = await getSpaceContext(teamId);
+export async function getDashboardData(tagId: string | undefined, space: MutationSpace) {
   const now = new Date();
   const soonThreshold = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000);
 
@@ -425,8 +419,7 @@ export async function getDashboardData(tagId?: string, teamId?: string) {
 }
 
 // Full project/column/task/storyTask tree for the cross-project timeline view.
-export async function getTimelineData(teamId?: string) {
-  const space = await getSpaceContext(teamId);
+export async function getTimelineData(space: MutationSpace) {
   const timeline = await db.query.projects.findMany({
     where: projectScope(space),
     orderBy: (projects) => [asc(projects.name)],
@@ -496,11 +489,10 @@ function rollupSectionTaskCounts(node: SectionNode): number {
 // Build the section tree plus the list of projects with no section. Recursion is
 // done in JS over a flat fetch — simpler than a recursive CTE and plenty fast at
 // this workspace's scale.
-export async function getSectionsTree(teamId?: string): Promise<{
+export async function getSectionsTree(space: MutationSpace): Promise<{
   tree: SectionNode[];
   ungroupedProjects: SectionProject[];
 }> {
-  const space = await getSpaceContext(teamId);
   const [sectionRows, projectRows] = await Promise.all([
     db.query.sections.findMany({
       where: sectionScope(space),
@@ -668,8 +660,7 @@ export type SectionBoardLane = {
 // in the section's subtree, bucketed into normalized status lanes (columns are
 // per-project and user-editable, so we merge by status key, mirroring the
 // dashboard's approach).
-export async function getSectionBoard(sectionId: string, teamId?: string) {
-  const space = await getSpaceContext(teamId);
+export async function getSectionBoard(sectionId: string, space: MutationSpace) {
   const section = await db.query.sections.findFirst({
     where: and(eq(sections.id, sectionId), sectionScope(space)),
     columns: { id: true, name: true, slug: true, description: true, updatedAt: true },
@@ -757,8 +748,7 @@ export type SectionBoard = Awaited<ReturnType<typeof getSectionBoard>>;
 // Fetch a single task with the full shape the TaskDetailsSheet needs, plus its
 // own project's columns — used when opening a card from an aggregated section
 // board so edits route through the existing per-project task actions.
-export async function getTaskForSheet(taskId: string, teamId?: string) {
-  const space = await getSpaceContext(teamId);
+export async function getTaskForSheet(taskId: string, space: MutationSpace) {
   const task = await db.query.tasks.findFirst({
     where: (tasks, { eq }) => eq(tasks.id, taskId),
     with: {
@@ -808,31 +798,29 @@ export type RecentConversation = { id: string; title: string; updatedAt: Date };
 // Most recently used chats, for the sidebar. The assistant is personal-space
 // only (see lib/ai/tools.ts), so this is scoped by user id and never by team —
 // callers in a team space should not render it at all.
-export async function getRecentConversations(limit = 8): Promise<RecentConversation[]> {
-  const space = await getSpaceContext();
+export async function getRecentConversations(uid: string, limit = 8): Promise<RecentConversation[]> {
   return openConversationTitles(
     await db.query.conversations.findMany({
-      where: eq(conversations.userId, space.uid),
+      where: eq(conversations.userId, uid),
       orderBy: (conversations) => [desc(conversations.updatedAt)],
       limit,
       columns: { id: true, title: true, titleEnc: true, updatedAt: true },
     }),
-    space.uid,
+    uid,
   );
 }
 
 // Every chat the user owns, for the /chats index. Capped rather than unbounded:
 // the page filters client-side, and a user with thousands of chats would
 // otherwise ship all of them to the browser.
-export async function getAllConversations(limit = 500): Promise<RecentConversation[]> {
-  const space = await getSpaceContext();
+export async function getAllConversations(uid: string, limit = 500): Promise<RecentConversation[]> {
   return openConversationTitles(
     await db.query.conversations.findMany({
-      where: eq(conversations.userId, space.uid),
+      where: eq(conversations.userId, uid),
       orderBy: (conversations) => [desc(conversations.updatedAt)],
       limit,
       columns: { id: true, title: true, titleEnc: true, updatedAt: true },
     }),
-    space.uid,
+    uid,
   );
 }

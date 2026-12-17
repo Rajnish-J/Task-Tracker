@@ -24,10 +24,10 @@ export async function ProjectBoardView({
   taskId?: string;
   teamId?: string;
 }) {
-  const [space, project, { tree }] = await Promise.all([
-    getSpaceContext(teamId),
-    getProjectBoard(projectId, teamId),
-    getSectionsTree(teamId),
+  const space = await getSpaceContext(teamId);
+  const [project, { tree }] = await Promise.all([
+    getProjectBoard(projectId, space),
+    getSectionsTree(space),
   ]);
   const sectionOptions = flattenSectionTree(tree);
   const canManageStructure = !space.teamId || space.role === "owner";

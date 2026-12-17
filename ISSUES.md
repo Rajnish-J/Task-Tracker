@@ -15,7 +15,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 2 of 15 (Specs 1–2 merged, Spec 3 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Android App | 3 of 15 (Specs 1–3 merged, Spec 4 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -1041,20 +1041,22 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** a Security tab in the shared settings (`components/settings/`) lists sessions, with Revoke and "Sign out other devices" behind a confirm.
   - **Done when:** it works in all three trackers' settings, at desktop and phone widths.
 
-### Android Spec 4 · Task Tracker API · not on GitHub yet
+### Android Spec 4 · Task Tracker API · [#255](https://github.com/Rajnish-J/Task-Tracker/issues/255) · in review
 
 **Branch:** `feat/android-tasks-api` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** everything the Task Tracker does can be reached through `/api/v1`, in personal and team spaces.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-TAPI-01 · Loaders with an explicit user and space | P0 | AND-API-03 | ⬜ |
-| – | AND-TAPI-02 · Read endpoints | P0 | AND-TAPI-01 | ⬜ |
-| – | AND-TAPI-03 · Write endpoints | P0 | AND-TAPI-01 | ⬜ |
-| – | AND-TAPI-04 · Timeline endpoint | P1 | AND-TAPI-01 | ⬜ |
-| – | AND-TAPI-05 · Teams, invites, permissions and notifications | P0 | AND-TAPI-01 | ⬜ |
-| – | AND-TAPI-06 · Preferences | P0 | AND-API-03 | ⬜ |
-| – | AND-TAPI-07 · Chat on the token | P0 | AND-API-02 | ⬜ |
-| – | AND-TAPI-08 · Permission tests | P0 | AND-TAPI-03 | ⬜ |
+| [#288](https://github.com/Rajnish-J/Task-Tracker/issues/288) | AND-TAPI-01 · Loaders with an explicit user and space | P0 | AND-API-03 | ✅ |
+| [#289](https://github.com/Rajnish-J/Task-Tracker/issues/289) | AND-TAPI-02 · Read endpoints | P0 | AND-TAPI-01 | ✅ |
+| [#290](https://github.com/Rajnish-J/Task-Tracker/issues/290) | AND-TAPI-03 · Write endpoints | P0 | AND-TAPI-01 | ✅ |
+| [#291](https://github.com/Rajnish-J/Task-Tracker/issues/291) | AND-TAPI-04 · Timeline endpoint | P1 | AND-TAPI-01 | ✅ |
+| [#292](https://github.com/Rajnish-J/Task-Tracker/issues/292) | AND-TAPI-05 · Teams, invites, permissions and notifications | P0 | AND-TAPI-01 | ✅ |
+| [#293](https://github.com/Rajnish-J/Task-Tracker/issues/293) | AND-TAPI-06 · Preferences | P0 | AND-API-03 | ✅ |
+| [#294](https://github.com/Rajnish-J/Task-Tracker/issues/294) | AND-TAPI-07 · Chat on the token | P0 | AND-API-02 | ✅ |
+| [#295](https://github.com/Rajnish-J/Task-Tracker/issues/295) | AND-TAPI-08 · Permission tests | P0 | AND-TAPI-03 | ✅ |
+
+**Notes:** all `/api/v1` task routes take an optional `teamId` query (absent means the personal space). Chat needed no code change: its routes already read the bearer token (AND-API-01), and AND-TAPI-07 pins that with tests. `GET /api/v1/users/search?q=&teamId=` finds people to invite (shared with the web via `searchUsers` in `lib/team-data.ts`).
 
 **Details:**
 

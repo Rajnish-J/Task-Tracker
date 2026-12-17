@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { z } from "zod";
+import { ZodError, type z } from "zod";
 
 import { MutationError } from "@/lib/db/mutations";
 import { FinanceValidationError } from "@/lib/finance/errors";
@@ -54,10 +54,19 @@ export function errorResponse(error: unknown): NextResponse<ApiResponse<never>> 
   if (error instanceof MutationError) {
     return NextResponse.json(apiFailure(error.code, error.message), { status: statusForCode(error.code) });
   }
+  // Cores parse their own input, so a bad field arrives here as a ZodError.
+  if (error instanceof ZodError) {
+    return NextResponse.json(apiFailure("invalid", "Check the highlighted fields.", fieldErrorsFromZod(error)), { status: 400 });
+  }
   if (error instanceof FinanceValidationError || error instanceof HealthValidationError) {
     return NextResponse.json(apiFailure(error.code, error.message, { ...error.fieldErrors }), {
       status: statusForCode(error.code),
     });
+  }
+  // next/navigation's notFound(), thrown by the shared loaders and resolveSpace.
+  const digest = (error as { digest?: unknown } | null)?.digest;
+  if (typeof digest === "string" && (digest === "NEXT_NOT_FOUND" || digest.startsWith("NEXT_HTTP_ERROR_FALLBACK;404"))) {
+    return NextResponse.json(apiFailure("not_found", "We couldn't find that."), { status: 404 });
   }
   console.error("[api] unhandled error", error instanceof Error ? error.message : "unknown");
   return NextResponse.json(apiFailure("unknown", "Something went wrong. Please try again."), { status: 500 });

@@ -27,12 +27,12 @@ export async function getGeneralSettingsData() {
 
   const [accounts, notifications] = await Promise.all([
     auth.api.listUserAccounts({ headers: hdrs }).catch(() => []),
-    getNotifications(),
+    getNotifications(session.user.id),
   ]);
   const invitationIds = notifications
     .map((row) => row.payload.invitationId)
     .filter((id): id is string => Boolean(id));
-  const invitationStatuses = await getPendingInvitationStatuses(invitationIds);
+  const invitationStatuses = await getPendingInvitationStatuses(invitationIds, session.user.id);
 
   return {
     user: {
