@@ -20,8 +20,13 @@ export type HealthView = {
 // The window a health page shows, from `?range=` and `?date=` (spec 11
 // HT-FIX-02). Server only: "today" comes from the timezone cookie.
 export async function getHealthView(params: { range?: RawParam; date?: RawParam }): Promise<HealthView> {
+  return resolveHealthView(params, await getHealthToday());
+}
+
+// The same window for a caller that already knows "today" (the mobile API gets
+// it from the X-Timezone header instead of the web's cookie).
+export function resolveHealthView(params: { range?: RawParam; date?: RawParam }, today: string): HealthView {
   const { range } = parseHealthRange(params.range);
-  const today = await getHealthToday();
   const { date: anchor } = parseHealthDate(params.date, today);
   const resolved = resolveHealthRange(range, today, anchor);
   return {
