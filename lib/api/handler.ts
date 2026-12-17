@@ -51,6 +51,8 @@ export function todayForRequest(request: Request): string {
 // Turn anything a handler throws into the envelope. Only messages we wrote
 // reach the client; anything else is logged and answered generically.
 export function errorResponse(error: unknown): NextResponse<ApiResponse<never>> {
+  // A handler may throw a ready-made response (a 429 with Retry-After).
+  if (error instanceof NextResponse) return error as NextResponse<ApiResponse<never>>;
   if (error instanceof MutationError) {
     return NextResponse.json(apiFailure(error.code, error.message), { status: statusForCode(error.code) });
   }
