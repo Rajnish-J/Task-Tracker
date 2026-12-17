@@ -12,14 +12,6 @@ export type GeneralSettingsUser = {
   createdAt: Date | string;
 };
 
-export type SessionRow = {
-  id: string;
-  token: string;
-  userAgent: string | null;
-  ipAddress: string | null;
-  createdAt: Date | string;
-};
-
 export type AccountRow = {
   provider: string;
   createdAt: Date | string;
@@ -33,8 +25,7 @@ export async function getGeneralSettingsData() {
   const session = await getScopedSession(hdrs);
   if (!session) redirect("/login");
 
-  const [sessions, accounts, notifications] = await Promise.all([
-    auth.api.listSessions({ headers: hdrs }).catch(() => []),
+  const [accounts, notifications] = await Promise.all([
     auth.api.listUserAccounts({ headers: hdrs }).catch(() => []),
     getNotifications(),
   ]);
@@ -50,14 +41,6 @@ export async function getGeneralSettingsData() {
       image: session.user.image ?? null,
       createdAt: session.user.createdAt,
     } satisfies GeneralSettingsUser,
-    currentSessionToken: session.session.token,
-    sessions: sessions.map((s) => ({
-      id: s.id,
-      token: s.token,
-      userAgent: s.userAgent ?? null,
-      ipAddress: s.ipAddress ?? null,
-      createdAt: s.createdAt,
-    })) satisfies SessionRow[],
     accounts: accounts.map((a) => ({
       provider: a.providerId,
       createdAt: a.createdAt,

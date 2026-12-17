@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { SecuritySettings } from "@/components/settings/security-settings";
 import { Calendar, Trash2 } from "lucide-react";
 
 import { deleteTag } from "@/app/actions";
@@ -28,15 +29,13 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PRIORITY_OPTIONS } from "@/lib/constants";
 import type { Tag } from "@/lib/data";
-import type { AccountRow, GeneralSettingsUser, SessionRow } from "@/lib/general-settings-data";
+import type { AccountRow, GeneralSettingsUser } from "@/lib/general-settings-data";
 import { cn } from "@/lib/utils";
 import { useTaskDefaults } from "@/hooks/use-task-defaults";
 import { useWeekStartsOn } from "@/hooks/use-week-starts-on";
 
 type SettingsViewProps = {
   user: GeneralSettingsUser;
-  currentSessionToken: string;
-  sessions: SessionRow[];
   accounts: AccountRow[];
   tags: Tag[];
   // Server-rendered notifications card (team invites etc.), slotted in so this
@@ -46,8 +45,6 @@ type SettingsViewProps = {
 
 export function SettingsView({
   user,
-  currentSessionToken,
-  sessions,
   accounts,
   tags,
   notificationsSlot,
@@ -72,7 +69,7 @@ export function SettingsView({
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">Account settings</h1>
             <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-              Manage your profile, connected account, active sessions, and appearance.
+              Manage your profile, connected account, security, and appearance.
             </p>
           </div>
         </div>
@@ -85,12 +82,11 @@ export function SettingsView({
           <TabsTrigger value="tags">Tags</TabsTrigger>
           <TabsTrigger value="appearance">Appearance</TabsTrigger>
           <TabsTrigger value="notifications">Notifications</TabsTrigger>
+          <TabsTrigger value="security">Security</TabsTrigger>
         </TabsList>
         <TabsContent value="general">
           <AccountSettings
             user={user}
-            currentSessionToken={currentSessionToken}
-            sessions={sessions}
             accounts={accounts}
           >
               {/* Task defaults */}
@@ -232,6 +228,10 @@ export function SettingsView({
       <div className="flex flex-col gap-6">
         {notificationsSlot}
       </div>
+        </TabsContent>
+
+        <TabsContent value="security">
+          <SecuritySettings />
         </TabsContent>
       </Tabs>
       </ScrollArea>

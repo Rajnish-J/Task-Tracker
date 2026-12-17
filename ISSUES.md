@@ -15,7 +15,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 1 of 15 (Spec 1 merged, Spec 2 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Android App | 2 of 15 (Specs 1–2 merged, Spec 3 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -994,18 +994,20 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
     - a benchmark for decrypting 20,000 transactions.
   - **Done when:** the tests run in CI, and the scan and benchmark run as scripts.
 
-### Android Spec 3 · Access Control: Row-Level Security & Sessions · not on GitHub yet
+### Android Spec 3 · Access Control: Row-Level Security & Sessions · [#254](https://github.com/Rajnish-J/Task-Tracker/issues/254) · in review
 
 **Branch:** `feat/access-control` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the database itself refuses another user's rows, and each user can see and sign out the devices on their account.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-ACL-01 · App database role and per-request user | P0 | Row-level security with Neon serverless and Drizzle | ⬜ |
-| – | AND-ACL-02 · Route every query through the user context | P0 | AND-ACL-01 | ⬜ |
-| – | AND-ACL-03 · Row-level security policies | P0 | AND-ACL-02 | ⬜ |
-| – | AND-ACL-04 · Cross-user tests | P0 | AND-ACL-03 | ⬜ |
-| – | AND-ACL-05 · Active sessions backend | P0 | AND-API-03 | ⬜ |
-| – | AND-ACL-06 · Active sessions on the web | P1 | AND-ACL-05 | ⬜ |
+| [#282](https://github.com/Rajnish-J/Task-Tracker/issues/282) | AND-ACL-01 · App database role and per-request user | P0 | Row-level security with Neon serverless and Drizzle | ✅ |
+| [#283](https://github.com/Rajnish-J/Task-Tracker/issues/283) | AND-ACL-02 · Route every query through the user context | P0 | AND-ACL-01 | ✅ |
+| [#284](https://github.com/Rajnish-J/Task-Tracker/issues/284) | AND-ACL-03 · Row-level security policies | P0 | AND-ACL-02 | 🟡 code done, not applied |
+| [#285](https://github.com/Rajnish-J/Task-Tracker/issues/285) | AND-ACL-04 · Cross-user tests | P0 | AND-ACL-03 | 🟡 code done, not applied |
+| [#286](https://github.com/Rajnish-J/Task-Tracker/issues/286) | AND-ACL-05 · Active sessions backend | P0 | AND-API-03 | ✅ |
+| [#287](https://github.com/Rajnish-J/Task-Tracker/issues/287) | AND-ACL-06 · Active sessions on the web | P1 | AND-ACL-05 | ✅ |
+
+**To switch it on (HITL, per database):** run `scripts/sql/app-role.sql` as the owner, set `DATABASE_URL` to the new `tasktracker_app` role and `DATABASE_URL_ADMIN` to the owner, then `npm run db:rls` and `npm run db:security:rls`. Until then the app runs unchanged on the owner connection. Roll back with `npm run db:rls:down`.
 
 **Details:**
 
