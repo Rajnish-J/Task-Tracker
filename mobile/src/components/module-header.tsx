@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { SpaceSwitcher } from "~/components/space-switcher";
 import { useAuth } from "~/lib/auth/auth-context";
+import { useUnreadCount } from "~/lib/notifications";
 import { MODULES, moduleFromPath } from "~/lib/modules";
 import { MODULE_ACCENTS } from "~/theme/tokens";
 import { useTheme } from "~/theme/theme";
@@ -17,6 +18,7 @@ export function ModuleHeader() {
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const current = moduleFromPath(pathname);
+  const unread = useUnreadCount();
   const name = state.status === "signedIn" ? state.user.name : "";
 
   return (
@@ -57,6 +59,11 @@ export function ModuleHeader() {
         style={{ width: 36, height: 36, borderRadius: 18, alignItems: "center", justifyContent: "center", backgroundColor: colors.secondary }}
       >
         <Text style={{ color: colors.foreground, fontFamily: font.bold }}>{(name[0] ?? "?").toUpperCase()}</Text>
+        {unread > 0 ? (
+          <View accessibilityLabel={`${unread} unread notifications`} style={{ position: "absolute", top: -2, right: -2, minWidth: 16, height: 16, borderRadius: 8, paddingHorizontal: 3, backgroundColor: colors.destructive, alignItems: "center", justifyContent: "center" }}>
+            <Text style={{ color: "#fff", fontSize: 10, fontFamily: font.bold }}>{unread > 9 ? "9+" : unread}</Text>
+          </View>
+        ) : null}
       </Pressable>
     </View>
     {current === "tasks" ? <SpaceSwitcher /> : null}
