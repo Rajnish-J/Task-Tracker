@@ -31,6 +31,7 @@
     "db:encrypted-columns": "node --env-file=.env scripts/apply-encrypted-columns-schema.mjs",
     "db:encrypt:backfill": "tsx --env-file=.env scripts/backfill-encryption.ts",
     "db:encrypt:verify": "tsx --env-file=.env scripts/verify-encryption.ts",
+    "db:encrypt:cutover": "tsx --env-file=.env scripts/cutover-plaintext.ts",
     "db:finance:verify": "tsx --env-file=.env scripts/verify-finance-schema.ts",
     "db:finance:ledger": "tsx --env-file=.env scripts/check-finance-ledger.ts",
     "db:finance:overview": "tsx --env-file=.env scripts/check-finance-overview.ts",
