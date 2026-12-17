@@ -86,28 +86,7 @@ export function clearKeyCache() {
 const ownerKey = (o: Owner) => `${o.type}:${o.id}`;
 
 async function getStore(): Promise<DataKeyStore> {
-  if (store) return store;
-  const [{ db }, { dataKeys }, { and, eq }] = await Promise.all([
-    import("@/lib/db"),
-    import("@/lib/db/schema"),
-    import("drizzle-orm"),
-  ]);
-  store = {
-    async get(owner) {
-      const [row] = await db
-        .select({ wrappedKey: dataKeys.wrappedKey, kekVersion: dataKeys.kekVersion })
-        .from(dataKeys)
-        .where(and(eq(dataKeys.ownerType, owner.type), eq(dataKeys.ownerId, owner.id)))
-        .limit(1);
-      return row ?? null;
-    },
-    async insertIfAbsent(owner, key) {
-      await db
-        .insert(dataKeys)
-        .values({ ownerType: owner.type, ownerId: owner.id, ...key })
-        .onConflictDoNothing();
-    },
-  };
+  if (!store) store = (await import("./db-store")).dbDataKeyStore;
   return store;
 }
 
