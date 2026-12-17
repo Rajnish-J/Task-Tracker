@@ -1,7 +1,8 @@
 import { z } from "zod";
 
+import { checkActivityConsistency } from "@/lib/health/activity";
 import { addDaysIso, isValidTimeZone, todayIso } from "@/lib/health/dates";
-import { parseFoodForm } from "@/lib/health/validation";
+import { type ActivityLogValues, isoDateSchema, parseFoodForm } from "@/lib/health/validation";
 
 // Health rows come back from the loaders with their sealed `*Enc` columns still
 // attached. The app only needs the opened plain fields, so drop the ciphertext.
@@ -42,4 +43,25 @@ export function parseFoodBody(body: Record<string, unknown>) {
   const parsed = parseFoodForm(raw);
   if (!parsed.success) throw parsed.error;
   return parsed.data;
+}
+
+// `?from=&to=` (inclusive days). `to` defaults to today, `from` to six days
+// before it (the web's default week). Use with `rangeFor`.
+export const dateRangeQuery = z.object({ from: isoDateSchema.optional(), to: isoDateSchema.optional() });
+
+export function rangeFor(query: { from?: string; to?: string }, today: string): { from: string; to: string } {
+  const to = query.to ?? today;
+  const from = query.from ?? addDaysIso(to, -6);
+  return from <= to ? { from, to } : { from: to, to: from };
+}
+
+
+// Rules that don't block an activity save (an unusually fast cadence).
+export function activityWarnings(values: ActivityLogValues): string[] {
+  return checkActivityConsistency({
+    type: values.type,
+    steps: values.steps ?? null,
+    durationMin: values.durationMin ?? null,
+    distanceKm: values.distanceKm ?? null,
+  }).warnings;
 }
