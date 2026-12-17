@@ -4,7 +4,7 @@ Every spec issue and its sub-issues on GitHub, grouped by module.
 Each spec's sub-issues are linked on GitHub, so the spec issue shows their progress.
 
 - **Repository issues:** https://github.com/Rajnish-J/Task-Tracker/issues
-- **Last updated:** 2026-12-16. ✅ means closed.
+- **Last updated:** 2026-12-17. ✅ means closed. ⬜ means not started.
 
 ## Summary
 
@@ -14,6 +14,8 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker | 10 of 10 closed | 61 of 61 | Merged to `main` in [#191](https://github.com/Rajnish-J/Task-Tracker/pull/191) |
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
+| Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
+| Android App | 0 of 15 (not on GitHub yet) | 0 of 102 | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -25,6 +27,7 @@ No issues are open on GitHub. Closing them did not finish the items below.
 - [ ] Real-data import of the two workbooks, compared with the Money Manager balances.
 - [ ] The smaller gaps listed as unchecked under each spec below.
 - [ ] Health time picker: apply migration `0013` (`npm run db:health`) to each database before deploying, then browser QA. See [the section below](#health-time-picker).
+- [ ] Mobile date & time pickers: browser check in Chrome's device mode and on a real phone. See [the section below](#mobile-date--time-pickers).
 
 ## Task Tracker
 
@@ -37,7 +40,7 @@ No spec issues on GitHub yet. The module was built before the spec process and s
 | [#3](https://github.com/Rajnish-J/Task-Tracker/pull/3) | Phase two |
 | [#4](https://github.com/Rajnish-J/Task-Tracker/pull/4) | Chat assistant on Groq, with saved conversations |
 
-The mobile-experience map, **Wayfinder · Task Tracker mobile experience**, has been drafted with 10 decision tickets, but it has not been created on GitHub yet. Add its links here once it is.
+Phone use of the Task Tracker (and of Health and Finance) is now charted as the [Android App](#android-app) effort. It replaces the earlier **Task Tracker mobile experience** map, which was never saved or posted.
 
 ## Health Tracker
 
@@ -226,7 +229,7 @@ No spec or GitHub issue. Built on `feat/health-time-picker`; merged to `main` in
 - Migration `drizzle/0013_health_activity_weight_logged_at.sql` adds a nullable `loggedAt` to `ActivityLog` and `BodyMetric`. Older entries show no time.
 - Editing a water entry still changes only the amount.
 - Follow-up on `fix/health-date-picker`: the date fields have month and year dropdowns. Merged to `main` in [#227](https://github.com/Rajnish-J/Task-Tracker/pull/227).
-- Dashboard charts (`feat/health-dashboard-chart-types`): calories is an area chart, macros a donut and hydration a progress ring. [#228](https://github.com/Rajnish-J/Task-Tracker/pull/228) into `main` is open.
+- Dashboard charts (`feat/health-dashboard-chart-types`): calories is an area chart, macros a donut and hydration a progress ring. Merged to `main` in [#228](https://github.com/Rajnish-J/Task-Tracker/pull/228).
 
 ## Finance Tracker
 
@@ -604,3 +607,937 @@ Spec document: [`spec/finance/spec 13 - finance-validation-and-quality.md`](spec
 | [#186](https://github.com/Rajnish-J/Task-Tracker/issues/186) | FT-VALID-06 · Manual QA matrix and non-functional checks | P1 | ✅ Closed |
 
 **Merged** into `feat/financial-tracker` in [#204](https://github.com/Rajnish-J/Task-Tracker/pull/204).
+
+## Mobile date & time pickers
+
+No spec or GitHub issue. Built on `feat/android-app` and not committed yet; it reaches `main` with the Android App PR.
+
+**Problem.** In Chrome's mobile view and on phones, the date and time pickers broke in four ways:
+- they closed before a value was chosen;
+- the hour, minute and AM/PM columns wouldn't scroll or select;
+- the calendar's month/year dropdown failed;
+- they opened partly off-screen.
+
+**Cause.**
+- Every picker was an anchored Base UI Popover, portalled to `<body>` and opened from inside a modal Dialog or Sheet. The calendar's month/year control was a second portalled Select inside it.
+- Under touch, Base UI skips the scroll lock for touch-opened popups and dismisses them on swipes it reads as outside presses. It also drops item-aligned Select positioning.
+- The anchor sat inside full-height phone dialogs and bottom sheets, with no room for the popup.
+
+**Fix.**
+- `hooks/use-picker-sheet.ts` is true below 768px or on touch-only screens (`(hover: none) and (pointer: coarse)`). Like `useIsMobile`, it is false on the server.
+- `components/ui/picker-surface.tsx` shows a popover on desktop and a bottom sheet on phones. The sheet is a nested Base UI dialog with a max height of 85svh and safe-area padding. The picker lives inside the sheet's own DOM, so the sheet owns focus, scrolling and dismissal.
+- These pickers now open through it:
+  - `components/ui/date-picker.tsx`;
+  - `components/ui/time-picker.tsx`;
+  - the health header's day picker (`components/health/health-range-filter.tsx`).
+- Their props are unchanged, so every form keeps working:
+  - health: water, meal, activity, weight;
+  - finance: transaction, transfer, account, reconcile, setup, filters;
+  - tasks: create, details, card, project form.
+- Time columns on phones have 44px targets and a taller column that snaps to each value (`snap-y snap-mandatory`, `touch-pan-y`).
+- The calendar on phones has bigger day cells. Its month/year dropdowns are a styled native `<select>`, so the phone opens its own option list. Desktop keeps the app's Select.
+- The Android app never uses a web picker: dates and times use Android's system dialogs (AND-UI-01).
+
+**Checks.** `npx tsc --noEmit` and eslint pass. `npm test` has 933 passed and 1 failed. The failure is `lib/finance/__tests__/ownership.test.ts` › "resolves the user from the session in every action that writes". That test only reads `app/finance-actions.ts`, which is identical to `main`; its regex finds no `async function ruleAction` in that file.
+
+**Gaps (do later):**
+
+- [ ] Browser check, signed in, in Chrome's device mode (Pixel 7 and 360px) and on a real phone:
+  - every form listed above;
+  - the month/year jump;
+  - the no-future-time rule on today;
+  - the sheet's close button and backdrop;
+  - popovers still at desktop width.
+- [ ] The `ownership.test.ts` failure above: check it on CI, and if it's line endings, make the test's regex accept `\r\n`.
+
+## Android App
+
+**Labels.** Every spec issue and sub-issue gets `android-app`, plus `priority: P0` (needed for v1) or `priority: P1` (can follow). The wayfinder map and its tickets carry only `wayfinder:*` labels. None of this is on GitHub yet; ids such as `AND-API-01` will be the start of each sub-issue's title.
+
+**Branches.** `feat/android-app` (from `main`) is the base. Each spec is built on its own branch from `feat/android-app` and merged back by PR. Once all fifteen are in, one PR takes `feat/android-app` to `main`.
+
+**Build order:**
+1. Spec 1.
+2. Spec 2, then Spec 3.
+3. Specs 4–6.
+4. Spec 8, then Spec 9.
+5. Specs 10–14, in any order.
+6. Spec 15.
+
+Spec 7 can start once Spec 1 is merged, alongside steps 2 and 3.
+
+| Spec | Branch | Sub-issues |
+| --- | --- | --- |
+| 1 · Mobile API Foundation | `feat/android-api-foundation` | 6 |
+| 2 · Data Encryption at Rest | `feat/data-encryption` | 9 |
+| 3 · Access Control: Row-Level Security & Sessions | `feat/access-control` | 6 |
+| 4 · Task Tracker API | `feat/android-tasks-api` | 8 |
+| 5 · Health API | `feat/android-health-api` | 8 |
+| 6 · Finance API | `feat/android-finance-api` | 8 |
+| 7 · Expo App Foundation | `feat/android-app-foundation` | 7 |
+| 8 · Sign-in & App Shell | `feat/android-auth-and-shell` | 8 |
+| 9 · Mobile UI Kit | `feat/android-ui-kit` | 6 |
+| 10 · Tasks Screens | `feat/android-tasks-screens` | 7 |
+| 11 · Health Screens | `feat/android-health-screens` | 7 |
+| 12 · Finance Screens | `feat/android-finance-screens` | 9 |
+| 13 · AI Chat | `feat/android-chat` | 3 |
+| 14 · Local Reminders | `feat/android-reminders` | 5 |
+| 15 · Release & Quality | `feat/android-release-and-quality` | 5 |
+
+### Android App: wayfinder map · not on GitHub yet
+
+When posted, this becomes one issue labelled `wayfinder:map`. Each ticket below becomes a child issue with its `wayfinder:<type>` label. The decided ones are closed, with their resolution as a comment.
+
+**Destination.** An approved Android spec set (this section), ready to post as GitHub issues. Any frontier sub-issue can then be built on its own branch from `feat/android-app` without asking a product question. The app is a full Android client for all three trackers: a new frontend on the existing backend and database, with users' sensitive data encrypted at rest.
+
+**Notes:**
+
+- **Domain:** an Expo app in `mobile/` that talks to the existing Next.js app on Vercel through a new `/api/v1`. The web keeps its server actions, and both call the same `*Core` functions and queries.
+- **Skills to consult:**
+  - grilling and domain-modeling for decision tickets;
+  - `frontend-design` for screens;
+  - `dataviz` for charts, KPI tiles and meters.
+- **Standing preferences:**
+  - Don't commit or post issues until asked.
+  - Amounts are paise, and dates are local calendar dates. "Today" comes from the user's timezone.
+  - On the web, every scroll region uses `components/ui/scroll-area.tsx`. The app uses React Native's `ScrollView` and `FlashList`.
+- **Limits to keep in mind:**
+  - AI chat content still goes to Groq to be answered. Encryption at rest doesn't change that.
+  - The app's offline cache sits in Android's app-private storage, unencrypted (see "Extra protections"), and is wiped on sign-out.
+
+**Decisions so far** (made while charting, 2026-12-17):
+
+| Ticket | Kind | Question | Resolution |
+| --- | --- | --- | --- |
+| App technology | grilling | Which technology for the Android frontend? | Expo (React Native, TypeScript, Expo Router), in `mobile/` in this repo. It shares the pure Zod schemas and helpers in `lib/` |
+| Same backend | grilling | How does the app reach the backend? | The Next app stays the only backend and database. A new `/api/v1` JSON API wraps the existing cores; the web keeps its server actions |
+| Offline | grilling | Must the app work offline? | Writes need a connection. Reads are cached on the device, so viewed screens stay readable offline. No offline writes |
+| v1 scope | grilling | Which heavier web features are in v1? | Full parity: teams, AI chat, finance Excel import and export, and the task timeline are all in |
+| Notifications | grilling | Push notifications? | Local, on-device reminders only. No server push |
+| Release channel | grilling | How is the app installed? | An APK built by EAS and sideloaded from an install link. No Play Store |
+| Look | grilling | How should the app look? | Mirror the web: its colour tokens, light and dark themes, module accents (indigo tasks, emerald health, amber finance) and lucide icons, with bottom tabs on phones |
+| Date and time input | grilling | How are dates and times picked? | Android's system pickers only, never a custom JS picker. The web pickers are fixed for touch (see [Mobile date & time pickers](#mobile-date--time-pickers)) |
+| Protecting user data | grilling | Hash the data, encrypt it, or only restrict access? | Encrypt: per-user, server-side envelope encryption. AES-256-GCM, with one key per user and per team, wrapped by a master key kept outside the database. Hashed data can't be shown back, and end-to-end encryption would break server totals, reports, chat, import and export |
+| What is encrypted | grilling | Which data is encrypted? | Finance amounts and balances, finance text, health personal data, task titles and descriptions, story tasks, and chat messages and titles |
+| Extra protections | grilling | Which extra protections? | Postgres row-level security, and an active-sessions list with revoke. No app lock, and no encrypted on-device cache |
+| Security order | grilling | When is the security work built? | Right after the API foundation and before the module APIs, so those APIs wrap code that already encrypts |
+
+#### Open: the frontier
+
+All ten are open and unclaimed, and all but the last are unblocked. Each has a recommended default that the specs below follow, so no sub-issue waits on wording.
+
+| Ticket | Type | Blocked by | Blocks |
+| --- | --- | --- | --- |
+| Better Auth sign-in from the Expo app | research | — | AND-API-01, AND-SHELL-01, AND-SHELL-02 |
+| Sharing `lib/` code with the Expo app | research | — | AND-API-04, AND-APP-02 |
+| Master key storage: Vercel env or cloud KMS | research | — | AND-SEC-01, AND-SEC-07 |
+| Row-level security with Neon serverless and Drizzle | research | — | AND-ACL-01 |
+| React Native charts library | research | — | AND-UI-05 |
+| Streaming chat on React Native | research | — | AND-CHAT-02 |
+| API versioning for sideloaded APKs | grilling | — | AND-API-03, AND-APP-07, AND-REL-03 |
+| Reminder set for v1 | grilling | — | AND-REM-02 to AND-REM-05 |
+| Android look and feel | prototype (HITL) | — | AND-SHELL-03, AND-TASK-03, AND-HEALTH-02, AND-FIN-02 |
+| Google OAuth client and EAS project | task (HITL) | Better Auth sign-in from the Expo app | AND-SHELL-02, AND-REL-01, AND-REL-02 |
+
+##### Better Auth sign-in from the Expo app
+
+- **Label:** `wayfinder:research` (AFK).
+- **Question:** How does the Expo app sign in to the existing better-auth server? Today `lib/auth.ts` has email/password and Google, with no plugins.
+  - Compare the `@better-auth/expo` server plugin plus `expoClient` with the `bearer()` plugin.
+  - Cover: token storage (SecureStore); Google sign-in through the system browser and the `tasktracker://` scheme; session refresh; `trustedOrigins`.
+  - Work out what `proxy.ts` and the session helpers need so a request with a token resolves the same user as a cookie. The helpers are `lib/auth-session.ts`, `lib/finance/session.ts`, `lib/health/session.ts` and `lib/space.ts`.
+- **Recommended default:** `@better-auth/expo` on the server and `expoClient` with SecureStore in the app. Google signs in through the system browser and the app scheme.
+
+##### Sharing `lib/` code with the Expo app
+
+- **Label:** `wayfinder:research` (AFK).
+- **Question:** How does `mobile/` import the pure modules in `lib/` without pulling in `db`, `next/*` or Node-only code? Those modules are the Zod schemas in `lib/finance/schemas.ts` and `lib/health/validation.ts`, plus money, dates and constants.
+  - Options: Metro `watchFolders` with TS paths, an npm workspace package, or copies.
+  - Constraints: the root has both `package-lock.json` and `bun.lock`; the root `tsconfig.json` includes `**/*.ts`; some `lib/` files import the database.
+- **Recommended default:** Metro `watchFolders`, an allowlist barrel (`mobile/src/shared.ts`), and a lint rule that fails on `db` or `next/*` imports.
+
+##### Master key storage: Vercel env or cloud KMS
+
+- **Label:** `wayfinder:research` (AFK).
+- **Question:** Where does the master key live, and how is it rotated? It wraps every user's and team's data key.
+  - Option 1: versioned keys in Vercel env vars: `DATA_ENCRYPTION_KEYS`, a JSON map of version to base64 key, plus `DATA_ENCRYPTION_KEY_CURRENT`.
+  - Option 2: a cloud KMS (AWS KMS or Google Cloud KMS).
+  - Compare: cost; latency per unwrap (cacheable per request); blast radius if the Vercel env leaks; rotation; local development and CI.
+- **Recommended default:** versioned keys in Vercel env, separate per environment. A KMS stays a later upgrade behind the same `unwrapKey` function.
+
+##### Row-level security with Neon serverless and Drizzle
+
+- **Label:** `wayfinder:research` (AFK).
+- **Question:** Can every request run its queries under a per-request user context that Postgres row-level security reads, with the current driver? `lib/db/index.ts` uses the `@neondatabase/serverless` Pool over WebSockets with `poolQueryViaFetch` and `drizzle-orm/neon-serverless`. Check:
+  - transaction-scoped `set_config('app.user_id', …, true)`;
+  - the cost of wrapping each request in a transaction;
+  - a Neon role without `BYPASSRLS` that doesn't own the tables;
+  - `FORCE ROW LEVEL SECURITY`;
+  - how better-auth's own tables and the migration scripts connect.
+- **Recommended default:**
+  - a non-owner app role for `DATABASE_URL`;
+  - `DATABASE_URL_ADMIN` for migrations and auth;
+  - `FORCE ROW LEVEL SECURITY`;
+  - a `withUserDb(uid, fn)` transaction that sets the user first.
+
+##### React Native charts library
+
+- **Label:** `wayfinder:research` (AFK).
+- **Question:** Which chart library draws the web's charts on Android? The charts are:
+  - area (calories);
+  - bars (income vs expense);
+  - lines (balance, weight);
+  - donut (macros);
+  - progress ring (hydration);
+  - sparkline (accounts).
+
+  Compare victory-native (Skia), react-native-gifted-charts and others on Expo support, the New Architecture, dark mode, touch tooltips, accessibility and bundle size.
+- **Recommended default:** victory-native.
+
+##### Streaming chat on React Native
+
+- **Label:** `wayfinder:research` (AFK).
+- **Question:** How does the app consume the existing SSE chat stream? The stream comes from `app/api/chat/route.ts`, with events `meta`, `selection`, `text`, `tool`, `error` and `done`. Compare `expo/fetch` streaming, `react-native-sse` and XHR progress on Android support, cancelling, background and foreground, and reconnecting.
+- **Recommended default:** `expo/fetch` with a ReadableStream reader.
+
+##### API versioning for sideloaded APKs
+
+- **Label:** `wayfinder:grilling`.
+- **Question:** Sideloaded APKs don't update themselves, so old app versions keep calling the API. How do API changes stay safe? Candidates: additive-only changes under `/api/v1`, a `/api/v2` for breaking changes, and a minimum app version the server can raise.
+- **Recommended default:** `/api/v1` with additive changes only. `GET /api/v1/meta` returns `apiVersion` and `minAppVersion`. An app older than `minAppVersion` shows an Update screen that links the latest APK.
+
+##### Reminder set for v1
+
+- **Label:** `wayfinder:grilling`.
+- **Question:** Which local reminders ship, at what times, and with what defaults? The candidates are task due dates, recurring payments due, drinking water and a daily log nudge. Should there be quiet hours? Are reminders on by default or opt-in?
+- **Recommended default:**
+  - task due: 09:00 on the due day, on;
+  - recurring payment due: 09:00 on its day, on;
+  - water: every 2 hours from 09:00 to 21:00, off (opt-in);
+  - no daily nudge.
+
+##### Android look and feel
+
+- **Label:** `wayfinder:prototype` (HITL).
+- **Question:** How do the three trackers sit in one phone app?
+  - Where does the module switcher go?
+  - Which bottom tabs does each module get?
+  - Where does Add live?
+  - How does the task board work on a narrow screen: a column pager, a list, or drag?
+
+  Produce a clickable prototype of the shell, the task board, the health dashboard and the finance overview, in light and dark, and link it from this ticket.
+- **Recommended default:**
+  - per-module bottom tabs: four, plus More;
+  - the module switcher in the header's profile menu;
+  - an Add floating button;
+  - the board as a swipeable column pager, with a "Move to" sheet.
+
+##### Google OAuth client and EAS project
+
+- **Label:** `wayfinder:task` (HITL). It is blocked by "Better Auth sign-in from the Expo app".
+- **Checklist for the human:**
+  - [ ] Create an Expo account and an EAS project for `mobile/`.
+  - [ ] Confirm the package id (default `com.rajnishj.tasktracker`) and the app name (default "Task Tracker").
+  - [ ] Get the signing SHA-1 from EAS, and create an Android OAuth client in Google Cloud for that package.
+  - [ ] Add the app's redirect (`tasktracker://`) to better-auth's trusted origins (AND-API-01), and record where each secret lives.
+
+#### Not yet specified
+
+- Performance on low-end phones: list sizes, payload sizes and startup time. Revisit after the first screens ship.
+- Size and eviction rules for the offline cache.
+- Crash and error reporting in the app: none, or Sentry.
+- Tablet and foldable layouts.
+- What to do if decrypt-and-sum (AND-SEC-03) gets slow past about 50k transactions, for example encrypted monthly snapshots.
+- Search over encrypted text beyond decrypt-then-filter, for example blind-index tokens.
+
+#### Out of scope
+
+- iOS. Expo could build it, but this effort is Android only.
+- Offline writes and sync (see "Offline").
+- Server push (see "Notifications").
+- A Google Play listing (see "Release channel").
+- Health Connect or Google Fit sync. A native app makes Health Connect possible, so it's a good next effort.
+- Home-screen widgets, app shortcuts and Wear OS.
+- A web PWA.
+- End-to-end encryption (see "Protecting user data").
+- An Android app lock, and encrypting the on-device cache (see "Extra protections").
+- Encrypting category, project, section and column names, the food catalog, or nutrition, water and activity numbers (see "What is encrypted").
+
+### Android Spec 1 · Mobile API Foundation · not on GitHub yet
+
+**Branch:** `feat/android-api-foundation` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the backend accepts the app, with token sign-in, a versioned JSON API with one response shape, and CI that runs on this branch.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-API-01 · Token sign-in for native clients | P0 | Better Auth sign-in from the Expo app | ⬜ |
+| – | AND-API-02 · API auth in `proxy.ts` and the route helpers | P0 | AND-API-01 | ⬜ |
+| – | AND-API-03 · `/api/v1` route kit | P0 | API versioning for sideloaded APKs | ⬜ |
+| – | AND-API-04 · Client-safe contracts | P0 | Sharing `lib/` code with the Expo app | ⬜ |
+| – | AND-API-05 · Repo and CI wiring | P0 | — | ⬜ |
+| – | AND-API-06 · Route kit tests | P0 | AND-API-03 | ⬜ |
+
+**Details:**
+
+- **AND-API-01**
+  - **Scope:** add the chosen better-auth plugin and the app scheme's `trustedOrigins` to `lib/auth.ts`. The session helpers resolve a user from `Authorization: Bearer` the same way as from the cookie.
+  - **Done when:** signing in from a test client returns a token, and with that token `/api/v1/me` returns the same user as the web cookie. A revoked or expired token gets 401.
+- **AND-API-02**
+  - **Scope:**
+    - `proxy.ts` lets `/api/v1/*`, `/api/chat*` and `/api/health/foods/search` through without the cookie redirect;
+    - a `getApiUser(request)` helper returns the user or a JSON 401;
+    - the existing chat and food-search routes accept the token.
+  - **Done when:** no API path ever redirects to `/login`, and the web's cookie flow is unchanged.
+- **AND-API-03**
+  - **Scope:** `lib/api/` with a handler wrapper that does:
+    - auth;
+    - Zod parsing of the query and body;
+    - one envelope, the same shape the server actions return: `{ ok: true, data }` or `{ ok: false, code, message, fieldErrors }`;
+    - mapping of `MutationError`, finance and health errors to status codes;
+    - `X-Timezone` to "today", in place of the `health-tz` cookie read by `lib/health/today.ts` and `lib/finance/today.ts`;
+    - request size limits.
+
+    Also `GET /api/v1/meta` (`apiVersion`, `minAppVersion`) and `GET /api/v1/me`.
+  - **Done when:** each later endpoint is a few lines on top of the kit, and its error codes and messages match the web.
+- **AND-API-04**
+  - **Scope:** move the task and team Zod schemas out of `lib/db/mutations.ts` and `lib/db/team-mutations.ts` into pure files, and add API response types under `lib/api/contracts/`. None of them imports `db` or `next/*`.
+  - **Done when:** the web still builds, and the contracts import cleanly into a plain TypeScript project.
+- **AND-API-05**
+  - **Scope:** exclude `mobile/` from the root `tsconfig.json`, `eslint.config.mjs` and `vitest.config.ts`, and add `feat/android-app` to the pull-request branches in `.github/workflows/ci.yml`.
+  - **Done when:** CI runs on PRs into `feat/android-app`, and a file in `mobile/` can't break the web build.
+- **AND-API-06**
+  - **Scope:** Vitest tests for the kit:
+    - a missing or bad token gets 401;
+    - the envelope shape;
+    - the error mapping;
+    - timezone parsing;
+    - `/meta`.
+  - **Done when:** the tests run in `npm test` and in CI.
+
+### Android Spec 2 · Data Encryption at Rest · not on GitHub yet
+
+**Branch:** `feat/data-encryption` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** sensitive data is stored encrypted under a key per user (or per team).
+- A database dump, a backup or the Neon console shows only ciphertext.
+- The server decrypts only for the owner, after the access check.
+- Every feature keeps working.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-SEC-01 · Crypto core and key hierarchy | P0 | Master key storage: Vercel env or cloud KMS | ⬜ |
+| – | AND-SEC-02 · Encrypted columns and migration pattern | P0 | AND-SEC-01 | ⬜ |
+| – | AND-SEC-03 · Encrypt finance amounts and balances | P0 | AND-SEC-02 | ⬜ |
+| – | AND-SEC-04 · Encrypt finance text | P0 | AND-SEC-02 | ⬜ |
+| – | AND-SEC-05 · Encrypt health personal data | P0 | AND-SEC-02 | ⬜ |
+| – | AND-SEC-06 · Encrypt tasks and chat | P0 | AND-SEC-02 | ⬜ |
+| – | AND-SEC-07 · Key lifecycle: crypto-shred and rotation | P0 | AND-SEC-01 | ⬜ |
+| – | AND-SEC-08 · Cutover and plaintext cleanup (HITL) | P0 | AND-SEC-03, AND-SEC-04, AND-SEC-05, AND-SEC-06 | ⬜ |
+| – | AND-SEC-09 · Security tests | P0 | AND-SEC-01 | ⬜ |
+
+**Details:**
+
+- **AND-SEC-01**
+  - **Scope:** `lib/security/crypto.ts`, with:
+    - AES-256-GCM (Node `crypto`) and a random 96-bit IV;
+    - a versioned envelope with the `enc1:` prefix;
+    - AAD = owner id + `table.column`, so ciphertext can't be moved to another owner or column.
+
+    A new `DataKey` table holds one random data key per owner, wrapped by the master key. Its columns are ownerType (`user` or `team`), ownerId, wrappedKey, kekVersion and createdAt. A key is created on the owner's first write and cached per request. Helpers: `encryptField`, `decryptField`, `encryptNumber`, `decryptNumber`, and `blindIndex` (HMAC-SHA256 with a per-owner key, for equality lookups).
+  - **Done when:** plaintext and keys are never logged, and a wrong owner or edited ciphertext fails to decrypt.
+- **AND-SEC-02**
+  - **Scope:**
+    - Migration `drizzle/0014_*` adds an encrypted text column next to each protected column, plus a blind-index column where a lookup needs one.
+    - The cores write both columns. Reads prefer the encrypted value and fall back to plaintext.
+    - `npm run db:encrypt:backfill` encrypts existing rows in resumable batches, per owner.
+    - `npm run db:encrypt:verify` checks that every row round-trips to its plaintext.
+  - **Done when:** both scripts are idempotent and have run on each database.
+- **AND-SEC-03**
+  - **Scope:** transaction amounts, account opening balances, budgets and recurring rule amounts.
+    - The SQL `SUM`s in `lib/finance/ledger-queries.ts`, `budget-queries.ts`, `report-queries.ts`, `transaction-queries.ts` and `category-queries.ts` become app-side totals. These feed the existing pure builders, such as `lib/finance/ledger.ts`.
+    - The database's amount checks move into `lib/finance/rules.ts`.
+    - Possible-duplicate detection and recurring suggestions compare decrypted amounts in memory.
+  - **Done when:** every `npm run db:finance:*` check passes with unchanged results, and the Overview renders in ≤ 300 ms of server time with 20,000 transactions.
+- **AND-SEC-04**
+  - **Scope:** transaction and recurring rule descriptions, account names, import batch file names and stored row errors.
+    - Account-name uniqueness moves to a blind index of the normalised name.
+    - The import fingerprint becomes a per-user HMAC, because a plain sha256 of a date and an amount can be guessed.
+    - Transaction search decrypts the user's filtered rows and matches in memory.
+    - The Excel and CSV exports decrypt for the owner.
+  - **Done when:** search, duplicate-name errors, re-import detection and exports all behave as before.
+- **AND-SEC-05**
+  - **Scope:**
+    - on the health profile: date of birth, height, current weight and target weight;
+    - on body metrics: weight, body fat, waist, chest and hip;
+    - the notes on meals, activities and weigh-ins.
+
+    Weight charts and trends are computed after decrypting. The target calculation reads decrypted values, and the health export decrypts.
+  - **Done when:** onboarding, targets, the weight page and the dashboard show the same numbers as before.
+- **AND-SEC-06**
+  - **Scope:** task titles and descriptions, story task titles, chat messages and conversation titles.
+    - Team-owned rows use the team's key; personal rows use the user's.
+    - The AI tools (`lib/ai/tools.ts`), the timeline and any title search or sort decrypt only after the existing space and permission checks.
+  - **Done when:** boards, the timeline, chat history and the AI tools behave as before, in personal and team spaces.
+- **AND-SEC-07**
+  - **Scope:**
+    - Deleting an account deletes its `DataKey`, and deleting a team deletes the team's. Any copy of those rows, backups included, can then never be decrypted.
+    - `npm run db:keys:rotate` re-wraps every data key under a new master-key version, without touching the data.
+    - A runbook covers setting the keys in Vercel (production and preview) and in `.env` for development.
+  - **Done when:** rotation leaves every row readable, and a deleted user's ciphertext fails to decrypt.
+- **AND-SEC-08** (HITL)
+  - **Scope:** on each database, once `db:encrypt:verify` passes, a migration drops the plaintext columns and the reads lose their fallback. Neon's point-in-time history and any older branches still hold plaintext until their retention passes, so:
+    - shorten the history window or wait it out;
+    - delete stale branches;
+    - record the date here.
+  - **Done when:** no plaintext copy of a protected column can be reached, and the date is recorded.
+- **AND-SEC-09**
+  - **Scope:**
+    - unit tests for the crypto core: round trip, tampering, wrong owner, wrong column, key rotation and blind index, at ≥ 95% line coverage in the gate;
+    - `npm run db:security:verify` scans every protected column and fails on any value without the `enc1:` prefix;
+    - a benchmark for decrypting 20,000 transactions.
+  - **Done when:** the tests run in CI, and the scan and benchmark run as scripts.
+
+### Android Spec 3 · Access Control: Row-Level Security & Sessions · not on GitHub yet
+
+**Branch:** `feat/access-control` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the database itself refuses another user's rows, and each user can see and sign out the devices on their account.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-ACL-01 · App database role and per-request user | P0 | Row-level security with Neon serverless and Drizzle | ⬜ |
+| – | AND-ACL-02 · Route every query through the user context | P0 | AND-ACL-01 | ⬜ |
+| – | AND-ACL-03 · Row-level security policies | P0 | AND-ACL-02 | ⬜ |
+| – | AND-ACL-04 · Cross-user tests | P0 | AND-ACL-03 | ⬜ |
+| – | AND-ACL-05 · Active sessions backend | P0 | AND-API-03 | ⬜ |
+| – | AND-ACL-06 · Active sessions on the web | P1 | AND-ACL-05 | ⬜ |
+
+**Details:**
+
+- **AND-ACL-01**
+  - **Scope:**
+    - `DATABASE_URL` connects as a Postgres role for the app that doesn't own the tables and lacks `BYPASSRLS`;
+    - an admin URL, `DATABASE_URL_ADMIN`, serves migrations, scripts and better-auth's tables;
+    - a `withUserDb(uid, fn)` helper opens a transaction and sets `app.user_id` before running `fn`.
+  - **Done when:** the web runs on the new role in development with no change in behaviour.
+- **AND-ACL-02**
+  - **Scope:** the task, team, health, finance, chat and preferences loaders and cores, and the auto-recurring run, all run inside `withUserDb`.
+  - **Done when:** no query on a protected table runs outside it, enforced by a check in the tests.
+- **AND-ACL-03**
+  - **Scope:** `ENABLE` and `FORCE ROW LEVEL SECURITY` on every user-owned table:
+    - personal, finance and health tables are owner-only;
+    - team rows are readable by team members, through `teamMembers`;
+    - the food catalog's global rows are readable by everyone, and custom foods are owner-only;
+    - `DataKey` rows are readable by their owner, and team keys by the team's members.
+  - **Done when:** the policies ship in a migration with a down path.
+- **AND-ACL-04**
+  - **Scope:** `npm run db:security:rls` creates two users. Table by table, it checks that ids belonging to one user return nothing to the other, and that the other's writes to them fail, inside and outside teams.
+  - **Done when:** it passes on the dev database.
+- **AND-ACL-05**
+  - **Scope:** better-auth's `listSessions`, `revokeSession` and `revokeOtherSessions`, exposed two ways:
+    - as server actions;
+    - as `GET /api/v1/sessions`, `DELETE /api/v1/sessions/:id` and `POST /api/v1/sessions/revoke-others`.
+
+    Each session shows a device label from its user agent, marks "this device", and shows when it was last active.
+  - **Done when:** revoking a session signs that device out on its next request.
+- **AND-ACL-06**
+  - **Scope:** a Security tab in the shared settings (`components/settings/`) lists sessions, with Revoke and "Sign out other devices" behind a confirm.
+  - **Done when:** it works in all three trackers' settings, at desktop and phone widths.
+
+### Android Spec 4 · Task Tracker API · not on GitHub yet
+
+**Branch:** `feat/android-tasks-api` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** everything the Task Tracker does can be reached through `/api/v1`, in personal and team spaces.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-TAPI-01 · Loaders with an explicit user and space | P0 | AND-API-03 | ⬜ |
+| – | AND-TAPI-02 · Read endpoints | P0 | AND-TAPI-01 | ⬜ |
+| – | AND-TAPI-03 · Write endpoints | P0 | AND-TAPI-01 | ⬜ |
+| – | AND-TAPI-04 · Timeline endpoint | P1 | AND-TAPI-01 | ⬜ |
+| – | AND-TAPI-05 · Teams, invites, permissions and notifications | P0 | AND-TAPI-01 | ⬜ |
+| – | AND-TAPI-06 · Preferences | P0 | AND-API-03 | ⬜ |
+| – | AND-TAPI-07 · Chat on the token | P0 | AND-API-02 | ⬜ |
+| – | AND-TAPI-08 · Permission tests | P0 | AND-TAPI-03 | ⬜ |
+
+**Details:**
+
+- **AND-TAPI-01**
+  - **Scope:** the loaders in `lib/data.ts` and `lib/team-data.ts` take `{ uid, teamId }` instead of reading the session through `getSpaceContext`. The web pages pass in the session's values.
+  - **Done when:** the web behaves the same, and the API can call every loader.
+- **AND-TAPI-02**
+  - **Scope:** the sections tree, projects, the project board, the section board, task detail with story tasks, tags and dashboard data.
+  - **Done when:** each returns what the matching web page shows, in personal and team spaces.
+- **AND-TAPI-03**
+  - **Scope:** create, update and delete for sections, projects, columns, tasks, story tasks and tags, plus move task and the batch story-task update. Each wraps its core in `lib/db/mutations.ts`.
+  - **Done when:** the team permission rules in `lib/db/permissions.ts` apply as on the web.
+- **AND-TAPI-04**
+  - **Scope:** `getTimelineData` for a space and a date range.
+  - **Done when:** it matches the web timeline.
+- **AND-TAPI-05**
+  - **Scope:**
+    - teams: list, detail, create;
+    - members: invite, respond, remove;
+    - permissions: grant, revoke;
+    - notifications: list, mark read, mark all read, unread count.
+  - **Done when:** each matches its server action in `app/team-actions.ts` and `app/team-permission-actions.ts`.
+- **AND-TAPI-06**
+  - **Scope:** `GET` and `PATCH /api/v1/preferences`, through `mergePreferences` (`lib/preferences-store.ts`) and `preferencesPatchSchema` (`lib/preferences.ts`).
+  - **Done when:** a change made in the app shows on the web, and the other way round.
+- **AND-TAPI-07**
+  - **Scope:** `/api/chat`, `/api/chat/status` and `/api/chat/conversations*` accept the app's token, with unchanged shapes.
+  - **Done when:** a token client can stream a reply, and list, rename and delete conversations.
+- **AND-TAPI-08**
+  - **Scope:** tests that:
+    - another user's ids answer "not found";
+    - a team member without a permission gets "forbidden";
+    - personal-only tools refuse team spaces.
+  - **Done when:** they run in `npm test`.
+
+### Android Spec 5 · Health API · not on GitHub yet
+
+**Branch:** `feat/android-health-api` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** everything the Health Tracker does can be reached through `/api/v1`.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-HAPI-01 · Health queries that take a userId | P0 | AND-API-03 | ⬜ |
+| – | AND-HAPI-02 · Profile, onboarding, targets and settings | P0 | AND-HAPI-01 | ⬜ |
+| – | AND-HAPI-03 · Dashboard and range | P0 | AND-HAPI-01 | ⬜ |
+| – | AND-HAPI-04 · Nutrition | P0 | AND-HAPI-01 | ⬜ |
+| – | AND-HAPI-05 · Water, activity and weight | P0 | AND-HAPI-01 | ⬜ |
+| – | AND-HAPI-06 · Detail page data | P0 | AND-HAPI-01 | ⬜ |
+| – | AND-HAPI-07 · Food import and health export | P1 | AND-HAPI-01 | ⬜ |
+| – | AND-HAPI-08 · Health API tests | P0 | AND-HAPI-05 | ⬜ |
+
+**Details:**
+
+- **AND-HAPI-01**
+  - **Scope:** move the inline queries out of `lib/health/data.ts` into `*ForUser(userId, …)` functions. The web loaders become thin wrappers.
+  - **Done when:** the web is unchanged, and every loader has a userId version.
+- **AND-HAPI-02**
+  - **Scope:** read and save the profile, onboarding, recalculated targets and health settings.
+  - **Done when:** onboarding from the app produces the same targets as the web.
+- **AND-HAPI-03**
+  - **Scope:** dashboard data for `range` and `date`, as `getHealthView` (`lib/health/view-range.ts`) computes them, with "today" from `X-Timezone`.
+  - **Done when:** the numbers match the web dashboard for each range.
+- **AND-HAPI-04**
+  - **Scope:** meals and food entries (create, edit, delete, restore), food search (the existing route), custom foods, recent foods, quick add and repeat.
+  - **Done when:** a meal logged in the app shows the same nutrients on the web.
+- **AND-HAPI-05**
+  - **Scope:** create, edit and delete, with `loggedAt`, the no-future-time rule, and undo tokens (`lib/health/undo-token.ts`).
+  - **Done when:** undo restores the entry, and the future-time rule matches the web.
+- **AND-HAPI-06**
+  - **Scope:** the data for the calories, macro, micronutrient, water, steps, workout and weight detail pages.
+  - **Done when:** each matches its web page.
+- **AND-HAPI-07**
+  - **Scope:** the food catalog import (a multipart upload) and the JSON and CSV health export, both on the token.
+  - **Done when:** both work from a token client.
+- **AND-HAPI-08**
+  - **Scope:** ownership (another user's ids answer "not found"), the future-time rule across timezones, and undo tokens.
+  - **Done when:** the tests run in `npm test`.
+
+### Android Spec 6 · Finance API · not on GitHub yet
+
+**Branch:** `feat/android-finance-api` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** everything the Finance Tracker does can be reached through `/api/v1`.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-FAPI-01 · Setup, settings and recurring on open | P0 | AND-API-03 | ⬜ |
+| – | AND-FAPI-02 · Overview, ledger and months | P0 | AND-FAPI-01 | ⬜ |
+| – | AND-FAPI-03 · Transactions | P0 | AND-FAPI-01 | ⬜ |
+| – | AND-FAPI-04 · Accounts | P0 | AND-FAPI-01 | ⬜ |
+| – | AND-FAPI-05 · Budgets and recurring | P0 | AND-FAPI-01 | ⬜ |
+| – | AND-FAPI-06 · Reports and categories | P0 | AND-FAPI-01 | ⬜ |
+| – | AND-FAPI-07 · Excel import and export | P0 | AND-FAPI-01 | ⬜ |
+| – | AND-FAPI-08 · Finance API tests | P0 | AND-FAPI-03 | ⬜ |
+
+**Details:**
+
+- **AND-FAPI-01**
+  - **Scope:** setup status and the setup wizard (`completeFinanceSetupCore`), settings, and deleting all finance data. Also an endpoint the app calls on open, which runs `generateAutoOccurrencesCore` the way the finance layout does.
+  - **Done when:** setup from the app is idempotent, like the web's.
+- **AND-FAPI-02**
+  - **Scope:** the overview widgets for a `month`, account balances, the months chain, a month statement (all accounts or one), and the carry-forward explanation.
+  - **Done when:** every figure matches the web for the same month.
+- **AND-FAPI-03**
+  - **Scope:**
+    - the list, with the web's filters, search and cursor paging;
+    - create, update, delete, restore (undo token) and bulk update;
+    - transfers;
+    - budget warnings returned with an add.
+  - **Done when:** the 10k / 8k carry-forward example behaves as on the web.
+- **AND-FAPI-04**
+  - **Scope:** CRUD, reorder, the opening balance and its date, archive and unarchive, moving transactions, the delete rules, and reconcile.
+  - **Done when:** the refusals and messages are the same as the web's.
+- **AND-FAPI-05**
+  - **Scope:**
+    - budgets: set, clear, copy last month, make defaults, edit all;
+    - recurring rules: CRUD, pause, resume;
+    - the due list: post, skip, post all;
+    - suggestions.
+  - **Done when:** both match the web's pages.
+- **AND-FAPI-06**
+  - **Scope:** report data for a `range` and an `account`, and categories: CRUD, merge preview and commit, reorder, archive.
+  - **Done when:** report KPIs equal the months chain, as on the web.
+- **AND-FAPI-07**
+  - **Scope:**
+    - a multipart `.xlsx` upload to preview and commit, with the decisions re-sent on each change and the file's sha256 checked on commit;
+    - import history and undo;
+    - the Excel and CSV export, on the token.
+  - **Done when:** importing the anonymised fixtures through the API gives the same results as `npm run db:finance:import`.
+- **AND-FAPI-08**
+  - **Scope:** ownership, kind rules, paging, undo and import, all through the API.
+  - **Done when:** the tests run in `npm test`.
+
+### Android Spec 7 · Expo App Foundation · not on GitHub yet
+
+**Branch:** `feat/android-app-foundation` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** an Expo app in `mobile/` that builds, talks to the API, caches reads and looks like the web.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-APP-01 · Scaffold `mobile/` | P0 | AND-API-05 | ⬜ |
+| – | AND-APP-02 · Shared-code bridge | P0 | Sharing `lib/` code with the Expo app, AND-API-04 | ⬜ |
+| – | AND-APP-03 · API client | P0 | AND-APP-01 | ⬜ |
+| – | AND-APP-04 · Data layer and cached reads | P0 | AND-APP-03 | ⬜ |
+| – | AND-APP-05 · Theme | P0 | AND-APP-01 | ⬜ |
+| – | AND-APP-06 · Tooling and CI | P0 | AND-APP-01 | ⬜ |
+| – | AND-APP-07 · Minimum version gate | P1 | AND-APP-03, API versioning for sideloaded APKs | ⬜ |
+
+**Details:**
+
+- **AND-APP-01**
+  - **Scope:**
+    - the current Expo SDK, strict TypeScript and Expo Router;
+    - `app.config.ts`, with the name, package id and `tasktracker` scheme;
+    - the API base URL per environment: the LAN for development, the Vercel URL for preview and production;
+    - EAS `development` and `preview` profiles;
+    - the `mobile/package.json` scripts.
+  - **Done when:** the app opens in a development build on an emulator and on a phone.
+- **AND-APP-02**
+  - **Scope:** import the allowlisted pure modules and API contracts from `lib/`. A lint rule fails on `db`, `next/*` or Node-only imports.
+  - **Done when:** the app validates a form with the web's Zod schema.
+- **AND-APP-03**
+  - **Scope:** a typed fetch client that:
+    - sends the token from SecureStore, and `X-Timezone`;
+    - decodes the envelope;
+    - shows the web's error messages;
+    - sends a 401 to sign-in.
+  - **Done when:** every screen calls the API through it.
+- **AND-APP-04**
+  - **Scope:**
+    - TanStack Query, with the cache persisted to device storage;
+    - an offline banner;
+    - writes disabled offline, with a clear message;
+    - the cache wiped on sign-out.
+  - **Done when:** a viewed screen still shows its data in airplane mode, and nothing can be saved offline.
+- **AND-APP-05**
+  - **Scope:** the web's colour tokens as a React Native theme (light, dark and system), the module accents, lucide icons, and the font choice from preferences.
+  - **Done when:** a screen reads the same as its web page in both themes.
+- **AND-APP-06**
+  - **Scope:** eslint, `tsc`, jest-expo unit tests, and a `mobile` job in `.github/workflows/ci.yml`.
+  - **Done when:** CI fails on a type error in `mobile/`.
+- **AND-APP-07**
+  - **Scope:** read `/api/v1/meta` at launch. Below `minAppVersion`, show an Update screen that links the latest APK.
+  - **Done when:** raising `minAppVersion` on the server blocks an older build.
+
+### Android Spec 8 · Sign-in & App Shell · not on GitHub yet
+
+**Branch:** `feat/android-auth-and-shell` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:**
+- sign in with email or Google;
+- move between the three trackers;
+- manage settings, notifications and signed-in devices.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-SHELL-01 · Email sign-in and session | P0 | Better Auth sign-in from the Expo app, AND-APP-03 | ⬜ |
+| – | AND-SHELL-02 · Google sign-in | P0 | Google OAuth client and EAS project | ⬜ |
+| – | AND-SHELL-03 · Module shell | P0 | Android look and feel | ⬜ |
+| – | AND-SHELL-04 · Space switcher | P0 | AND-SHELL-03 | ⬜ |
+| – | AND-SHELL-05 · Settings and delete account | P0 | AND-TAPI-06 | ⬜ |
+| – | AND-SHELL-06 · Notifications list | P0 | AND-TAPI-05 | ⬜ |
+| – | AND-SHELL-07 · About and What's new | P1 | AND-APP-01 | ⬜ |
+| – | AND-SHELL-08 · Active sessions screen | P0 | AND-ACL-05 | ⬜ |
+
+**Details:**
+
+- **AND-SHELL-01**
+  - **Scope:** sign in and sign up with email and password (the rules in `app/login/schema.ts`), restore the session at launch, and sign out (clearing the token and the cache).
+  - **Done when:** the app reopens signed in, and sign-out leaves no data behind.
+- **AND-SHELL-02**
+  - **Scope:** Google sign-in through better-auth's Expo flow and the `tasktracker://` redirect.
+  - **Done when:** the same Google account lands on the same user as on the web.
+- **AND-SHELL-03**
+  - **Scope:** switching between Tasks, Health and Finance (from `lib/modules.ts`), each with its bottom tabs and More, and a header with the profile chip.
+  - **Done when:** every module can be reached in one tap from any screen.
+- **AND-SHELL-04**
+  - **Scope:** personal and team spaces for the Task Tracker, like the web's space switcher.
+  - **Done when:** switching space reloads the tree and board for that space.
+- **AND-SHELL-05**
+  - **Scope:** General, Appearance and Notifications settings, synced through the preferences API, and delete account (better-auth's `deleteUser`).
+  - **Done when:** a setting changed in the app shows on the web.
+- **AND-SHELL-06**
+  - **Scope:** the notification list with invite actions, polled every 15 seconds while the app is in the foreground, and an unread badge.
+  - **Done when:** a team invite sent on the web appears within 15 seconds.
+- **AND-SHELL-07**
+  - **Scope:** the app and API versions, and the changelog from `content/changelog.json`.
+  - **Done when:** it shows the current web release notes.
+- **AND-SHELL-08**
+  - **Scope:** list the account's sessions, revoke one, and sign out other devices. A revoked device lands on sign-in.
+  - **Done when:** revoking the phone from the web signs the app out on its next request.
+
+### Android Spec 9 · Mobile UI Kit · not on GitHub yet
+
+**Branch:** `feat/android-ui-kit` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the shared building blocks every screen uses. Dates and times always use Android's own pickers.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-UI-01 · Date and time fields on Android's pickers | P0 | AND-APP-05 | ⬜ |
+| – | AND-UI-02 · Form inputs | P0 | AND-APP-02 | ⬜ |
+| – | AND-UI-03 · Sheets, confirms and toasts | P0 | AND-APP-05 | ⬜ |
+| – | AND-UI-04 · Lists and states | P0 | AND-APP-04 | ⬜ |
+| – | AND-UI-05 · Charts | P0 | React Native charts library | ⬜ |
+| – | AND-UI-06 · Accessibility and haptics | P1 | AND-UI-02 | ⬜ |
+
+**Details:**
+
+- **AND-UI-01**
+  - **Scope:** `DateField`, `TimeField` and `DateTimeField` on `@react-native-community/datetimepicker` (Android's system dialogs), with:
+    - min and max;
+    - local `YYYY-MM-DD` and `HH:mm` values;
+    - no future time on today, with the web's message;
+    - the month and year jump from the system calendar.
+
+    There is no custom JS picker anywhere in the app.
+  - **Done when:** it's checked on an emulator and a real phone, including a picker opened over a form, and a rotation.
+- **AND-UI-02**
+  - **Scope:** text and number fields, a paise amount field (₹, Indian grouping), select sheets, choice chips, validation messages from the shared Zod schemas, and a keyboard-aware layout.
+  - **Done when:** the transaction and meal forms use them.
+- **AND-UI-03**
+  - **Scope:** bottom-sheet forms, confirm dialogs, and toasts with Undo (using the server's undo tokens).
+  - **Done when:** deleting and then undoing a transaction restores it.
+- **AND-UI-04**
+  - **Scope:** FlashList, pull-to-refresh, skeletons, empty and error states with Retry, and cursor paging.
+  - **Done when:** 1,000 transactions scroll smoothly on a mid-range phone.
+- **AND-UI-05**
+  - **Scope:** area, bar, line, donut, progress ring and sparkline charts, with the web palette, in both themes, with touch tooltips and an accessible summary.
+  - **Done when:** the health dashboard and finance reports render with them.
+- **AND-UI-06**
+  - **Scope:** TalkBack labels, 48dp touch targets, font scaling to 200%, and haptics on save and delete.
+  - **Done when:** a TalkBack pass over the main flows finds no unlabelled control.
+
+### Android Spec 10 · Tasks Screens · not on GitHub yet
+
+**Branch:** `feat/android-tasks-screens` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the whole Task Tracker on a phone, in personal and team spaces.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-TASK-01 · Dashboard | P0 | AND-TAPI-02, AND-SHELL-03 | ⬜ |
+| – | AND-TASK-02 · Sections and projects | P0 | AND-TAPI-03 | ⬜ |
+| – | AND-TASK-03 · Project board on a phone | P0 | Android look and feel, AND-TAPI-03 | ⬜ |
+| – | AND-TASK-04 · Task sheet | P0 | AND-UI-01, AND-TAPI-03 | ⬜ |
+| – | AND-TASK-05 · Section board | P0 | AND-TAPI-02 | ⬜ |
+| – | AND-TASK-06 · Timeline | P1 | AND-TAPI-04 | ⬜ |
+| – | AND-TASK-07 · Teams | P0 | AND-TAPI-05 | ⬜ |
+
+**Details:**
+
+- **AND-TASK-01**
+  - **Scope:** the dashboard's counts and lists.
+  - **Done when:** it matches the web dashboard.
+- **AND-TASK-02**
+  - **Scope:** the tree, and creating, renaming and deleting sections, projects and columns.
+  - **Done when:** a change made in the app shows on the web.
+- **AND-TASK-03**
+  - **Scope:** the columns and task cards, and moving tasks between columns.
+  - **Done when:** a move made in the app shows on the web board.
+- **AND-TASK-04**
+  - **Scope:** create and edit a task: title, description, due date (`DateField`), tags and the story-task checklist; plus delete.
+  - **Done when:** every field round-trips with the web.
+- **AND-TASK-05**
+  - **Scope:** the section board.
+  - **Done when:** it matches the web section board.
+- **AND-TASK-06**
+  - **Scope:** a timeline that's readable on a phone: scroll by week, or a date list.
+  - **Done when:** it shows the same tasks as the web timeline.
+- **AND-TASK-07**
+  - **Scope:** teams: list, create, team detail, invite, respond to invites, and members and permissions.
+  - **Done when:** a team created in the app works on the web.
+
+### Android Spec 11 · Health Screens · not on GitHub yet
+
+**Branch:** `feat/android-health-screens` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the whole Health Tracker on a phone.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-HEALTH-01 · Onboarding | P0 | AND-HAPI-02, AND-UI-01 | ⬜ |
+| – | AND-HEALTH-02 · Dashboard | P0 | Android look and feel, AND-HAPI-03, AND-UI-05 | ⬜ |
+| – | AND-HEALTH-03 · Add flows: water and meals | P0 | AND-HAPI-04, AND-HAPI-05, AND-UI-01 | ⬜ |
+| – | AND-HEALTH-04 · Activity and weight logging | P0 | AND-HAPI-05, AND-UI-01 | ⬜ |
+| – | AND-HEALTH-05 · Detail screens | P0 | AND-HAPI-06 | ⬜ |
+| – | AND-HEALTH-06 · Food catalog and import | P1 | AND-HAPI-04, AND-HAPI-07 | ⬜ |
+| – | AND-HEALTH-07 · Health settings and export | P1 | AND-HAPI-02, AND-HAPI-07 | ⬜ |
+
+**Details:**
+
+- **AND-HEALTH-01**
+  - **Scope:** the onboarding wizard, with date of birth on the system date picker.
+  - **Done when:** it saves the same profile and targets as the web.
+- **AND-HEALTH-02**
+  - **Scope:** the range, the ‹ › Today day anchor, the KPI cards, the charts and Recent.
+  - **Done when:** the figures match the web for every range.
+- **AND-HEALTH-03**
+  - **Scope:** the category chooser, water presets with date and time, the meal composer with food search, quick add, recent foods and repeat.
+  - **Done when:** an earlier-time entry shows at that time on the web.
+- **AND-HEALTH-04**
+  - **Scope:** steps, workouts and weigh-ins, each with a date and a time.
+  - **Done when:** they show in the web tables and in Recent.
+- **AND-HEALTH-05**
+  - **Scope:** the calories, macros, micronutrients, water, steps, workouts and weight screens, with edit and delete, and Undo.
+  - **Done when:** each matches its web page.
+- **AND-HEALTH-06**
+  - **Scope:** food search, custom foods, editing foods, and the catalog import.
+  - **Done when:** a custom food made in the app can be logged on the web.
+- **AND-HEALTH-07**
+  - **Scope:** the profile, targets and units, and the JSON and CSV export through the share sheet.
+  - **Done when:** both match the web.
+
+### Android Spec 12 · Finance Screens · not on GitHub yet
+
+**Branch:** `feat/android-finance-screens` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the whole Finance Tracker on a phone, carry-forward included.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-FIN-01 · Setup wizard | P0 | AND-FAPI-01 | ⬜ |
+| – | AND-FIN-02 · Overview | P0 | Android look and feel, AND-FAPI-02 | ⬜ |
+| – | AND-FIN-03 · Transactions and transfers | P0 | AND-FAPI-03, AND-UI-01, AND-UI-02 | ⬜ |
+| – | AND-FIN-04 · Months and statement | P0 | AND-FAPI-02 | ⬜ |
+| – | AND-FIN-05 · Accounts and reconcile | P0 | AND-FAPI-04 | ⬜ |
+| – | AND-FIN-06 · Budgets and recurring | P0 | AND-FAPI-05 | ⬜ |
+| – | AND-FIN-07 · Reports | P0 | AND-FAPI-06, AND-UI-05 | ⬜ |
+| – | AND-FIN-08 · Categories and settings | P0 | AND-FAPI-06 | ⬜ |
+| – | AND-FIN-09 · Excel import and export | P0 | AND-FAPI-07 | ⬜ |
+
+**Details:**
+
+- **AND-FIN-01**
+  - **Scope:** the three-step setup wizard.
+  - **Done when:** finishing it in the app equals finishing it on the web.
+- **AND-FIN-02**
+  - **Scope:** the carry-forward hero, the accounts strip, budgets, due recurring, recent transactions, the 6-month trend and the month picker.
+  - **Done when:** every figure matches the web for the same month.
+- **AND-FIN-03**
+  - **Scope:**
+    - the list, filters and search;
+    - add and edit (date on `DateField`);
+    - delete with Undo;
+    - multi-select;
+    - repeat;
+    - transfers.
+  - **Done when:** the 10k / 8k carry-forward example holds after an edit made in the app.
+- **AND-FIN-04**
+  - **Scope:** the months chain, the month statement, and the carry-forward explanation.
+  - **Done when:** the chain links and the statements balance, as on the web.
+- **AND-FIN-05**
+  - **Scope:** the accounts list and detail, reorder, the opening balance, archive, move, delete and reconcile.
+  - **Done when:** the refusals and totals match the web.
+- **AND-FIN-06**
+  - **Scope:** the budgets page and the recurring page, including the due list.
+  - **Done when:** post, skip and budget edits match the web.
+- **AND-FIN-07**
+  - **Scope:** the report KPIs and charts, for a range and an account.
+  - **Done when:** the KPIs equal the months chain.
+- **AND-FIN-08**
+  - **Scope:** the categories tree (create, edit, merge, reorder, archive) and finance settings.
+  - **Done when:** a merge made in the app keeps every month's totals.
+- **AND-FIN-09**
+  - **Scope:** pick an `.xlsx` with the document picker and run the import wizard, and share an Excel or CSV export through Android's share sheet.
+  - **Done when:** importing the fixtures from the phone matches the web's import.
+
+### Android Spec 13 · AI Chat · not on GitHub yet
+
+**Branch:** `feat/android-chat` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the Groq chat assistant, with saved conversations, on a phone.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-CHAT-01 · Conversations | P0 | AND-TAPI-07 | ⬜ |
+| – | AND-CHAT-02 · Streaming chat | P0 | Streaming chat on React Native, AND-TAPI-07 | ⬜ |
+| – | AND-CHAT-03 · Chat settings | P1 | AND-SHELL-05 | ⬜ |
+
+**Details:**
+
+- **AND-CHAT-01**
+  - **Scope:** list, open, rename and delete conversations.
+  - **Done when:** the list matches the web's.
+- **AND-CHAT-02**
+  - **Scope:** streamed replies, tool calls shown as on the web, the model choice, the tools sheet, and Stop.
+  - **Done when:** a task created by the assistant in the app shows on the web board.
+- **AND-CHAT-03**
+  - **Scope:** the chat settings, synced through preferences.
+  - **Done when:** a change made in the app shows on the web.
+
+### Android Spec 14 · Local Reminders · not on GitHub yet
+
+**Branch:** `feat/android-reminders` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** on-device reminders for due tasks, due payments and water, with no server push.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-REM-01 · Reminder engine | P0 | AND-APP-04 | ⬜ |
+| – | AND-REM-02 · Task due reminders | P0 | Reminder set for v1, AND-REM-01 | ⬜ |
+| – | AND-REM-03 · Recurring payment reminders | P0 | Reminder set for v1, AND-REM-01 | ⬜ |
+| – | AND-REM-04 · Water reminders | P1 | Reminder set for v1, AND-REM-01 | ⬜ |
+| – | AND-REM-05 · Reminder settings | P0 | Reminder set for v1, AND-TAPI-06 | ⬜ |
+
+**Details:**
+
+- **AND-REM-01**
+  - **Scope:**
+    - local scheduling with `expo-notifications`;
+    - Android notification channels;
+    - the permission prompt on Android 13 and later;
+    - rescheduling when data changes and at app open;
+    - tapping a reminder opens the right screen.
+  - **Done when:** reminders fire with the app closed, and survive a reboot.
+- **AND-REM-02**
+  - **Scope:** a reminder on each task's due date, at the chosen time.
+  - **Done when:** editing or completing the task moves or cancels its reminder.
+- **AND-REM-03**
+  - **Scope:** a reminder on each recurring rule's due day.
+  - **Done when:** posting or skipping the occurrence cancels it.
+- **AND-REM-04**
+  - **Scope:** water reminders at an interval, within set hours.
+  - **Done when:** they stop for the day once the water goal is met.
+- **AND-REM-05**
+  - **Scope:** on/off and times per reminder type, and quiet hours, stored in `UserPreference` so they follow the user to a new phone.
+  - **Done when:** the settings survive a reinstall after sign-in.
+
+### Android Spec 15 · Release & Quality · not on GitHub yet
+
+**Branch:** `feat/android-release-and-quality` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** an installable, signed APK, a tested app, and the steps to repeat both.
+
+| # | Sub-issue | Priority | Blocked by | Status |
+| - | --- | --- | --- | --- |
+| – | AND-REL-01 · App identity | P0 | Google OAuth client and EAS project | ⬜ |
+| – | AND-REL-02 · APK builds and signing | P0 | Google OAuth client and EAS project | ⬜ |
+| – | AND-REL-03 · Version and update process | P0 | API versioning for sideloaded APKs, AND-APP-07 | ⬜ |
+| – | AND-REL-04 · Android QA matrix | P0 | Specs 10–14 | ⬜ |
+| – | AND-REL-05 · README for the app | P0 | AND-REL-02 | ⬜ |
+
+**Details:**
+
+- **AND-REL-01**
+  - **Scope:** the app name, icon, adaptive icon, splash screen, package id and `versionCode` scheme.
+  - **Done when:** the installed app shows its own icon and name.
+- **AND-REL-02**
+  - **Scope:** EAS `preview` and `production` profiles that produce APKs, the EAS-managed keystore, and an install link.
+  - **Done when:** a fresh phone installs the APK from the link.
+- **AND-REL-03**
+  - **Scope:** when to raise `minAppVersion`, and where the latest APK link lives.
+  - **Done when:** the process is written down and was tried once.
+- **AND-REL-04**
+  - **Scope:** a test pass covering:
+    - devices and Android versions;
+    - both themes;
+    - the offline cache;
+    - the date and time pickers;
+    - every sign-in path;
+    - revoking a session.
+
+    The results are recorded.
+  - **Done when:** every row has been run and its result recorded.
+- **AND-REL-05**
+  - **Scope:** how to run the app in a development build, the environment it needs, and how to build and install the APK.
+  - **Done when:** someone new can build the APK from the README alone.
