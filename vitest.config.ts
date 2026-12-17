@@ -22,6 +22,9 @@ export default defineConfig({
     coverage: {
       provider: "v8",
       include: [
+        "lib/api/handler.ts",
+        "lib/api/auth.ts",
+        "lib/api/meta.ts",
         "lib/health/calculations.ts",
         "lib/health/food-import.ts",
         "lib/health/validation.ts",
