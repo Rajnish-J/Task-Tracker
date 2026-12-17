@@ -7,6 +7,7 @@ import { UpdateScreen } from "~/components/update-screen";
 import { useVersionGate } from "~/lib/version/use-version-gate";
 import { OfflineBanner } from "~/components/offline-banner";
 import { startOnlineTracking } from "~/lib/data/online";
+import { AuthProvider } from "~/lib/auth/auth-context";
 import { ThemeProvider, useTheme } from "~/theme/theme";
 import { persistOptions, queryClient } from "~/lib/data/query-client";
 
@@ -28,7 +29,9 @@ export default function RootLayout() {
   return (
     <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
       <ThemeProvider>
-        <Shell />
+        <AuthProvider>
+          <Shell />
+        </AuthProvider>
       </ThemeProvider>
     </PersistQueryClientProvider>
   );
