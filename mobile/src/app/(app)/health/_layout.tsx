@@ -15,7 +15,7 @@ export default function HealthLayout() {
   return (
     <ModuleTabs
       module="health"
-      hidden={["onboarding", "add", "add-water", "add-meal", "add-steps", "add-workout", "add-weight", "detail", "foods", "food-form", "food-import"]}
+      hidden={["onboarding", "add", "add-water", "add-meal", "add-steps", "add-workout", "add-weight", "detail", "foods", "food-form", "food-import", "settings"]}
       tabs={[
         { name: "index", title: "Today", icon: HeartPulse },
         { name: "trends", title: "Trends", icon: Activity },
