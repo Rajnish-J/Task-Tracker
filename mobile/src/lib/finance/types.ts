@@ -1,9 +1,10 @@
 // Response shapes of the /api/v1/finance routes (mirrors the route handlers).
 import type { TransactionFormData } from "@/lib/finance/transaction-form";
-import type { AccountType, CategoryKind, TransactionKind } from "@/lib/finance/constants";
+import type { AccountType, CategoryKind, ReportRange, TransactionKind } from "@/lib/finance/constants";
 import type { CarryForwardExplanation } from "@/lib/finance/carry-forward";
 import type { RuleSuggestion } from "@/lib/finance/recurring";
-import type { MonthSummary } from "@/lib/finance/ledger";
+import type { BalanceAdjustment, CategoryInfo, CategoryMonthSum, MonthComparison, MonthlyPoint, ReportKpis } from "@/lib/finance/reports";
+import type { LedgerMonth, MonthSummary } from "@/lib/finance/ledger";
 import type { ChainRow, Statement } from "@/lib/finance/months";
 import type { MonthKey } from "@/lib/finance/month";
 import type { AccountStrip, OverviewMonthState, TrendPoint } from "@/lib/finance/overview";
@@ -85,3 +86,12 @@ export type RecurringPage = {
   commitment: { incomeMinor: number; expenseMinor: number }; suggestions: RuleSuggestion[];
 };
 export type CopyPlan = { toCreate: { categoryId: string; amountMinor: number }[]; toOverwrite: { categoryId: string; amountMinor: number }[] };
+
+// ---- Reports (GET /finance/reports) ----
+
+export type ReportData = {
+  range: ReportRange; resolved: { from: MonthKey; to: MonthKey; [k: string]: unknown }; kpis: ReportKpis; months: LedgerMonth[];
+  points: MonthlyPoint[]; byAccount: Record<string, LedgerMonth[]>; categorySums: CategoryMonthSum[]; categories: CategoryInfo[];
+  adjustments: (BalanceAdjustment & { accountName?: string })[]; topSpends: TransactionRow[];
+};
+export type ReportsResponse = { range: ReportRange; accountId: string | null; fellBack: boolean; data: ReportData | null; comparison: MonthComparison | null };
