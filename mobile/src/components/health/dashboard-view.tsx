@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, Text, View } from "react-native";
 
@@ -31,6 +32,7 @@ export function HealthDashboardView({ initialRange }: { initialRange: HealthRang
   const [anchor, setAnchor] = useState(today);
   const q = useHealthDashboard(range, anchor, today);
   const days = HEALTH_RANGE_DAYS[range];
+  const router = useRouter();
 
   const text = { color: colors.foreground, fontFamily: font.medium };
   const muted = { color: colors.mutedForeground, fontFamily: font.regular, fontSize: 13 };
@@ -44,6 +46,9 @@ export function HealthDashboardView({ initialRange }: { initialRange: HealthRang
 
   const header = (
     <View style={{ gap: 8 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel="Add a log" onPress={() => router.push("/health/add")} style={{ minHeight: 48, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.primary }}>
+        <Text style={{ color: colors.primaryForeground, fontFamily: font.medium, fontSize: 16 }}>+ Add</Text>
+      </Pressable>
       <Choice label="Range" value={range} options={RANGE_OPTIONS} onChange={setRange} />
       <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
         {arrow("Previous period", -1, false)}
