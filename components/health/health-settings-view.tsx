@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { SecuritySettings } from "@/components/settings/security-settings";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { Activity, Apple, Database, Download, LineChart, Ruler, Scale, Target, Upload, UserRound } from "lucide-react";
@@ -108,6 +109,10 @@ export function HealthSettingsView({
         </TabsContent>
 
         <TabsContent value="notifications">{notificationsSlot}</TabsContent>
+
+        <TabsContent value="security">
+          <SecuritySettings />
+        </TabsContent>
 
         <TabsContent value="body" className="grid gap-6 xl:grid-cols-2 xl:items-start">
           <HealthSection icon={UserRound} title="Body profile" description="Used to calculate your energy needs.">

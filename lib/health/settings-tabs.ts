@@ -5,6 +5,7 @@ export const HEALTH_SETTINGS_TABS = [
   { value: "general", label: "General" },
   { value: "appearance", label: "Appearance" },
   { value: "notifications", label: "Notifications" },
+  { value: "security", label: "Security" },
   { value: "body", label: "Body" },
   { value: "goal", label: "Goal & activity" },
   { value: "targets", label: "Targets" },

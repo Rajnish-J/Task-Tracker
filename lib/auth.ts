@@ -3,14 +3,14 @@ import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { bearer } from "better-auth/plugins";
 
-import { db } from "@/lib/db";
+import { adminDb } from "@/lib/db";
 import * as schema from "@/lib/db/schema";
 
 // Email/password + Google authentication. better-auth reads the session
 // cookie/JWT and maps users to the Drizzle
 // `user`/`session`/`account`/`verification` tables.
 export const auth = betterAuth({
-  database: drizzleAdapter(db, {
+  database: drizzleAdapter(adminDb, {
     provider: "pg",
     schema,
   }),

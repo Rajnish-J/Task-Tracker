@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
+import { getScopedSession } from "@/lib/auth-scope";
 
 import { isChatConfigured, resolveModelId } from "@/lib/ai/client";
-import { auth } from "@/lib/auth";
 
 export const runtime = "nodejs";
 
@@ -11,7 +11,7 @@ export const runtime = "nodejs";
 // Auth-gated so an anonymous caller cannot probe whether this deployment has a
 // key, and deliberately says nothing about the key itself beyond yes/no.
 export async function GET(req: Request) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

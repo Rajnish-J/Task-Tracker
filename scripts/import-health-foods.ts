@@ -16,6 +16,7 @@
 // Re-running the same file is safe: rows are matched by name + brand and
 // updated in place. Every run writes a FoodImportBatch audit row.
 // Don't commit third-party datasets unless their license allows it.
+import "./use-admin-db";
 import { readFile, stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
 import { parseArgs } from "node:util";

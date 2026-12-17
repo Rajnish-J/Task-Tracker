@@ -17,7 +17,7 @@ neonConfig.poolQueryViaFetch = true;
 
 const OWNER_EMAIL = process.env.OWNER_EMAIL || "rajalehe7102@gmail.com";
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const pool = new Pool({ connectionString: process.env.DATABASE_URL_ADMIN ?? process.env.DATABASE_URL });
 
 const { rows } = await pool.query(`SELECT id, email FROM "user" WHERE lower(email) = lower($1) LIMIT 1;`, [
   OWNER_EMAIL,

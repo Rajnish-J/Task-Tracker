@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
+import { getScopedSession } from "@/lib/auth-scope";
 import { userCipher } from "@/lib/security/cipher";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { storedToolCalls, storedToolResults } from "@/lib/ai/history";
 import { clipArgs } from "@/lib/ai/tool-catalog";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { chatMessages, conversations } from "@/lib/db/schema";
 
@@ -24,7 +24,7 @@ async function findOwnedConversation(conversationId: string, uid: string) {
 // tool results are folded away — their tool activity is derived from the
 // preceding assistant row’s tool calls instead.
 export async function GET(req: Request, context: RouteContext) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -161,7 +161,7 @@ ${text}` : text;
 // ChatMessage_conversationId_Conversation_id_fk (ON DELETE cascade) — restored
 // by scripts/apply-chat-fks.mjs, which the live database was missing.
 export async function DELETE(req: Request, context: RouteContext) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -181,7 +181,7 @@ const renameSchema = z.object({ title: z.string().trim().min(1).max(120) });
 // Rename a conversation. Titles are auto-derived from the first message
 // (lib/ai/title.ts); this is the manual override from the sidebar row menu.
 export async function PATCH(req: Request, context: RouteContext) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

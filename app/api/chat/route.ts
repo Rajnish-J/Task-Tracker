@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getScopedSession } from "@/lib/auth-scope";
 import { userCipher } from "@/lib/security/cipher";
 import { CONVERSATION, MESSAGE } from "@/lib/security/task-tree";
 import { APICallError, LoadAPIKeyError } from "@ai-sdk/provider";
@@ -27,7 +28,6 @@ import { deriveConversationTitle } from "@/lib/ai/title";
 import { ALL_TOOL_NAMES, clipArgs } from "@/lib/ai/tool-catalog";
 import { selectTools } from "@/lib/ai/tool-select";
 import { createToolRuntime } from "@/lib/ai/tool-set";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { chatMessages, conversations } from "@/lib/db/schema";
 
@@ -191,7 +191,7 @@ function describeStreamError(error: unknown): string {
 }
 
 export async function POST(req: Request) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

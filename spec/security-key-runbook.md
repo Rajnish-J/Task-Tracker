@@ -31,3 +31,7 @@ Do this per database (dev first, then production):
    - shorten the history window, or wait it out;
    - delete stale branches;
    - record the date in `ISSUES.md` (Android Spec 2 · AND-SEC-08).
+
+## App database role (row-level security)
+
+`DATABASE_URL` must connect as `tasktracker_app` (created by `scripts/sql/app-role.sql`), which does not own the tables and has no `BYPASSRLS`. `DATABASE_URL_ADMIN` is the table owner, used by `drizzle-kit`, the `scripts/` and better-auth's tables. Set both in Vercel (production and preview) and in `.env`. Per-request code runs through `withUserDb(uid, fn)` in `lib/db/index.ts`.

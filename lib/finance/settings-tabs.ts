@@ -5,6 +5,7 @@ export const FINANCE_SETTINGS_TABS = [
   { value: "general", label: "General" },
   { value: "appearance", label: "Appearance" },
   { value: "notifications", label: "Notifications" },
+  { value: "security", label: "Security" },
   { value: "finance", label: "Finance" },
 ] as const;
 

@@ -14,3 +14,4 @@ export type MeResponse = {
   name: string;
   image: string | null;
 };
+export type { RevokeOthersResponse, SessionInfo, SessionsResponse } from "./sessions";

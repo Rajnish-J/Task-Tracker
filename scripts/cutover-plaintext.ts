@@ -21,7 +21,7 @@ async function main() {
     console.log("-- Dry run. Re-run with --confirm to apply.\n" + statements.join("\n"));
     return;
   }
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL_ADMIN ?? process.env.DATABASE_URL });
   try {
     for (const c of PROTECTED) {
       const has = await pool.query(

@@ -18,7 +18,7 @@ function same(kind: ColumnKind, plain: string, decrypted: string) {
 }
 
 async function main() {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL_ADMIN ?? process.env.DATABASE_URL });
   let failures = 0;
   try {
     for (const c of PROTECTED) {

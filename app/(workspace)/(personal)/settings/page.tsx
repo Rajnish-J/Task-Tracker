@@ -11,8 +11,6 @@ export default async function SettingsPage() {
   return (
     <SettingsView
       user={general.user}
-      currentSessionToken={general.currentSessionToken}
-      sessions={general.sessions}
       accounts={general.accounts}
       tags={tags}
       notificationsSlot={

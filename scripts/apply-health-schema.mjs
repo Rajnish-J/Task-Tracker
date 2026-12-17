@@ -96,7 +96,7 @@ for (const migration of MIGRATIONS) {
   );
 }
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const pool = new Pool({ connectionString: process.env.DATABASE_URL_ADMIN ?? process.env.DATABASE_URL });
 let trgmAvailable = true;
 
 try {

@@ -37,8 +37,6 @@ export default async function FinanceSettingsPage({
         generalSlot={
           <AccountSettings
             user={general.user}
-            currentSessionToken={general.currentSessionToken}
-            sessions={general.sessions}
             accounts={general.accounts}
           />
         }

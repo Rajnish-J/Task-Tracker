@@ -14,7 +14,7 @@ neonConfig.poolQueryViaFetch = true;
 const BATCH = 500;
 
 async function main() {
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+  const pool = new Pool({ connectionString: process.env.DATABASE_URL_ADMIN ?? process.env.DATABASE_URL });
   let total = 0;
   try {
     for (const c of PROTECTED) {

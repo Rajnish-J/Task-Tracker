@@ -21,7 +21,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth-client";
-import type { GeneralSettingsUser, SessionRow, AccountRow } from "@/lib/general-settings-data";
+import type { GeneralSettingsUser, AccountRow } from "@/lib/general-settings-data";
 import { initials } from "@/lib/utils/initials";
 import { cn } from "@/lib/utils";
 
@@ -48,46 +48,21 @@ function GoogleIcon({ className }: { className?: string }) {
   );
 }
 
-// Best-effort friendly label for a session's device from its user-agent string.
-function describeDevice(ua: string | null): { label: string; mobile: boolean } {
-  if (!ua) return { label: "Unknown device", mobile: false };
-  const mobile = /Mobile|Android|iPhone|iPad/i.test(ua);
-  const browser =
-    /Edg\//.test(ua) ? "Edge"
-    : /OPR\/|Opera/.test(ua) ? "Opera"
-    : /Chrome\//.test(ua) ? "Chrome"
-    : /Firefox\//.test(ua) ? "Firefox"
-    : /Safari\//.test(ua) ? "Safari"
-    : "Browser";
-  const os =
-    /Windows/.test(ua) ? "Windows"
-    : /Mac OS X|Macintosh/.test(ua) ? "macOS"
-    : /Android/.test(ua) ? "Android"
-    : /iPhone|iPad|iOS/.test(ua) ? "iOS"
-    : /Linux/.test(ua) ? "Linux"
-    : "";
-  return { label: os ? `${browser} · ${os}` : browser, mobile };
-}
-
 function fmtDate(value: Date | string) {
   const date = typeof value === "string" ? new Date(value) : value;
   return format(date, "MMM d, yyyy");
 }
 
 // The account half of General settings, shared by the Task, Health and Finance
-// trackers: profile, name, sign-in method, active sessions and account
+// trackers: profile, name, sign-in method and account
 // deletion. `children` render between the sessions and the danger zone, so a
 // tracker can slot its own cards in without moving the destructive action.
 export function AccountSettings({
   user,
-  currentSessionToken,
-  sessions,
   accounts,
   children,
 }: {
   user: GeneralSettingsUser;
-  currentSessionToken: string;
-  sessions: SessionRow[];
   accounts: AccountRow[];
   children?: React.ReactNode;
 }) {
@@ -97,16 +72,13 @@ export function AccountSettings({
   const [savingName, setSavingName] = React.useState(false);
   const [nameStatus, setNameStatus] = React.useState<null | "saved" | "error">(null);
 
-  const [busyToken, setBusyToken] = React.useState<string | null>(null);
-  const [revokingOthers, setRevokingOthers] = React.useState(false);
   const [deleting, setDeleting] = React.useState(false);
   const [confirmEmail, setConfirmEmail] = React.useState("");
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
 
   const nameDirty = name.trim() !== (user.name ?? "").trim() && name.trim().length > 0;
   const googleConnected = accounts.find((a) => a.provider === "google");
-  const otherSessions = sessions.filter((s) => s.token !== currentSessionToken);
-
+  
   async function handleSaveName() {
     setSavingName(true);
     setNameStatus(null);
@@ -120,19 +92,6 @@ export function AccountSettings({
     router.refresh();
   }
 
-  async function handleRevoke(token: string) {
-    setBusyToken(token);
-    await authClient.revokeSession({ token });
-    setBusyToken(null);
-    router.refresh();
-  }
-
-  async function handleRevokeOthers() {
-    setRevokingOthers(true);
-    await authClient.revokeOtherSessions();
-    setRevokingOthers(false);
-    router.refresh();
-  }
 
   async function handleDelete() {
     setDeleting(true);
@@ -239,76 +198,6 @@ export function AccountSettings({
               {googleConnected ? `Connected ${fmtDate(googleConnected.createdAt)}` : "Connected"}
             </Badge>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Active sessions */}
-      <Card>
-        <CardHeader>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <CardTitle>Active sessions</CardTitle>
-            {otherSessions.length > 0 ? (
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleRevokeOthers}
-                disabled={revokingOthers}
-              >
-                {revokingOthers ? <Loader2 className="size-4 animate-spin" /> : null}
-                Sign out of all other sessions
-              </Button>
-            ) : null}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {sessions.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No active sessions found.</p>
-          ) : (
-            sessions.map((s) => {
-              const { label, mobile } = describeDevice(s.userAgent);
-              const isCurrent = s.token === currentSessionToken;
-              const DeviceIcon = mobile ? Smartphone : Laptop;
-              return (
-                <div
-                  key={s.id}
-                  className="flex items-center gap-3 rounded-lg border border-border/60 p-3"
-                >
-                  <div className="flex size-9 items-center justify-center rounded-md bg-muted">
-                    <DeviceIcon className="size-4" />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-medium">{label}</p>
-                      {isCurrent ? (
-                        <Badge variant="secondary" className="shrink-0">
-                          This device
-                        </Badge>
-                      ) : null}
-                    </div>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {s.ipAddress ? `${s.ipAddress} · ` : ""}
-                      Signed in {fmtDate(s.createdAt)}
-                    </p>
-                  </div>
-                  {!isCurrent ? (
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRevoke(s.token)}
-                      disabled={busyToken === s.token}
-                    >
-                      {busyToken === s.token ? (
-                        <Loader2 className="size-4 animate-spin" />
-                      ) : (
-                        <LogOut className="size-4" />
-                      )}
-                      Revoke
-                    </Button>
-                  ) : null}
-                </div>
-              );
-            })
-          )}
         </CardContent>
       </Card>
 

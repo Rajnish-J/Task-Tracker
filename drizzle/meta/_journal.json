@@ -120,6 +120,13 @@
       "when": 1797505439405,
       "tag": "0016_chat_text_enc",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0017_row_level_security",
+      "breakpoints": true
     }
   ]
 }

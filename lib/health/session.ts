@@ -1,16 +1,16 @@
 import { headers } from "next/headers";
+import { getScopedSession } from "@/lib/auth-scope";
 import { redirect } from "next/navigation";
 
-import { auth } from "@/lib/auth";
 import { getCurrentUserId } from "@/lib/auth-session";
 
 // Authoritative session check for the health layouts (proxy.ts only checks
 // that a cookie exists). A missing session — or a failed lookup — goes to
 // /login with a return path instead of rendering a 500.
 export async function requireHealthSession(returnTo = "/health") {
-  let session: Awaited<ReturnType<typeof auth.api.getSession>> = null;
+  let session: Awaited<ReturnType<typeof getScopedSession>> = null;
   try {
-    session = await auth.api.getSession({ headers: await headers() });
+    session = await getScopedSession(await headers());
   } catch {
     session = null;
   }
@@ -33,7 +33,7 @@ export async function getHealthUserId(): Promise<string> {
 // the user's id, or null without a (valid) session.
 export async function getHealthApiUserId(): Promise<string | null> {
   try {
-    const session = await auth.api.getSession({ headers: await headers() });
+    const session = await getScopedSession(await headers());
     return session?.user.id ?? null;
   } catch {
     return null;
