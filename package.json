@@ -27,6 +27,7 @@
     "db:data-key": "node --env-file=.env scripts/apply-data-key-schema.mjs",
     "db:security:verify": "tsx --env-file=.env scripts/verify-security.ts",
     "db:security:bench": "tsx scripts/bench-decrypt.ts",
+    "db:keys:rotate": "tsx --env-file=.env scripts/rotate-keys.ts",
     "db:finance:verify": "tsx --env-file=.env scripts/verify-finance-schema.ts",
     "db:finance:ledger": "tsx --env-file=.env scripts/check-finance-ledger.ts",
     "db:finance:overview": "tsx --env-file=.env scripts/check-finance-overview.ts",

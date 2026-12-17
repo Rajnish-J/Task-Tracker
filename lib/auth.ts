@@ -37,6 +37,12 @@ export const auth = betterAuth({
     // Project/Section/Tag.userId FKs (and onward to columns/tasks/storyTasks).
     deleteUser: {
       enabled: true,
+      // Crypto-shred: drop the user's data key so no copy of their ciphertext,
+      // backups included, can be decrypted again (AND-SEC-07).
+      afterDelete: async (deleted) => {
+        const { shredOwnerKey } = await import("@/lib/security/shred");
+        await shredOwnerKey({ type: "user", id: deleted.id });
+      },
     },
   },
   socialProviders: {
