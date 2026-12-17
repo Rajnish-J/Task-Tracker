@@ -37,11 +37,13 @@ export async function api<T>(path: string, { method = "GET", body, query, signal
   const token = await getToken();
   const headers: Record<string, string> = { Accept: "application/json", "X-Timezone": timezone() };
   if (token) headers.Authorization = `Bearer ${token}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  // A FormData body (the food import) sets its own multipart boundary.
+  const multipart = typeof FormData !== "undefined" && body instanceof FormData;
+  if (body !== undefined && !multipart) headers["Content-Type"] = "application/json";
 
   let res: Response;
   try {
-    res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal });
+    res = await fetch(url, { method, headers, body: body === undefined ? undefined : multipart ? (body as FormData) : JSON.stringify(body), signal });
   } catch (e) {
     if (e instanceof Error && e.name === "AbortError") throw e;
     throw new ApiError("network", "Can't reach the server. Check your connection and try again.");
