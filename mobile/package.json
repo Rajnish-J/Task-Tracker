@@ -60,6 +60,7 @@
     "moduleNameMapper": {
       "^@/lib/(.*)$": "<rootDir>/../lib/$1",
       "^@/app/login/schema$": "<rootDir>/../app/login/schema",
+      "^@/content/(.*)$": "<rootDir>/../content/$1",
       "^~/(.*)$": "<rootDir>/src/$1",
       "^zod$": "<rootDir>/node_modules/zod"
     },

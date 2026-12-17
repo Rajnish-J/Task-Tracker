@@ -10,6 +10,7 @@
       // each other as "@/lib/...", so that prefix points at ../lib.
       "@/lib/*": ["../lib/*"],
       "@/app/login/schema": ["../app/login/schema"],
+      "@/content/*": ["../content/*"],
       "zod": ["./node_modules/zod"]
     }
   },
