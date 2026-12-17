@@ -65,6 +65,13 @@ export async function restoreSession(): Promise<MeResponse | null> {
   }
 }
 
+// Deletes the account on the server (better-auth's deleteUser). The caller then signs out locally.
+export async function deleteAccount(password?: string): Promise<AuthResult> {
+  const { error } = await authClient.deleteUser(password ? { password } : {});
+  if (error) return fail(error.message ?? "Couldn't delete the account.");
+  return { ok: true };
+}
+
 // Sign out: tell the server (best effort), then clear token, auth storage and cache.
 export async function signOutEverywhere() {
   try {
