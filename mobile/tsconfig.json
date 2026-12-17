@@ -2,19 +2,16 @@
   "extends": "expo/tsconfig.base",
   "compilerOptions": {
     "strict": true,
+    "types": ["jest"],
     "paths": {
-      "@/*": [
-        "./src/*"
-      ],
-      "@/assets/*": [
-        "./assets/*"
-      ]
+      // The app's own code.
+      "~/*": ["./src/*"],
+      // Shared code from the web repo (AND-APP-02). The web modules import
+      // each other as "@/lib/...", so that prefix points at ../lib.
+      "@/lib/*": ["../lib/*"],
+      "zod": ["./node_modules/zod"]
     }
   },
-  "include": [
-    "**/*.ts",
-    "**/*.tsx",
-    ".expo/types/**/*.ts",
-    "expo-env.d.ts"
-  ]
+  "include": ["**/*.ts", "**/*.tsx", ".expo/types/**/*.ts", "expo-env.d.ts"],
+  "exclude": ["node_modules"]
 }
