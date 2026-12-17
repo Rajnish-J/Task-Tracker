@@ -25,6 +25,8 @@
     "db:finance": "node --env-file=.env scripts/apply-finance-schema.mjs",
     "db:preferences": "node --env-file=.env scripts/apply-preferences-schema.mjs",
     "db:data-key": "node --env-file=.env scripts/apply-data-key-schema.mjs",
+    "db:rls": "node --env-file=.env scripts/apply-rls.mjs",
+    "db:rls:down": "node --env-file=.env scripts/apply-rls.mjs --down",
     "db:security:verify": "tsx --env-file=.env scripts/verify-security.ts",
     "db:security:bench": "tsx scripts/bench-decrypt.ts",
     "db:keys:rotate": "tsx --env-file=.env scripts/rotate-keys.ts",
