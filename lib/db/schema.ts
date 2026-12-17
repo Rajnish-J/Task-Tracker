@@ -421,8 +421,10 @@ export const tasks = pgTable(
       .primaryKey()
       .$defaultFn(() => createId()),
     title: text("title").notNull(),
+    titleEnc: text("titleEnc"),
     shortDescription: text("shortDescription"),
     description: text("description"),
+    descriptionEnc: text("descriptionEnc"),
     notes: text("notes"),
     referenceUrl: text("referenceUrl"),
     priority: priorityEnum("priority").notNull().default("MEDIUM"),
@@ -456,6 +458,7 @@ export const storyTasks = pgTable(
       .primaryKey()
       .$defaultFn(() => createId()),
     title: text("title").notNull(),
+    titleEnc: text("titleEnc"),
     description: text("description"),
     referenceUrl: text("referenceUrl"),
     priority: priorityEnum("priority").notNull().default("MEDIUM"),
@@ -492,6 +495,7 @@ export const conversations = pgTable(
       .primaryKey()
       .$defaultFn(() => createId()),
     title: text("title").notNull().default("New chat"),
+    titleEnc: text("titleEnc"),
     userId: text("userId")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -518,6 +522,7 @@ export const chatMessages = pgTable(
     role: text("role").notNull(), // "user" | "assistant"
     // Verbatim Anthropic content-block array (text / tool_use / tool_result).
     content: jsonb("content").notNull(),
+    contentEnc: text("contentEnc"),
     // Concatenated text blocks — render fallback and conversation previews.
     text: text("text"),
     createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),

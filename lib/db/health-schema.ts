@@ -130,10 +130,14 @@ export const healthProfiles = pgTable(
     userId: ownerUserId(),
     // Null while onboarding is in progress.
     dateOfBirth: date("dateOfBirth", { mode: "string" }),
+    dateOfBirthEnc: text("dateOfBirthEnc"),
     sex: text("sex").notNull().default(HEALTH_PROFILE_DEFAULTS.sex),
     heightCm: real("heightCm").notNull(),
+    heightCmEnc: text("heightCmEnc"),
     currentWeightKg: real("currentWeightKg"),
+    currentWeightKgEnc: text("currentWeightKgEnc"),
     targetWeightKg: real("targetWeightKg"),
+    targetWeightKgEnc: text("targetWeightKgEnc"),
     activityLevel: text("activityLevel")
       .notNull()
       .default(HEALTH_PROFILE_DEFAULTS.activityLevel),
@@ -347,6 +351,7 @@ export const mealLogs = pgTable(
     logDate: date("logDate", { mode: "string" }).notNull(),
     mealType: text("mealType").notNull(), // MealType
     notes: text("notes"),
+    notesEnc: text("notesEnc"),
     // When the meal was eaten (spec 11 HT-FIX-01). Null on meals logged before
     // the column existed: read it as `loggedAt ?? createdAt`.
     loggedAt: timestamp("loggedAt", { mode: "date" }),
@@ -461,6 +466,7 @@ export const activityLogs = pgTable(
     caloriesBurned: integer("caloriesBurned"),
     caloriesBurnedManual: boolean("caloriesBurnedManual").notNull().default(false),
     notes: text("notes"),
+    notesEnc: text("notesEnc"),
     // When it was done. Null on entries logged before the column existed.
     loggedAt: timestamp("loggedAt", { mode: "date" }),
     ...timestamps(),
@@ -489,11 +495,17 @@ export const bodyMetrics = pgTable(
     userId: ownerUserId(),
     logDate: date("logDate", { mode: "string" }).notNull(),
     weightKg: real("weightKg").notNull(),
+    weightKgEnc: text("weightKgEnc"),
     bodyFatPct: real("bodyFatPct"),
+    bodyFatPctEnc: text("bodyFatPctEnc"),
     waistCm: real("waistCm"),
+    waistCmEnc: text("waistCmEnc"),
     chestCm: real("chestCm"),
+    chestCmEnc: text("chestCmEnc"),
     hipCm: real("hipCm"),
+    hipCmEnc: text("hipCmEnc"),
     notes: text("notes"),
+    notesEnc: text("notesEnc"),
     // When the weigh-in was taken. Null on those saved before the column existed.
     loggedAt: timestamp("loggedAt", { mode: "date" }),
     createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),

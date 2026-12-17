@@ -1,0 +1,30 @@
+ALTER TABLE "ChatMessage" ADD COLUMN "contentEnc" text;--> statement-breakpoint
+ALTER TABLE "Conversation" ADD COLUMN "titleEnc" text;--> statement-breakpoint
+ALTER TABLE "StoryTask" ADD COLUMN "titleEnc" text;--> statement-breakpoint
+ALTER TABLE "Task" ADD COLUMN "titleEnc" text;--> statement-breakpoint
+ALTER TABLE "Task" ADD COLUMN "descriptionEnc" text;--> statement-breakpoint
+ALTER TABLE "ActivityLog" ADD COLUMN "notesEnc" text;--> statement-breakpoint
+ALTER TABLE "BodyMetric" ADD COLUMN "weightKgEnc" text;--> statement-breakpoint
+ALTER TABLE "BodyMetric" ADD COLUMN "bodyFatPctEnc" text;--> statement-breakpoint
+ALTER TABLE "BodyMetric" ADD COLUMN "waistCmEnc" text;--> statement-breakpoint
+ALTER TABLE "BodyMetric" ADD COLUMN "chestCmEnc" text;--> statement-breakpoint
+ALTER TABLE "BodyMetric" ADD COLUMN "hipCmEnc" text;--> statement-breakpoint
+ALTER TABLE "BodyMetric" ADD COLUMN "notesEnc" text;--> statement-breakpoint
+ALTER TABLE "HealthProfile" ADD COLUMN "dateOfBirthEnc" text;--> statement-breakpoint
+ALTER TABLE "HealthProfile" ADD COLUMN "heightCmEnc" text;--> statement-breakpoint
+ALTER TABLE "HealthProfile" ADD COLUMN "currentWeightKgEnc" text;--> statement-breakpoint
+ALTER TABLE "HealthProfile" ADD COLUMN "targetWeightKgEnc" text;--> statement-breakpoint
+ALTER TABLE "MealLog" ADD COLUMN "notesEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceAccount" ADD COLUMN "nameEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceAccount" ADD COLUMN "nameBlind" text;--> statement-breakpoint
+ALTER TABLE "FinanceAccount" ADD COLUMN "openingBalanceMinorEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceBudget" ADD COLUMN "amountMinorEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceImportBatch" ADD COLUMN "fileNameEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceImportBatch" ADD COLUMN "errorsEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceRecurringRule" ADD COLUMN "amountMinorEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceRecurringRule" ADD COLUMN "descriptionEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceTransaction" ADD COLUMN "amountMinorEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceTransaction" ADD COLUMN "descriptionEnc" text;--> statement-breakpoint
+ALTER TABLE "FinanceTransaction" ADD COLUMN "importFingerprintBlind" text;--> statement-breakpoint
+CREATE INDEX "FinanceTransaction_userId_importFingerprintBlind_idx" ON "FinanceTransaction" USING btree ("userId","importFingerprintBlind") WHERE "FinanceTransaction"."importFingerprintBlind" is not null;--> statement-breakpoint
+ALTER TABLE "FinanceAccount" ADD CONSTRAINT "FinanceAccount_userId_nameBlind_key" UNIQUE("userId","nameBlind");
