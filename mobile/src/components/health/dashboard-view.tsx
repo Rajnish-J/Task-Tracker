@@ -95,13 +95,13 @@ export function HealthDashboardView({ initialRange }: { initialRange: HealthRang
 
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
             {d.cards.map((c) => (
-              <View key={c.key} accessible accessibilityLabel={c.ariaLabel} style={{ ...card, width: "47%" }}>
+              <Pressable key={c.key} accessibilityRole="button" accessibilityLabel={c.ariaLabel} onPress={() => router.push({ pathname: "/health/detail", params: { metric: c.key === "activity" ? "activity" : c.key } })} style={{ ...card, width: "47%" }}>
                 <Text style={muted}>{c.key[0].toUpperCase() + c.key.slice(1)} · {c.caption}</Text>
                 <Text style={{ color: c.tone === "bad" ? colors.destructive : colors.foreground, fontFamily: font.bold, fontSize: 22 }}>{c.value} <Text style={muted}>{c.unit}</Text></Text>
                 <Text style={muted}>{c.detail}</Text>
                 {c.extra ? <Text style={muted}>{c.extra}</Text> : null}
                 {c.delta ? <Text style={muted}>{c.delta.direction === "up" ? "▲" : c.delta.direction === "down" ? "▼" : "–"} {c.delta.text}</Text> : null}
-              </View>
+              </Pressable>
             ))}
           </View>
 
