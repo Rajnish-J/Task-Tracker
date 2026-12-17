@@ -51,3 +51,17 @@ export type SectionBoard = { section: { id: string; name: string; slug: string; 
 export type TimelineTask = BoardTask & { createdAt: string; projectId: string };
 export type TimelineProject = { id: string; name: string; columns: { id: string; name: string; tasks: TimelineTask[] }[] };
 export type TimelineResponse = { projects: TimelineProject[] };
+
+export type TeamSummary = {
+  id: string; name: string; description: string | null; color: string | null; icon: string | null;
+  createdAt: string; role: "owner" | "member"; memberCount: number;
+};
+export type TeamsOverview = { teams: unknown; overview: { teams: TeamSummary[]; canCreateTeam: boolean } };
+export type TeamUser = { id: string; name: string; email: string; image: string | null };
+export type TeamDetail = {
+  id: string; name: string; description: string | null; role: "owner" | "member"; currentUserId: string;
+  // userId -> project scope ("*" = every project) -> "resource:action"
+  memberPermissions: Record<string, Record<string, string[]>>;
+  members: { id: string; role: "owner" | "member"; user: TeamUser }[];
+  pendingInvitations: { id: string; invitee: TeamUser }[];
+};

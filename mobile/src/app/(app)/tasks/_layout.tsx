@@ -11,7 +11,7 @@ export default function TasksLayout() {
         { name: "timeline", title: "Timeline", icon: CalendarDays },
         { name: "more", title: "More", icon: Ellipsis },
       ]}
-      hidden={["project/[id]", "task", "section/[id]"]}
+      hidden={["project/[id]", "task", "section/[id]", "teams/index", "teams/[id]"]}
     />
   );
 }
