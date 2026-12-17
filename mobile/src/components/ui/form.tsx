@@ -47,3 +47,14 @@ export function ErrorText({ children }: { children: ReactNode }) {
   const { colors, font } = useTheme();
   return children ? <Text style={{ color: colors.destructive, fontFamily: font.regular, fontSize: 14 }}>{children}</Text> : null;
 }
+
+export function Divider({ label = "or" }: { label?: string }) {
+  const { colors, font } = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+      <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+      <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>{label}</Text>
+      <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
+    </View>
+  );
+}

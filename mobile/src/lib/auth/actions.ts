@@ -47,6 +47,14 @@ export async function signUpWithEmail(values: {
   return (await ensureToken()) ? { ok: true } : fail("Account created, but sign-in failed. Sign in instead.");
 }
 
+// Google through better-auth's Expo flow: opens the browser, comes back on the
+// tasktracker:// redirect with the session, which becomes the API token.
+export async function signInWithGoogle(): Promise<AuthResult> {
+  const { error } = await authClient.signIn.social({ provider: "google", callbackURL: "/" });
+  if (error) return fail(error.message ?? "Google sign-in failed. Try again.");
+  return (await ensureToken()) ? { ok: true } : fail("Google sign-in was cancelled.");
+}
+
 // Restore at launch: a stored token that the API still accepts.
 export async function restoreSession(): Promise<MeResponse | null> {
   if (!(await getToken())) return null;

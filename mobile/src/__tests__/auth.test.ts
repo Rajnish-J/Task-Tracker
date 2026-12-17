@@ -6,16 +6,18 @@ jest.mock("expo-secure-store", () => ({
 }));
 const mockSignIn = jest.fn();
 const mockSignUp = jest.fn();
+const mockSocial = jest.fn();
 jest.mock("~/lib/auth/auth-client", () => ({
   authClient: {
-    signIn: { email: (...a: unknown[]) => mockSignIn(...a) },
+    signIn: { email: (...a: unknown[]) => mockSignIn(...a), social: (...a: unknown[]) => mockSocial(...a) },
     signUp: { email: (...a: unknown[]) => mockSignUp(...a) },
     signOut: jest.fn().mockResolvedValue({}),
   },
 }));
 
-import { restoreSession, signInWithEmail, signOutEverywhere, signUpWithEmail } from "~/lib/auth/actions";
+import { restoreSession, signInWithEmail, signInWithGoogle, signOutEverywhere, signUpWithEmail } from "~/lib/auth/actions";
 
+import { authStorage } from "~/lib/auth/storage";
 import { tokenFromCookie } from "~/lib/auth/cookie-token";
 
 beforeEach(() => mockStore.clear());
@@ -56,6 +58,16 @@ describe("email auth", () => {
     const r = await signUpWithEmail({ name: "Al", email: "a@b.co", password: "password1", confirmPassword: "different1" });
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.fieldErrors.confirmPassword).toBe("Passwords do not match");
+  });
+});
+
+describe("google", () => {
+  it("uses the cookie the redirect stored as the API token", async () => {
+    mockSocial.mockResolvedValue({ error: null });
+    await authStorage.setItem("tasktracker-auth_cookie", JSON.stringify({ "better-auth.session_token": { value: "g.sig" } }));
+    expect(await signInWithGoogle()).toEqual({ ok: true });
+    expect(mockStore.get("tasktracker.token")).toBe("g.sig");
+    expect(mockSocial).toHaveBeenCalledWith({ provider: "google", callbackURL: "/" });
   });
 });
 

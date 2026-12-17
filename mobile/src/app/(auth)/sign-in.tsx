@@ -3,7 +3,8 @@ import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { Button, ErrorText, Field } from "~/components/ui/form";
+import { GoogleButton } from "~/components/google-button";
+import { Button, Divider, ErrorText, Field } from "~/components/ui/form";
 import { signInWithEmail } from "~/lib/auth/actions";
 import { useAuth } from "~/lib/auth/auth-context";
 import { useTheme } from "~/theme/theme";
@@ -37,6 +38,8 @@ export default function SignIn() {
       <Field label="Password" value={password} onChangeText={setPassword} secureTextEntry autoComplete="password" error={errors.password} />
       <ErrorText>{message}</ErrorText>
       <Button title="Sign in" onPress={submit} busy={busy} />
+      <Divider />
+      <GoogleButton />
       <View style={{ flexDirection: "row", justifyContent: "center", gap: 4 }}>
         <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>No account?</Text>
         <Link href="/sign-up" style={{ color: colors.foreground, fontFamily: font.medium }}>

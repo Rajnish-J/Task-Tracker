@@ -26,6 +26,8 @@ const config: ExpoConfig = {
   },
   plugins: [
     "expo-router",
+    "expo-secure-store",
+    "expo-web-browser",
     ["expo-splash-screen", { backgroundColor: "#208AEF", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },
