@@ -30,3 +30,13 @@ export function parentOptions(data: SectionsTree, selfId?: string): { value: str
   data.tree.forEach((n) => walk(n, ""));
   return out;
 }
+
+// Fields the edit sheet doesn't show but the update endpoint would otherwise clear.
+export function keepFields(target: { type: "section"; node?: SectionNode } | { type: "project"; project?: SectionProject }) {
+  if (target.type === "section") return target.node?.tag ? { tagId: target.node.tag.id } : {};
+  const p = target.project;
+  return {
+    ...(p?.tag ? { tagId: p.tag.id } : {}),
+    ...(p?.dueDate ? { dueDate: p.dueDate.slice(0, 10) } : {}),
+  };
+}

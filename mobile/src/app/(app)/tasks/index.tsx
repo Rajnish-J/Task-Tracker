@@ -11,7 +11,7 @@ import { apiDelete, apiGet, apiPatch, apiPost } from "~/lib/api/client";
 import { useApiMutation } from "~/lib/data/use-api-mutation";
 import { spaceKey, spaceQuery } from "~/lib/space/space";
 import { useSpace } from "~/lib/space/space-context";
-import { flattenTree, parentOptions, type TreeRow } from "~/lib/tasks/tree";
+import { flattenTree, keepFields, parentOptions, type TreeRow } from "~/lib/tasks/tree";
 import type { SectionNode, SectionProject, SectionsTree } from "~/lib/tasks/types";
 import { useTheme } from "~/theme/theme";
 
@@ -38,7 +38,9 @@ export default function Projects() {
   const withSpace = (path: string) => (teamId ? `${path}?teamId=${teamId}` : path);
 
   const save = useApiMutation(async ({ target, v }: { target: Target; v: NameSheetValues }) => {
-    const common = { name: v.name, description: v.description || undefined };
+    // The update endpoints clear any field left out, so an edit sends the tag (and a project's due date) back.
+    const kept = target.mode === "edit" ? keepFields(target) : {};
+    const common = { name: v.name, description: v.description || undefined, ...kept };
     if (target.type === "section") {
       const body = { ...common, parentId: v.parentId ?? undefined };
       return target.mode === "create"

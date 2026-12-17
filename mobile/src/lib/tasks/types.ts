@@ -59,7 +59,7 @@ export type TeamSummary = {
 export type TeamsOverview = { teams: unknown; overview: { teams: TeamSummary[]; canCreateTeam: boolean } };
 export type TeamUser = { id: string; name: string; email: string; image: string | null };
 export type TeamDetail = {
-  id: string; name: string; description: string | null; role: "owner" | "member"; currentUserId: string;
+  id: string; name: string; description: string | null; color: string | null; icon: string | null; role: "owner" | "member"; currentUserId: string;
   // userId -> project scope ("*" = every project) -> "resource:action"
   memberPermissions: Record<string, Record<string, string[]>>;
   members: { id: string; role: "owner" | "member"; user: TeamUser }[];

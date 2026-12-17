@@ -1,4 +1,4 @@
-import { flattenTree, parentOptions } from "~/lib/tasks/tree";
+import { flattenTree, keepFields, parentOptions } from "~/lib/tasks/tree";
 import type { SectionNode, SectionProject, SectionsTree } from "~/lib/tasks/types";
 
 const proj = (id: string): SectionProject => ({ id, name: id, slug: id, taskCount: 0, description: null, dueDate: null, sectionId: null, tag: null });
@@ -19,4 +19,11 @@ test("parent options exclude the section and its subtree", () => {
   expect(parentOptions(data).map((o) => o.value)).toEqual(["a", "b"]);
   expect(parentOptions(data, "a")).toEqual([]);
   expect(parentOptions(data, "b").map((o) => o.value)).toEqual(["a"]);
+});
+
+test("an edit sends back the tag and due date it doesn't show", () => {
+  const tag = { id: "t1", name: "x", color: "c" };
+  expect(keepFields({ type: "project", project: { ...proj("p"), tag, dueDate: "2026-12-20T00:00:00.000Z" } })).toEqual({ tagId: "t1", dueDate: "2026-12-20" });
+  expect(keepFields({ type: "section", node: { ...node("a"), tag } })).toEqual({ tagId: "t1" });
+  expect(keepFields({ type: "project", project: proj("p") })).toEqual({});
 });

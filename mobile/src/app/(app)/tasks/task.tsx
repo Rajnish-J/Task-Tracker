@@ -44,7 +44,7 @@ function TaskForm({ board, task, startColumn }: { board: ProjectBoard; task?: Bo
   const refresh = () => qc.invalidateQueries({ queryKey: ["space", teamId ?? "personal"] });
 
   const [f, setF] = useState<TaskForm>({
-    title: task?.title ?? "", description: task?.description ?? "", priority: task?.priority ?? "MEDIUM",
+    title: task?.title ?? "", shortDescription: task?.shortDescription ?? "", description: task?.description ?? "", notes: task?.notes ?? "", referenceUrl: task?.referenceUrl ?? "", priority: task?.priority ?? "MEDIUM",
     dueDate: task?.dueDate?.slice(0, 10) ?? "", columnId: task?.columnId ?? startColumn, tagId: task?.tag?.id ?? "", newTag: "",
   });
   const [item, setItem] = useState("");
@@ -77,7 +77,10 @@ function TaskForm({ board, task, startColumn }: { board: ProjectBoard; task?: Bo
     <FormScroll>
       <Stack.Screen options={{ title: task ? "Edit task" : "New task" }} />
       <TextField label="Title" value={f.title} onChangeText={(v) => set("title", v)} error={err.title} maxLength={120} />
+      <TextField label="Short description" value={f.shortDescription} onChangeText={(v) => set("shortDescription", v)} maxLength={160} error={err.shortDescription} />
       <TextField label="Description" value={f.description} onChangeText={(v) => set("description", v)} multiline maxLength={600} error={err.description} />
+      <TextField label="Notes" value={f.notes} onChangeText={(v) => set("notes", v)} multiline maxLength={1200} error={err.notes} />
+      <TextField label="Reference link" value={f.referenceUrl} onChangeText={(v) => set("referenceUrl", v)} error={err.referenceUrl} />
       <Choice<Priority> label="Priority" value={f.priority} options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))} onChange={(v) => set("priority", v)} />
       <SelectField label="Column" value={f.columnId} options={board.columns.map((c) => ({ value: c.id, label: c.name }))} onChange={(v) => set("columnId", v)} />
       <DateField label="Due date" value={f.dueDate} onChange={(v) => set("dueDate", v)} placeholder="No due date" error={err.dueDate} />

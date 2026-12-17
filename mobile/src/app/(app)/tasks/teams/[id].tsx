@@ -34,7 +34,7 @@ export default function TeamScreen() {
   const refresh = () => qc.invalidateQueries({ queryKey: ["teams"] });
   const fail = (e: Error) => toast({ message: e.message, tone: "error" });
 
-  const edit = useApiMutation(({ name, description }: { name: string; description: string }) => apiPatch(`/teams/${id}`, { name, description: description || undefined }), { onSuccess: () => { setEditing(false); void refresh(); } });
+  const edit = useApiMutation(({ name, description }: { name: string; description: string }) => apiPatch(`/teams/${id}`, { name, description: description || undefined, color: q.data?.color ?? undefined, icon: q.data?.icon ?? undefined }), { onSuccess: () => { setEditing(false); void refresh(); } });
   const invite = useApiMutation((inviteeId: string) => apiPost(`/teams/${id}/invitations`, { inviteeId }), { onSuccess: () => { toast({ message: "Invitation sent" }); setInviting(false); setSearch(""); void refresh(); }, onError: fail });
   const cancel = useApiMutation((invId: string) => apiDelete(`/teams/${id}/invitations/${invId}`), { onSuccess: () => void refresh(), onError: fail });
   const remove = useApiMutation((userId: string) => apiDelete(`/teams/${id}/members/${userId}`), { onSuccess: () => void refresh(), onError: fail });
