@@ -6,6 +6,7 @@
 // Also confirms that existing user/Project/Task row counts are unchanged.
 //
 // Run with:  npm run db:finance:verify   (after npm run db:finance)
+import "./use-admin-db";
 import { createId } from "@paralleldrive/cuid2";
 import { and, eq, sql } from "drizzle-orm";
 

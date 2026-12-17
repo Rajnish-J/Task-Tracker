@@ -5,6 +5,7 @@
 // Never writes global catalog rows.
 //
 // Run with:  npm run db:health:verify   (after db:health and db:seed:health)
+import "./use-admin-db";
 import { createId } from "@paralleldrive/cuid2";
 import { and, eq, isNull, sql } from "drizzle-orm";
 

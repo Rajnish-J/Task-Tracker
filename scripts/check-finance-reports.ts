@@ -10,6 +10,7 @@
 // rows cascade away; it is deleted in `finally` even when a check fails.
 //
 // Run with:  npm run db:finance:reports   (after npm run db:finance)
+import "./use-admin-db";
 import { createId } from "@paralleldrive/cuid2";
 import { eq } from "drizzle-orm";
 

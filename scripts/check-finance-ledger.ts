@@ -7,6 +7,7 @@
 // rows cascade away; the user is deleted in `finally` even when a check fails.
 //
 // Run with:  npm run db:finance:ledger   (after npm run db:finance)
+import "./use-admin-db";
 import { createId } from "@paralleldrive/cuid2";
 import { eq, sql } from "drizzle-orm";
 
