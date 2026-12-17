@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
+import { getScopedSession } from "@/lib/auth-scope";
 
-import { auth } from "@/lib/auth";
 
 import type { ApiFailure } from "./contracts";
 
@@ -19,7 +19,7 @@ export function unauthorized(): NextResponse<ApiFailure> {
 // revoked (never redirects, unlike getCurrentUserId).
 export async function getApiUser(request: Request): Promise<ApiUser | null> {
   try {
-    const session = await auth.api.getSession({ headers: request.headers });
+    const session = await getScopedSession(request.headers);
     if (!session) return null;
     return {
       id: session.user.id,

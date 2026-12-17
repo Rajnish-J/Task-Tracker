@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { getScopedSession } from "@/lib/auth-scope";
 import { redirect } from "next/navigation";
 
 import { auth } from "@/lib/auth";
@@ -29,7 +30,7 @@ export type AccountRow = {
 // show the same account and the same notifications.
 export async function getGeneralSettingsData() {
   const hdrs = await headers();
-  const session = await auth.api.getSession({ headers: hdrs });
+  const session = await getScopedSession(hdrs);
   if (!session) redirect("/login");
 
   const [sessions, accounts, notifications] = await Promise.all([

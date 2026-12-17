@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
+import { getScopedSession } from "@/lib/auth-scope";
 import { userCipher } from "@/lib/security/cipher";
 import { desc, eq } from "drizzle-orm";
 
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { conversations } from "@/lib/db/schema";
 
@@ -10,7 +10,7 @@ export const runtime = "nodejs";
 
 // List the signed-in user's conversations, newest activity first.
 export async function GET(req: Request) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
