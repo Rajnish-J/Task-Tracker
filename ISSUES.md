@@ -1327,19 +1327,19 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** TalkBack labels, 48dp touch targets, font scaling to 200%, and haptics on save and delete.
   - **Done when:** a TalkBack pass over the main flows finds no unlabelled control.
 
-### Android Spec 10 · Tasks Screens · not on GitHub yet
+### Android Spec 10 · Tasks Screens · [#261](https://github.com/Rajnish-J/Task-Tracker/issues/261) · in review
 
 **Branch:** `feat/android-tasks-screens` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the whole Task Tracker on a phone, in personal and team spaces.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-TASK-01 · Dashboard | P0 | AND-TAPI-02, AND-SHELL-03 | ⬜ |
-| – | AND-TASK-02 · Sections and projects | P0 | AND-TAPI-03 | ⬜ |
-| – | AND-TASK-03 · Project board on a phone | P0 | Android look and feel, AND-TAPI-03 | ⬜ |
-| – | AND-TASK-04 · Task sheet | P0 | AND-UI-01, AND-TAPI-03 | ⬜ |
-| – | AND-TASK-05 · Section board | P0 | AND-TAPI-02 | ⬜ |
-| – | AND-TASK-06 · Timeline | P1 | AND-TAPI-04 | ⬜ |
-| – | AND-TASK-07 · Teams | P0 | AND-TAPI-05 | ⬜ |
+| – | AND-TASK-01 · Dashboard | P0 | AND-TAPI-02, AND-SHELL-03 | ✅ |
+| – | AND-TASK-02 · Sections and projects | P0 | AND-TAPI-03 | ✅ |
+| – | AND-TASK-03 · Project board on a phone | P0 | Android look and feel, AND-TAPI-03 | ✅ |
+| – | AND-TASK-04 · Task sheet | P0 | AND-UI-01, AND-TAPI-03 | ✅ |
+| – | AND-TASK-05 · Section board | P0 | AND-TAPI-02 | ✅ |
+| – | AND-TASK-06 · Timeline | P1 | AND-TAPI-04 | ✅ |
+| – | AND-TASK-07 · Teams | P0 | AND-TAPI-05 | ✅ |
 
 **Details:**
 
@@ -1349,6 +1349,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - **AND-TASK-02**
   - **Scope:** the tree, and creating, renaming and deleting sections, projects and columns.
   - **Done when:** a change made in the app shows on the web.
+  - **Built:** columns are created, renamed and deleted from the project board (hold a column name), where the web does it.
 - **AND-TASK-03**
   - **Scope:** the columns and task cards, and moving tasks between columns.
   - **Done when:** a move made in the app shows on the web board.
