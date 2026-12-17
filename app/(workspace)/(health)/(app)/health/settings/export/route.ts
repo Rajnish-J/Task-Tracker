@@ -11,6 +11,8 @@ import {
   mealLogs,
   waterLogs,
 } from "@/lib/db/schema";
+import { openMetric, openNotes, openProfile, ACTIVITY, MEAL } from "@/lib/health/sealing";
+import { userCipher } from "@/lib/security/cipher";
 import { getHealthApiUserId } from "@/lib/health/session";
 import { getHealthToday } from "@/lib/health/today";
 
@@ -30,11 +32,10 @@ export async function GET(request: Request) {
   const today = await getHealthToday();
 
   if (format === "csv") {
-    const rows = await db
-      .select()
-      .from(bodyMetrics)
-      .where(eq(bodyMetrics.userId, userId))
-      .orderBy(asc(bodyMetrics.logDate));
+    const cipher = await userCipher(userId);
+    const rows = (
+      await db.select().from(bodyMetrics).where(eq(bodyMetrics.userId, userId)).orderBy(asc(bodyMetrics.logDate))
+    ).map((row) => openMetric(cipher, row));
     const header = ["date", "weight_kg", "body_fat_pct", "waist_cm", "chest_cm", "hip_cm", "notes"];
     const lines = rows.map((row) =>
       [row.logDate, row.weightKg, row.bodyFatPct, row.waistCm, row.chestCm, row.hipCm, row.notes].map(csvCell).join(","),
@@ -53,15 +54,19 @@ export async function GET(request: Request) {
     db.select().from(foodImportBatches).where(eq(foodImportBatches.userId, userId)),
   ]);
 
+  // Decrypted for the owner; the ciphertext columns are left out of the file.
+  const cipher = await userCipher(userId);
+  const plain = <T extends object>(row: T) =>
+    Object.fromEntries(Object.entries(row).filter(([key]) => !key.endsWith("Enc")));
   const body = JSON.stringify(
     {
       exportedAt: new Date().toISOString(),
-      profile: profile[0] ?? null,
-      bodyMetrics: metrics,
-      mealLogs: meals,
+      profile: profile[0] ? plain(openProfile(cipher, profile[0])) : null,
+      bodyMetrics: metrics.map((row) => plain(openMetric(cipher, row))),
+      mealLogs: meals.map((row) => plain(openNotes(cipher, MEAL, row))),
       foodEntries: entries,
       waterLogs: water,
-      activityLogs: activity,
+      activityLogs: activity.map((row) => plain(openNotes(cipher, ACTIVITY, row))),
       customFoods,
       foodImportBatches: imports,
     },

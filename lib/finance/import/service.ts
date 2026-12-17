@@ -44,6 +44,7 @@ import { readWorkbook } from "@/lib/finance/import/xlsx";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { lockUserLedger, type Tx } from "@/lib/finance/mutations";
 import { normalizeFinanceName } from "@/lib/finance/text";
+import { userCipher } from "@/lib/security/cipher";
 
 const CHANGED = "The file changed since preview. Please re-upload.";
 const INSERT_CHUNK = 500;
@@ -65,14 +66,23 @@ async function loadAccounts(executor: LedgerExecutor, userId: string): Promise<P
     .select({
       id: financeAccounts.id,
       name: financeAccounts.name,
+      nameEnc: financeAccounts.nameEnc,
       openingBalanceMinor: financeAccounts.openingBalanceMinor,
+      openingBalanceMinorEnc: financeAccounts.openingBalanceMinorEnc,
       openingDate: financeAccounts.openingDate,
     })
     .from(financeAccounts)
     // Archived accounts keep counting in history, so they stay in the ledger
     // maths, but can't be chosen as a target (see loadAccountRefs).
     .where(eq(financeAccounts.userId, userId));
-  return rows.map((row) => ({ ...row, openingBalanceMinor: Number(row.openingBalanceMinor) }));
+  const cipher = await userCipher(userId);
+  return rows.map(({ openingBalanceMinorEnc, nameEnc, ...row }) => ({
+    ...row,
+    name: cipher.openText("FinanceAccount", "name", nameEnc, row.name) ?? row.name,
+    openingBalanceMinor: Number(
+      cipher.openNumber("FinanceAccount", "openingBalanceMinor", openingBalanceMinorEnc, row.openingBalanceMinor),
+    ),
+  }));
 }
 
 async function loadExisting(executor: LedgerExecutor, userId: string): Promise<ExistingTransaction[]> {
@@ -83,18 +93,24 @@ async function loadExisting(executor: LedgerExecutor, userId: string): Promise<E
       date: t.occurredOn,
       kind: t.kind,
       amountMinor: t.amountMinor,
+      amountMinorEnc: t.amountMinorEnc,
       accountId: t.accountId,
       toAccountId: t.toAccountId,
       description: t.description,
+      descriptionEnc: t.descriptionEnc,
       fingerprint: t.importFingerprint,
+      fingerprintBlind: t.importFingerprintBlind,
     })
     .from(t)
     .where(eq(t.userId, userId));
-  return rows.map((row) => ({
+  const cipher = await userCipher(userId);
+  return rows.map(({ amountMinorEnc, descriptionEnc, fingerprintBlind, fingerprint, ...row }) => ({
     ...row,
+    // Compared in blind form: legacy plaintext fingerprints are keyed on load.
+    fingerprint: fingerprintBlind ?? (fingerprint ? cipher.blind("FinanceTransaction", "importFingerprintBlind", fingerprint) : null),
     kind: row.kind as TransactionKind,
-    amountMinor: Number(row.amountMinor),
-    description: row.description ?? "",
+    amountMinor: Number(cipher.openNumber("FinanceTransaction", "amountMinor", amountMinorEnc, row.amountMinor)),
+    description: cipher.openText("FinanceTransaction", "description", descriptionEnc, row.description) ?? "",
   }));
 }
 
@@ -204,7 +220,9 @@ export async function previewImport(
   const decisions = withDefaults(parsed, input.decisions, settingsDefault);
   if (input.decisions) assertDecisionsMatch(parsed, decisions);
 
-  const plan = buildPlan({ parsed, decisions, accounts, mapping, existing });
+  const cipher = await userCipher(userId);
+  const fingerprintKey = (f: string) => cipher.blind("FinanceTransaction", "importFingerprintBlind", f) ?? f;
+  const plan = buildPlan({ parsed, decisions, accounts, mapping, existing, fingerprintKey });
   const selected = parsed.rows.filter(
     (row) =>
       decisions.options.sheets.includes(row.sheet) &&
@@ -327,12 +345,14 @@ export async function commitImport(
       loadMappingContext(tx, userId),
       loadExisting(tx, userId),
     ]);
-    const first = buildPlan({ parsed, decisions, accounts, mapping, existing });
+    const cipher = await userCipher(userId);
+    const fingerprintKey = (f: string) => cipher.blind("FinanceTransaction", "importFingerprintBlind", f) ?? f;
+    const first = buildPlan({ parsed, decisions, accounts, mapping, existing, fingerprintKey });
     if (first.blockers.length > 0) throw new FinanceValidationError("invalid", first.blockers[0]);
 
     // Final ids first, so the fingerprints use the accounts' real ids.
     const newAccountIds = Object.fromEntries(first.newAccounts.map((a) => [a.tempId.slice(NEW_ACCOUNT_PREFIX.length), createId()]));
-    const plan = buildPlan({ parsed, decisions, accounts, mapping, existing, newAccountIds });
+    const plan = buildPlan({ parsed, decisions, accounts, mapping, existing, newAccountIds, fingerprintKey });
 
     if (plan.newAccounts.length > 0) {
       const [{ next }] = await tx
@@ -344,6 +364,8 @@ export async function commitImport(
           id: account.tempId,
           userId,
           name: account.name,
+          nameEnc: cipher.text("FinanceAccount", "name", account.name),
+          nameBlind: cipher.blind("FinanceAccount", "nameBlind", normalizeFinanceName(account.name)),
           nameNormalized: normalizeFinanceName(account.name),
           type: /cash/i.test(account.name) ? "cash" : "bank",
           sortOrder: Number(next) + i,
@@ -369,6 +391,7 @@ export async function commitImport(
       .values({
         userId,
         fileName: input.fileName.slice(0, 200),
+        fileNameEnc: cipher.text("FinanceImportBatch", "fileName", input.fileName.slice(0, 200)),
         format: parsed.format as ImportFormat,
         options: {
           sheets: decisions.options.sheets,
@@ -387,6 +410,7 @@ export async function commitImport(
         adjustmentRows: plan.adjustments.length,
         errorRows: c.errors,
         errors: plan.errors.slice(0, MAX_ERRORS_STORED),
+        errorsEnc: cipher.json("FinanceImportBatch", "errors", plan.errors.slice(0, MAX_ERRORS_STORED)),
       })
       .returning({ id: financeImportBatches.id });
 
@@ -398,11 +422,14 @@ export async function commitImport(
       categoryId: t.categoryId,
       subcategoryId: t.subcategoryId,
       amountMinor: t.amountMinor,
+      amountMinorEnc: cipher.number("FinanceTransaction", "amountMinor", t.amountMinor),
       occurredOn: t.date,
       occurredAt: wallClock(t.date, t.time),
       description: t.description === "" ? null : t.description,
+      descriptionEnc: cipher.text("FinanceTransaction", "description", t.description === "" ? null : t.description),
       importBatchId: batch.id,
       importFingerprint: t.fingerprint,
+      importFingerprintBlind: t.fingerprint ? fingerprintKey(t.fingerprint) : null,
     }));
     for (let i = 0; i < values.length; i += INSERT_CHUNK) {
       await tx.insert(financeTransactions).values(values.slice(i, i + INSERT_CHUNK));
@@ -411,7 +438,11 @@ export async function commitImport(
     for (const opening of plan.openings) {
       await tx
         .update(financeAccounts)
-        .set({ openingBalanceMinor: opening.balanceMinor, openingDate: opening.date })
+        .set({
+          openingBalanceMinor: opening.balanceMinor,
+          openingBalanceMinorEnc: cipher.number("FinanceAccount", "openingBalanceMinor", opening.balanceMinor),
+          openingDate: opening.date,
+        })
         .where(and(eq(financeAccounts.id, opening.accountId), eq(financeAccounts.userId, userId)));
     }
     await saveMappings(tx, userId, plan.mappingsUsed);

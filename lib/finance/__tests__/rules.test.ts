@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { FinanceValidationError } from "@/lib/finance/errors";
 import {
+  assertAmountInRange,
   assertCategoryDepth,
   assertCategoryMatchesKind,
   assertMergeCompatible,
@@ -137,5 +138,30 @@ describe("assertMergeCompatible", () => {
     expect(failure(() => assertMergeCompatible(food, { id: "snacks", kind: "expense", parentId: "food" })).code).toBe(
       "invalid",
     );
+  });
+});
+
+describe("assertAmountInRange", () => {
+  it("accepts a positive amount up to ₹1 crore", () => {
+    expect(() => assertAmountInRange("transaction", 1)).not.toThrow();
+    expect(() => assertAmountInRange("transaction", 1_00_00_000_00)).not.toThrow();
+    expect(() => assertAmountInRange("budget", 5000)).not.toThrow();
+    expect(() => assertAmountInRange("recurring", 5000)).not.toThrow();
+  });
+  it("rejects zero, negatives, fractions and anything above the limit", () => {
+    expect(failure(() => assertAmountInRange("transaction", 0)).code).toBe("invalid");
+    expect(failure(() => assertAmountInRange("recurring", -5)).code).toBe("invalid");
+    expect(failure(() => assertAmountInRange("transaction", 1.5)).fieldErrors).toHaveProperty("amountMinor");
+    expect(failure(() => assertAmountInRange("budget", 1_00_00_000_01)).code).toBe("limit");
+  });
+  it("allows signed, non-zero adjustments", () => {
+    expect(() => assertAmountInRange("adjustment", -250)).not.toThrow();
+    expect(failure(() => assertAmountInRange("adjustment", 0)).code).toBe("invalid");
+    expect(failure(() => assertAmountInRange("adjustment", -1_00_00_000_01)).code).toBe("limit");
+  });
+  it("allows an opening balance of zero or below, within the limit", () => {
+    expect(() => assertAmountInRange("opening", 0)).not.toThrow();
+    expect(() => assertAmountInRange("opening", -10_000)).not.toThrow();
+    expect(failure(() => assertAmountInRange("opening", -1_00_00_000_01, "openingBalanceMinor")).fieldErrors).toHaveProperty("openingBalanceMinor");
   });
 });

@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { userCipher } from "@/lib/security/cipher";
+import { CONVERSATION, MESSAGE } from "@/lib/security/task-tree";
 import { APICallError, LoadAPIKeyError } from "@ai-sdk/provider";
 import {
   RetryError,
@@ -91,18 +93,24 @@ async function nextIdx(conversationId: string) {
   return (last?.idx ?? -1) + 1;
 }
 
+// Messages are stored encrypted beside the plaintext columns (AND-SEC-06),
+// under the signed-in user's key.
 async function persistRow(
+  uid: string,
   conversationId: string,
   role: string,
   content: unknown,
   text: string | null,
 ) {
+  const cipher = await userCipher(uid);
   await db.insert(chatMessages).values({
     conversationId,
     idx: await nextIdx(conversationId),
     role,
     content,
+    contentEnc: cipher.json(MESSAGE, "content", content),
     text,
+    textEnc: cipher.text(MESSAGE, "text", text),
   });
 }
 
@@ -110,13 +118,18 @@ async function persistRow(
 // a user text message (a history starting with an orphaned tool result is
 // rejected), and tail-trimmed so it never ends with an assistant tool call
 // missing its result (possible if a previous stream aborted mid-loop).
-async function loadHistory(conversationId: string): Promise<ModelMessage[]> {
-  const rows = await db
-    .select({ role: chatMessages.role, content: chatMessages.content })
+async function loadHistory(uid: string, conversationId: string): Promise<ModelMessage[]> {
+  const stored = await db
+    .select({ role: chatMessages.role, content: chatMessages.content, contentEnc: chatMessages.contentEnc })
     .from(chatMessages)
     .where(eq(chatMessages.conversationId, conversationId))
     .orderBy(desc(chatMessages.idx))
     .limit(HISTORY_ROWS);
+  const cipher = await userCipher(uid);
+  const rows = stored.map((row) => ({
+    role: row.role,
+    content: cipher.openJson(MESSAGE, "content", row.contentEnc, row.content) ?? row.content,
+  }));
   rows.reverse();
 
   const messages = normalizeStoredMessages(rows);
@@ -223,12 +236,17 @@ export async function POST(req: Request) {
   } else {
     const [created] = await db
       .insert(conversations)
-      .values({ title: deriveConversationTitle(body.message), userId: uid })
+      .values({
+        title: deriveConversationTitle(body.message),
+        titleEnc: (await userCipher(uid)).text(CONVERSATION, "title", deriveConversationTitle(body.message)),
+        userId: uid,
+      })
       .returning({ id: conversations.id });
     conversationId = created.id;
   }
 
   await persistRow(
+    uid,
     conversationId,
     "user",
     [{ type: "text", text: body.message }],
@@ -240,7 +258,7 @@ export async function POST(req: Request) {
     .where(eq(conversations.id, conversationId));
 
   const [history, snapshot] = await Promise.all([
-    loadHistory(conversationId),
+    loadHistory(uid, conversationId),
     buildWorkspaceContext(uid),
   ]);
 
@@ -340,6 +358,7 @@ export async function POST(req: Request) {
         for (const step of steps) {
           for (const message of step.response.messages) {
             await persistRow(
+              uid,
               convId,
               message.role,
               stampDurations(message.content, toolRuntime),

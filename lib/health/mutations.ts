@@ -45,6 +45,8 @@ import { CUSTOM_FOOD_SOURCE, toFoodItemRow } from "@/lib/health/food-import-serv
 import { toSearchResult, type FoodSearchResult } from "@/lib/health/food-ranking";
 import { toFoodResult } from "@/lib/health/food-search";
 import { pickNutrients } from "@/lib/health/nutrients";
+import { openMetric, openNotes, openProfile, sealMetric, sealNotes, sealProfile, ACTIVITY, MEAL, METRIC } from "@/lib/health/sealing";
+import { userCipher, type FieldCipher } from "@/lib/security/cipher";
 import {
   computeEntrySnapshot,
   isDuplicateSubmission,
@@ -100,23 +102,25 @@ type Executor = typeof db | Tx;
 // weigh-ins left it keeps the last known weight (targets still need one).
 export async function syncCurrentWeight(executor: Executor, userId: string): Promise<number | null> {
   const [latest] = await executor
-    .select({ weightKg: bodyMetrics.weightKg })
+    .select({ weightKg: bodyMetrics.weightKg, weightKgEnc: bodyMetrics.weightKgEnc })
     .from(bodyMetrics)
     .where(eq(bodyMetrics.userId, userId))
     .orderBy(desc(bodyMetrics.logDate))
     .limit(1);
   if (!latest) return null;
+  const cipher = await userCipher(userId);
+  const weightKg = openMetric(cipher, { ...latest, bodyFatPct: null, bodyFatPctEnc: null, waistCm: null, waistCmEnc: null, chestCm: null, chestCmEnc: null, hipCm: null, hipCmEnc: null, notes: null, notesEnc: null }).weightKg;
   await executor
     .update(healthProfiles)
-    .set({ currentWeightKg: latest.weightKg })
+    .set({ currentWeightKg: weightKg, ...sealProfile(cipher, { currentWeightKg: weightKg }) })
     .where(eq(healthProfiles.userId, userId));
-  return latest.weightKg;
+  return weightKg;
 }
 
 async function loadProfile(executor: Executor, userId: string): Promise<HealthProfile> {
   const [profile] = await executor.select().from(healthProfiles).where(eq(healthProfiles.userId, userId)).limit(1);
   if (!profile) throw new HealthValidationError("not_found", "Set up your health profile first.");
-  return profile;
+  return openProfile(await userCipher(userId), profile);
 }
 
 // ---------------------------------------------------------------------------
@@ -142,23 +146,26 @@ export async function saveOnboardingCore(userId: string, values: OnboardingValue
     targetsCalculatedAt: new Date(),
   };
 
+  const cipher = await userCipher(userId);
+  const sealed = sealProfile(cipher, profileValues);
   await db.transaction(async (tx) => {
     await tx
       .insert(healthProfiles)
-      .values({ userId, ...profileValues, onboardingCompletedAt: new Date() })
+      .values({ userId, ...profileValues, ...sealed, onboardingCompletedAt: new Date() })
       .onConflictDoUpdate({
         target: healthProfiles.userId,
         set: {
           ...profileValues,
+          ...sealed,
           onboardingCompletedAt: sql`coalesce(${healthProfiles.onboardingCompletedAt}, now())`,
         },
       });
     await tx
       .insert(bodyMetrics)
-      .values({ userId, logDate: today, weightKg: values.currentWeightKg as number })
+      .values({ userId, logDate: today, weightKg: values.currentWeightKg as number, ...sealMetric(cipher, { weightKg: values.currentWeightKg as number }) })
       .onConflictDoUpdate({
         target: [bodyMetrics.userId, bodyMetrics.logDate],
-        set: { weightKg: values.currentWeightKg as number },
+        set: { weightKg: values.currentWeightKg as number, ...sealMetric(cipher, { weightKg: values.currentWeightKg as number }) },
       });
     await syncCurrentWeight(tx, userId);
   });
@@ -192,26 +199,29 @@ export async function saveBodyMetricCore(
     hipCm: values.hipCm as number | null,
     notes: values.notes,
   };
+  const cipher = await userCipher(userId);
+  const sealedRow = { ...row, ...sealMetric(cipher, row) };
 
   return db.transaction(async (tx) => {
     const [previous] = await tx
-      .select({ weightKg: bodyMetrics.weightKg })
+      .select({ weightKg: bodyMetrics.weightKg, weightKgEnc: bodyMetrics.weightKgEnc })
       .from(bodyMetrics)
       .where(and(eq(bodyMetrics.userId, userId), lt(bodyMetrics.logDate, values.logDate)))
       .orderBy(desc(bodyMetrics.logDate))
       .limit(1);
     const [metric] = await tx
       .insert(bodyMetrics)
-      .values({ userId, logDate: values.logDate, ...row, loggedAt: loggedAt ?? sql`now()` })
+      .values({ userId, logDate: values.logDate, ...sealedRow, loggedAt: loggedAt ?? sql`now()` })
       .onConflictDoUpdate({
         target: [bodyMetrics.userId, bodyMetrics.logDate],
-        set: values.time && loggedAt ? { ...row, loggedAt } : row,
+        set: values.time && loggedAt ? { ...sealedRow, loggedAt } : sealedRow,
       })
       .returning();
     const currentWeightKg = await syncCurrentWeight(tx, userId);
+    const previousKg = previous ? (cipher.openNumber(METRIC, "weightKg", previous.weightKgEnc, previous.weightKg) ?? previous.weightKg) : null;
     return {
-      metric,
-      deltaKg: previous ? Math.round((metric.weightKg - previous.weightKg) * 10) / 10 : null,
+      metric: openMetric(cipher, metric),
+      deltaKg: previousKg !== null ? Math.round((row.weightKg - previousKg) * 10) / 10 : null,
       currentWeightKg,
     };
   });
@@ -251,9 +261,11 @@ export async function updateHealthSettingsCore(userId: string, update: HealthSet
   }
   if (update.section === "targets") assertSafeCalorieTarget(profile.sex as Sex, update.values.calorieTarget);
 
+  const values = update.section === "targets" ? pickTargets(update.values) : update.values;
+  const sealed = update.section === "profile" || update.section === "goal" ? sealProfile(await userCipher(userId), update.values) : {};
   await db
     .update(healthProfiles)
-    .set(update.section === "targets" ? pickTargets(update.values) : update.values)
+    .set({ ...values, ...sealed })
     .where(eq(healthProfiles.userId, userId));
 }
 
@@ -490,6 +502,7 @@ export async function createMealLogCore(
         logDate: values.logDate,
         mealType: values.mealType,
         notes: values.notes,
+        notesEnc: sealNotes(await userCipher(userId), MEAL, values.notes),
         loggedAt: loggedAt ?? sql`now()`,
       })
       .returning({ id: mealLogs.id });
@@ -556,6 +569,7 @@ export async function updateMealLogCore(
         logDate: values.logDate,
         mealType: values.mealType,
         notes: values.notes,
+        notesEnc: sealNotes(await userCipher(userId), MEAL, values.notes),
         ...(loggedAt === undefined ? {} : { loggedAt: loggedAt ?? sql`now()` }),
       })
       .where(and(eq(mealLogs.id, mealLogId), eq(mealLogs.userId, userId)));
@@ -625,7 +639,7 @@ async function mealFor(tx: Tx, userId: string, logDate: string, mealType: MealTy
     .orderBy(asc(mealLogs.createdAt))
     .limit(1);
   if (found) return found.id;
-  const [created] = await tx.insert(mealLogs).values({ userId, logDate, mealType, notes }).returning({ id: mealLogs.id });
+  const [created] = await tx.insert(mealLogs).values({ userId, logDate, mealType, notes, notesEnc: sealNotes(await userCipher(userId), MEAL, notes) }).returning({ id: mealLogs.id });
   return created.id;
 }
 
@@ -648,7 +662,7 @@ async function loadOwnedEntry(tx: Tx, userId: string, entryId: string) {
     .where(and(eq(foodEntries.id, entryId), eq(foodEntries.userId, userId), eq(mealLogs.userId, userId)))
     .limit(1);
   if (!row) throw new HealthValidationError("not_found", "That entry no longer exists.");
-  return row;
+  return { ...row, meal: openNotes(await userCipher(userId), MEAL, row.meal) };
 }
 
 // Adds one food to an existing meal. The same food, quantity and unit added
@@ -773,7 +787,7 @@ export async function restoreFoodEntryCore(userId: string, payload: UndoPayload)
     if (!mealLogId) {
       const [recreated] = await tx
         .insert(mealLogs)
-        .values({ id: meal.id, userId, logDate: meal.logDate, mealType: meal.mealType, notes: meal.notes })
+        .values({ id: meal.id, userId, logDate: meal.logDate, mealType: meal.mealType, notes: meal.notes, notesEnc: sealNotes(await userCipher(userId), MEAL, meal.notes) })
         .onConflictDoNothing()
         .returning({ id: mealLogs.id });
       mealLogId = recreated?.id ?? (await mealFor(tx, userId, meal.logDate, meal.mealType, meal.notes));
@@ -821,11 +835,14 @@ export async function repeatMealsCore(userId: string, values: RepeatMealsValues)
   const { fromDate, toDate, confirm } = values;
   return db.transaction(async (tx) => {
     await lockUserMeals(tx, userId);
-    const sources = await tx
-      .select()
-      .from(mealLogs)
-      .where(and(eq(mealLogs.userId, userId), eq(mealLogs.logDate, fromDate)))
-      .orderBy(asc(mealLogs.createdAt));
+    const cipher = await userCipher(userId);
+    const sources = (
+      await tx
+        .select()
+        .from(mealLogs)
+        .where(and(eq(mealLogs.userId, userId), eq(mealLogs.logDate, fromDate)))
+        .orderBy(asc(mealLogs.createdAt))
+    ).map((meal) => openNotes(cipher, MEAL, meal));
     const entries =
       sources.length === 0
         ? []
@@ -872,7 +889,7 @@ export async function repeatMealsCore(userId: string, values: RepeatMealsValues)
       if (rows.length === 0) continue;
       const [copy] = await tx
         .insert(mealLogs)
-        .values({ userId, logDate: toDate, mealType: meal.mealType, notes: meal.notes })
+        .values({ userId, logDate: toDate, mealType: meal.mealType, notes: meal.notes, notesEnc: sealNotes(cipher, MEAL, meal.notes) })
         .returning({ id: mealLogs.id });
       await tx.insert(foodEntries).values(
         rows.map((entry) => ({
@@ -1096,24 +1113,27 @@ export type SavedActivity = {
 async function loadBurnWeight(executor: Executor, userId: string): Promise<BurnWeight> {
   const [[latest], [profile]] = await Promise.all([
     executor
-      .select({ weightKg: bodyMetrics.weightKg })
+      .select({ weightKg: bodyMetrics.weightKg, weightKgEnc: bodyMetrics.weightKgEnc })
       .from(bodyMetrics)
       .where(eq(bodyMetrics.userId, userId))
       .orderBy(desc(bodyMetrics.logDate))
       .limit(1),
     executor
-      .select({ weightKg: healthProfiles.currentWeightKg })
+      .select({ weightKg: healthProfiles.currentWeightKg, weightKgEnc: healthProfiles.currentWeightKgEnc })
       .from(healthProfiles)
       .where(eq(healthProfiles.userId, userId))
       .limit(1),
   ]);
-  return resolveBurnWeight(latest?.weightKg, profile?.weightKg);
+  const cipher = await userCipher(userId);
+  const kg = (r?: { weightKg: number | null; weightKgEnc: string | null }, table = METRIC, col = "weightKg") =>
+    r ? cipher.openNumber(table, col, r.weightKgEnc, r.weightKg) : undefined;
+  return resolveBurnWeight(kg(latest), kg(profile, "HealthProfile", "currentWeightKg"));
 }
 
 // The columns an entry's form values set. Steps and minutes are already whole
 // numbers (the schema rounds them). A typed calorie value is kept exactly as
 // a manual override; otherwise the server estimates it (HT-ACT-02).
-function activityColumns(values: ActivityLogValues, weightKg: number) {
+function activityColumns(values: ActivityLogValues, weightKg: number, cipher: FieldCipher) {
   const manual = values.caloriesBurned ?? null;
   const steps = values.steps ?? null;
   const durationMin = values.durationMin ?? null;
@@ -1132,6 +1152,7 @@ function activityColumns(values: ActivityLogValues, weightKg: number) {
       ),
     caloriesBurnedManual: manual !== null,
     notes: values.notes ?? null,
+    notesEnc: sealNotes(cipher, ACTIVITY, values.notes ?? null),
   };
 }
 
@@ -1165,7 +1186,7 @@ export async function addActivityCore(
     const { weightKg } = await loadBurnWeight(tx, userId);
     const [created] = await tx
       .insert(activityLogs)
-      .values({ userId, ...activityColumns(values, weightKg), loggedAt: loggedAt ?? sql`now()` })
+      .values({ userId, ...activityColumns(values, weightKg, await userCipher(userId)), loggedAt: loggedAt ?? sql`now()` })
       .returning();
     return toSavedActivity(created);
   });
@@ -1178,7 +1199,7 @@ async function loadOwnedActivity(tx: Tx, userId: string, id: string): Promise<Ac
     .where(and(eq(activityLogs.id, id), eq(activityLogs.userId, userId)))
     .limit(1);
   if (!row) throw new HealthValidationError("not_found", "That entry no longer exists.");
-  return row;
+  return openNotes(await userCipher(userId), ACTIVITY, row);
 }
 
 // Replaces every field of one of the user's entries. An auto burn is
@@ -1200,7 +1221,7 @@ export async function updateActivityCore(
     const [updated] = await tx
       .update(activityLogs)
       .set({
-        ...activityColumns(values, weightKg),
+        ...activityColumns(values, weightKg, await userCipher(userId)),
         ...(loggedAt === undefined ? {} : { loggedAt: loggedAt ?? sql`now()` }),
       })
       .where(and(eq(activityLogs.id, row.id), eq(activityLogs.userId, userId)))
@@ -1258,11 +1279,14 @@ export async function mergeStepEntriesCore(
   const unique = [...new Set(ids)];
   return db.transaction(async (tx) => {
     await lockUserActivity(tx, userId);
-    const rows = await tx
-      .select()
-      .from(activityLogs)
-      .where(and(eq(activityLogs.userId, userId), inArray(activityLogs.id, unique)))
-      .orderBy(asc(activityLogs.createdAt), asc(activityLogs.id));
+    const cipher = await userCipher(userId);
+    const rows = (
+      await tx
+        .select()
+        .from(activityLogs)
+        .where(and(eq(activityLogs.userId, userId), inArray(activityLogs.id, unique)))
+        .orderBy(asc(activityLogs.createdAt), asc(activityLogs.id))
+    ).map((row) => openNotes(cipher, ACTIVITY, row));
     if (rows.length !== unique.length || rows.some((row) => row.logDate !== logDate)) {
       throw new HealthValidationError("not_found", "Some of these entries changed. Refresh and try again.");
     }
@@ -1273,7 +1297,7 @@ export async function mergeStepEntriesCore(
 
     const [created] = await tx
       .insert(activityLogs)
-      .values({ userId, ...plan.merged, loggedAt: earliestLoggedAt(rows) })
+      .values({ userId, ...plan.merged, notesEnc: sealNotes(cipher, ACTIVITY, plan.merged.notes), loggedAt: earliestLoggedAt(rows) })
       .returning({ id: activityLogs.id });
     await tx.delete(activityLogs).where(and(eq(activityLogs.userId, userId), inArray(activityLogs.id, unique)));
     return { id: created.id, logDate, steps: plan.merged.steps, merged: rows };
@@ -1292,11 +1316,13 @@ export async function restoreActivityCore(
     if (remove) {
       await tx.delete(activityLogs).where(and(eq(activityLogs.id, remove), eq(activityLogs.userId, userId)));
     }
+    const cipher = await userCipher(userId);
     const inserted = await tx
       .insert(activityLogs)
       .values(
         restore.map((row) => ({
           ...row,
+          notesEnc: sealNotes(cipher, ACTIVITY, row.notes),
           userId,
           loggedAt: row.loggedAt ? new Date(row.loggedAt) : null,
           createdAt: new Date(row.createdAt),

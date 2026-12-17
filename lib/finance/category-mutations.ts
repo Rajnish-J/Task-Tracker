@@ -27,6 +27,7 @@ import type {
   UpdateCategoryValues,
 } from "@/lib/finance/schemas";
 import { normalizeFinanceName } from "@/lib/finance/text";
+import { userCipher } from "@/lib/security/cipher";
 
 export const CATEGORY_GONE = "That category no longer exists.";
 
@@ -370,11 +371,21 @@ async function buildMergePlan(
       .from(financeCategories)
       .where(and(eq(financeCategories.userId, userId), eq(financeCategories.parentId, parentId)))
       .orderBy(asc(financeCategories.sortOrder));
-  const budgetsOf = (categoryId: string) =>
-    executor
-      .select({ month: financeBudgets.month, amountMinor: financeBudgets.amountMinor })
-      .from(financeBudgets)
-      .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.categoryId, categoryId)));
+  const cipher = await userCipher(userId);
+  const budgetsOf = async (categoryId: string) =>
+    (
+      await executor
+        .select({
+          month: financeBudgets.month,
+          amountMinor: financeBudgets.amountMinor,
+          amountMinorEnc: financeBudgets.amountMinorEnc,
+        })
+        .from(financeBudgets)
+        .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.categoryId, categoryId)))
+    ).map(({ amountMinorEnc, ...row }) => ({
+      month: row.month,
+      amountMinor: Number(cipher.openNumber("FinanceBudget", "amountMinor", amountMinorEnc, row.amountMinor)),
+    }));
 
   const isSub = from.parentId !== null;
   const [fromChildren, intoChildren, fromBudgets, intoBudgets, usage] = await Promise.all([
@@ -492,7 +503,10 @@ export async function mergeCategoriesCore(userId: string, values: MergeCategorie
           entry.month === null ? sql`${financeBudgets.month} is null` : eq(financeBudgets.month, entry.month);
         await tx
           .update(financeBudgets)
-          .set({ amountMinor: entry.totalMinor })
+          .set({
+            amountMinor: entry.totalMinor,
+            amountMinorEnc: (await userCipher(userId)).number("FinanceBudget", "amountMinor", entry.totalMinor),
+          })
           .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.categoryId, into.id), monthMatch));
         await tx
           .delete(financeBudgets)

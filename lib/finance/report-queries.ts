@@ -7,6 +7,7 @@ import { and, between, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { financeCategories, financeTransactions } from "@/lib/db/finance-schema";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { toMinor } from "@/lib/finance/money";
+import { userCipher } from "@/lib/security/cipher";
 import { monthBounds, type MonthKey } from "@/lib/finance/month";
 import type { CategoryInfo, CategoryMonthSum } from "@/lib/finance/reports";
 
@@ -27,26 +28,40 @@ export async function getCategoryMonthSumsForUser(
   ];
   if (accountIds) conditions.push(accountIds.length > 0 ? inArray(t.accountId, [...accountIds]) : sql`false`);
 
-  const month = sql<string>`to_char(date_trunc('month', ${t.occurredOn}), 'YYYY-MM')`;
-  const rows = await executor
-    .select({
-      month,
-      kind: t.kind,
-      categoryId: t.categoryId,
-      subcategoryId: t.subcategoryId,
-      amountMinor: sql<string | null>`sum(${t.amountMinor})`,
-    })
-    .from(t)
-    .where(and(...conditions))
-    .groupBy(month, t.kind, t.categoryId, t.subcategoryId);
+  const [rows, cipher] = await Promise.all([
+    executor
+      .select({
+        occurredOn: t.occurredOn,
+        kind: t.kind,
+        categoryId: t.categoryId,
+        subcategoryId: t.subcategoryId,
+        amountMinor: t.amountMinor,
+        amountMinorEnc: t.amountMinorEnc,
+      })
+      .from(t)
+      .where(and(...conditions)),
+    userCipher(userId),
+  ]);
 
-  return rows.map((row) => ({
-    month: row.month as MonthKey,
-    kind: row.kind as "income" | "expense",
-    categoryId: row.categoryId,
-    subcategoryId: row.subcategoryId,
-    amountMinor: toMinor(row.amountMinor),
-  }));
+  // Amounts are encrypted: group and sum here rather than in SQL (AND-SEC-03).
+  const sums = new Map<string, CategoryMonthSum>();
+  for (const row of rows) {
+    const month = row.occurredOn.slice(0, 7) as MonthKey;
+    const key = `${month}|${row.kind}|${row.categoryId}|${row.subcategoryId}`;
+    const amount = toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", row.amountMinorEnc, row.amountMinor));
+    const entry = sums.get(key);
+    if (entry) entry.amountMinor += amount;
+    else {
+      sums.set(key, {
+        month,
+        kind: row.kind as "income" | "expense",
+        categoryId: row.categoryId,
+        subcategoryId: row.subcategoryId,
+        amountMinor: amount,
+      });
+    }
+  }
+  return [...sums.values()];
 }
 
 // Every category the user has, archived ones included: historical ranges still
@@ -89,9 +104,13 @@ export async function getAdjustmentsForUser(
   ];
   if (accountIds) conditions.push(accountIds.length > 0 ? inArray(t.accountId, [...accountIds]) : sql`false`);
   const rows = await executor
-    .select({ id: t.id, accountId: t.accountId, occurredOn: t.occurredOn, amountMinor: t.amountMinor })
+    .select({ id: t.id, accountId: t.accountId, occurredOn: t.occurredOn, amountMinor: t.amountMinor, amountMinorEnc: t.amountMinorEnc })
     .from(t)
     .where(and(...conditions))
     .orderBy(t.occurredOn, t.id);
-  return rows.map((row) => ({ ...row, amountMinor: toMinor(row.amountMinor) }));
+  const cipher = await userCipher(userId);
+  return rows.map(({ amountMinorEnc, ...row }) => ({
+    ...row,
+    amountMinor: toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", amountMinorEnc, row.amountMinor)),
+  }));
 }

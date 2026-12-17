@@ -27,9 +27,11 @@ import {
   assertOwnedAccounts,
   assertSubcategoryOf,
   assertTopLevelCategory,
+  assertAmountInRange,
 } from "@/lib/finance/rules";
 import { getAccountBalancesForUser, getLedgerAccounts, type LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { formatMoney } from "@/lib/finance/money";
+import { userCipher, type FieldCipher } from "@/lib/security/cipher";
 import { compareMonths, currentMonth, type MonthKey } from "@/lib/finance/month";
 import { isPostableDifference, reconcileDifference } from "@/lib/finance/reconcile";
 import { dueAutoOccurrences, dueDateIn, isDueMonth } from "@/lib/finance/recurring";
@@ -71,6 +73,7 @@ async function loadReconcilableAccount(executor: LedgerExecutor, userId: string,
     .select({
       id: financeAccounts.id,
       name: financeAccounts.name,
+      nameEnc: financeAccounts.nameEnc,
       openingDate: financeAccounts.openingDate,
       archivedAt: financeAccounts.archivedAt,
     })
@@ -83,7 +86,7 @@ async function loadReconcilableAccount(executor: LedgerExecutor, userId: string,
   if (account.openingDate && onDate < account.openingDate) {
     throw financeFieldError("invalid", "onDate", "Choose a date on or after the account's opening date.");
   }
-  return account;
+  return { ...account, name: openAccountName(await userCipher(userId), account) };
 }
 
 async function balanceAtEndOf(executor: LedgerExecutor, userId: string, accountId: string, onDate: string) {
@@ -120,6 +123,7 @@ export async function reconcileAccountCore(
   if (values.onDate > today) {
     throw financeFieldError("invalid", "onDate", "The date can't be in the future.");
   }
+  const cipher = await userCipher(userId);
   return db.transaction(async (tx) => {
     await lockUserLedger(tx, userId);
     await loadReconcilableAccount(tx, userId, values.accountId, values.onDate);
@@ -134,6 +138,7 @@ export async function reconcileAccountCore(
         "The difference is above ₹1 crore. Check the amount, or record the missing transactions instead.",
       );
     }
+    const reconcileNote = values.note ?? `Balance reconciled to ${formatMoney(values.actualBalanceMinor)}`;
     const [inserted] = await tx
       .insert(financeTransactions)
       .values({
@@ -141,8 +146,10 @@ export async function reconcileAccountCore(
         kind: "adjustment",
         accountId: values.accountId,
         amountMinor: differenceMinor,
+        amountMinorEnc: cipher.number(TXN, "amountMinor", differenceMinor),
         occurredOn: values.onDate,
-        description: values.note ?? `Balance reconciled to ${formatMoney(values.actualBalanceMinor)}`,
+        description: reconcileNote,
+        descriptionEnc: cipher.text(TXN, "description", reconcileNote),
       })
       .returning({ id: financeTransactions.id });
     return { ...result, transactionId: inserted.id };
@@ -152,6 +159,31 @@ export async function reconcileAccountCore(
 // ---------------------------------------------------------------------------
 // Recurring due items (spec 9 FT-RECUR-02: post and skip)
 // ---------------------------------------------------------------------------
+
+// Amounts are stored encrypted beside the plaintext column (AND-SEC-03): every
+// write fills both, every read of a row prefers the ciphertext.
+const TXN = "FinanceTransaction";
+const RULE = "FinanceRecurringRule";
+function openAmount<T extends { amountMinor: number; amountMinorEnc: string | null }>(
+  c: FieldCipher,
+  table: string,
+  row: T,
+): T {
+  return { ...row, amountMinor: c.openNumber(table, "amountMinor", row.amountMinorEnc, row.amountMinor) ?? row.amountMinor };
+}
+
+// A transaction or rule row with its amount and description opened.
+function openTxn<T extends { amountMinor: number; amountMinorEnc: string | null; description: string | null; descriptionEnc: string | null }>(
+  c: FieldCipher,
+  table: string,
+  row: T,
+): T {
+  return { ...openAmount(c, table, row), description: c.openText(table, "description", row.descriptionEnc, row.description) };
+}
+
+const ACCOUNT = "FinanceAccount";
+const openAccountName = (c: FieldCipher, row: { name: string; nameEnc: string | null }) =>
+  c.openText(ACCOUNT, "name", row.nameEnc, row.name) ?? row.name;
 
 const ALREADY_HANDLED = "This item was already posted or skipped.";
 
@@ -167,7 +199,7 @@ async function loadDueRule(tx: Tx, userId: string, values: OccurrenceValues, tod
   if (!isDueMonth(rule, values.month, today)) {
     throw new FinanceValidationError("invalid", "This item isn't due yet.");
   }
-  return rule;
+  return openTxn(await userCipher(userId), RULE, rule);
 }
 
 // Claims the (rule, month) slot. Returns the occurrence id, or throws when
@@ -202,6 +234,7 @@ async function insertRuleTransaction(
   month: MonthKey,
   amountMinor: number,
 ): Promise<string> {
+  const cipher = await userCipher(userId);
   const [inserted] = await tx
     .insert(financeTransactions)
     .values({
@@ -212,8 +245,10 @@ async function insertRuleTransaction(
       categoryId: rule.categoryId,
       subcategoryId: rule.subcategoryId,
       amountMinor,
+      amountMinorEnc: cipher.number(TXN, "amountMinor", amountMinor),
       occurredOn: dueDateIn(month, rule.dayOfMonth),
       description: rule.description,
+      descriptionEnc: cipher.text(TXN, "description", rule.description),
       recurringRuleId: rule.id,
     })
     .returning({ id: financeTransactions.id });
@@ -251,6 +286,7 @@ export async function postOccurrenceCore(
 
     const occurrenceId = await claimOccurrence(tx, userId, values, "posted");
     const amountMinor = values.amountMinor ?? rule.amountMinor;
+    assertAmountInRange("transaction", amountMinor);
     const occurredOn = dueDateIn(values.month, rule.dayOfMonth);
     const transactionId = await insertRuleTransaction(tx, userId, rule, occurrenceId, values.month, amountMinor);
     return { transactionId, amountMinor, occurredOn };
@@ -314,7 +350,8 @@ function assertRuleShape(input: RuleInput): void {
   }
 }
 
-function ruleValues(input: RuleInput) {
+function ruleValues(input: RuleInput, cipher: FieldCipher) {
+  assertAmountInRange("recurring", input.amountMinor);
   const transfer = input.kind === "transfer";
   return {
     kind: input.kind,
@@ -323,7 +360,9 @@ function ruleValues(input: RuleInput) {
     categoryId: transfer ? null : input.categoryId,
     subcategoryId: transfer ? null : (input.subcategoryId ?? null),
     amountMinor: input.amountMinor,
+    amountMinorEnc: cipher.number(RULE, "amountMinor", input.amountMinor),
     description: input.description ?? null,
+    descriptionEnc: cipher.text(RULE, "description", input.description),
     dayOfMonth: input.dayOfMonth,
     startMonth: `${input.startMonth}-01`,
     endMonth: input.endMonth ? `${input.endMonth}-01` : null,
@@ -337,18 +376,19 @@ async function loadRule(tx: Tx, userId: string, id: string) {
     .from(financeRecurringRules)
     .where(and(eq(financeRecurringRules.id, id), eq(financeRecurringRules.userId, userId)));
   if (!rule) throw new FinanceValidationError("not_found", RULE_GONE);
-  return rule;
+  return openTxn(await userCipher(userId), RULE, rule);
 }
 
 // Adds a monthly rule. Returns the new id.
 export async function createRuleCore(userId: string, input: RuleInput): Promise<{ id: string }> {
+  const cipher = await userCipher(userId);
   return db.transaction(async (tx) => {
     assertRuleShape(input);
     await lockUserLedger(tx, userId);
     await assertReferences(tx, userId, input);
     const [inserted] = await tx
       .insert(financeRecurringRules)
-      .values({ userId, ...ruleValues(input) })
+      .values({ userId, ...ruleValues(input, cipher) })
       .returning({ id: financeRecurringRules.id });
     return { id: inserted.id };
   });
@@ -357,6 +397,7 @@ export async function createRuleCore(userId: string, input: RuleInput): Promise<
 // Edits a rule. What it already posted is never touched: those transactions
 // keep their own amount, date and category.
 export async function updateRuleCore(userId: string, input: UpdateRuleInput): Promise<{ id: string }> {
+  const cipher = await userCipher(userId);
   return db.transaction(async (tx) => {
     await lockUserLedger(tx, userId);
     assertRuleShape(input);
@@ -364,7 +405,7 @@ export async function updateRuleCore(userId: string, input: UpdateRuleInput): Pr
     await assertReferences(tx, userId, input, existing);
     await tx
       .update(financeRecurringRules)
-      .set(ruleValues(input))
+      .set(ruleValues(input, cipher))
       .where(and(eq(financeRecurringRules.id, existing.id), eq(financeRecurringRules.userId, userId)));
     return { id: existing.id };
   });
@@ -481,14 +522,17 @@ async function assertReferences(
   }
 }
 
-function insertValues(userId: string, input: TransactionInput) {
+function insertValues(userId: string, input: TransactionInput, cipher: FieldCipher) {
+  assertAmountInRange("transaction", input.amountMinor);
   return {
     userId,
     kind: input.kind,
     accountId: input.accountId,
     amountMinor: input.amountMinor,
+    amountMinorEnc: cipher.number(TXN, "amountMinor", input.amountMinor),
     occurredOn: input.occurredOn,
     description: input.description ?? null,
+    descriptionEnc: cipher.text(TXN, "description", input.description),
     toAccountId: input.kind === "transfer" ? input.toAccountId : null,
     categoryId: input.kind === "transfer" ? null : input.categoryId,
     subcategoryId: input.kind === "transfer" ? null : (input.subcategoryId ?? null),
@@ -497,12 +541,13 @@ function insertValues(userId: string, input: TransactionInput) {
 
 // Adds an expense, income or transfer. Returns the new id.
 export async function createTransactionCore(userId: string, input: TransactionInput): Promise<{ id: string }> {
+  const cipher = await userCipher(userId);
   return db.transaction(async (tx) => {
     await lockUserLedger(tx, userId);
     await assertReferences(tx, userId, input);
     const [inserted] = await tx
       .insert(financeTransactions)
-      .values(insertValues(userId, input))
+      .values(insertValues(userId, input, cipher))
       .returning({ id: financeTransactions.id });
     return { id: inserted.id };
   });
@@ -519,18 +564,21 @@ export async function updateTransactionCore(
   userId: string,
   input: UpdateTransactionInput,
 ): Promise<UpdateTransactionResult> {
+  const cipher = await userCipher(userId);
   return db.transaction(async (tx) => {
     await lockUserLedger(tx, userId);
-    const [existing] = await tx
+    const [stored] = await tx
       .select()
       .from(financeTransactions)
       .where(and(eq(financeTransactions.id, input.id), eq(financeTransactions.userId, userId)));
-    if (!existing) throw new FinanceValidationError("not_found", TXN_GONE);
+    if (!stored) throw new FinanceValidationError("not_found", TXN_GONE);
+    const existing = openTxn(cipher, TXN, stored);
     if ((existing.kind === "adjustment") !== (input.kind === "adjustment")) {
       throw new FinanceValidationError("invalid", "A balance adjustment can't be changed into another kind.");
     }
 
     if (input.kind === "adjustment") {
+      assertAmountInRange("adjustment", input.amountMinor);
       const next = { amountMinor: input.amountMinor, occurredOn: input.occurredOn, description: input.description ?? null };
       if (
         next.amountMinor === existing.amountMinor &&
@@ -541,13 +589,19 @@ export async function updateTransactionCore(
       }
       await tx
         .update(financeTransactions)
-        .set({ ...next, importFingerprint: null })
+        .set({
+          ...next,
+          amountMinorEnc: cipher.number(TXN, "amountMinor", next.amountMinor),
+          descriptionEnc: cipher.text(TXN, "description", next.description),
+          importFingerprint: null,
+          importFingerprintBlind: null,
+        })
         .where(and(eq(financeTransactions.id, existing.id), eq(financeTransactions.userId, userId)));
       return { id: existing.id, changed: true };
     }
 
     await assertReferences(tx, userId, input, existing);
-    const next = insertValues(userId, input);
+    const next = insertValues(userId, input, cipher);
     const unchanged =
       next.kind === existing.kind &&
       next.accountId === existing.accountId &&
@@ -560,13 +614,15 @@ export async function updateTransactionCore(
     if (unchanged) return { id: existing.id, changed: false };
     await tx
       .update(financeTransactions)
-      .set({ ...next, importFingerprint: null })
+      .set({ ...next, importFingerprint: null, importFingerprintBlind: null })
       .where(and(eq(financeTransactions.id, existing.id), eq(financeTransactions.userId, userId)));
     return { id: existing.id, changed: true };
   });
 }
 
-function toSnapshot(row: TransactionRow, occurrenceId: string | null): DeletedTransaction {
+// `importFingerprint` in a snapshot is the stored (blind) fingerprint: the
+// plaintext fingerprint is guessable and is going away (AND-SEC-04).
+function toSnapshot(row: TransactionRow, occurrenceId: string | null, cipher: FieldCipher): DeletedTransaction {
   return {
     id: row.id,
     kind: row.kind as DeletedTransaction["kind"],
@@ -580,7 +636,9 @@ function toSnapshot(row: TransactionRow, occurrenceId: string | null): DeletedTr
     description: row.description,
     recurringRuleId: row.recurringRuleId,
     importBatchId: row.importBatchId,
-    importFingerprint: row.importFingerprint,
+    importFingerprint:
+      row.importFingerprintBlind ??
+      (row.importFingerprint ? cipher.blind(TXN, "importFingerprintBlind", row.importFingerprint) : null),
     createdAt: row.createdAt.toISOString(),
     occurrenceId,
   };
@@ -599,6 +657,7 @@ export async function deleteTransactionsCore(userId: string, ids: string[]): Pro
       .from(financeTransactions)
       .where(and(eq(financeTransactions.userId, userId), inArray(financeTransactions.id, unique)));
     if (rows.length === 0) throw new FinanceValidationError("not_found", TXN_GONE);
+    const cipher = await userCipher(userId);
     const occurrences = await tx
       .select({ id: financeRecurringOccurrences.id, transactionId: financeRecurringOccurrences.transactionId })
       .from(financeRecurringOccurrences)
@@ -635,7 +694,7 @@ export async function deleteTransactionsCore(userId: string, ids: string[]): Pro
         ),
       ),
     );
-    return rows.map((row) => toSnapshot(row, occurrenceByTransaction.get(row.id) ?? null));
+    return rows.map((row) => toSnapshot(openTxn(cipher, TXN, row), occurrenceByTransaction.get(row.id) ?? null, cipher));
   });
 }
 
@@ -646,6 +705,7 @@ export type RestoreResult = { restored: number; skipped: number };
 // was deleted in the meantime is skipped and counted; a recurring rule or
 // import batch that is gone just drops that link.
 export async function restoreTransactionsCore(userId: string, rows: DeletedTransaction[]): Promise<RestoreResult> {
+  const cipher = await userCipher(userId);
   return db.transaction(async (tx) => {
     await lockUserLedger(tx, userId);
     const pick = (values: (string | null)[]) => [...new Set(values.filter((v): v is string => v !== null))];
@@ -703,12 +763,14 @@ export async function restoreTransactionsCore(userId: string, rows: DeletedTrans
             categoryId: row.categoryId,
             subcategoryId: row.subcategoryId,
             amountMinor: row.amountMinor,
+            amountMinorEnc: cipher.number(TXN, "amountMinor", row.amountMinor),
             occurredOn: row.occurredOn,
             occurredAt: row.occurredAt ? new Date(row.occurredAt) : null,
             description: row.description,
+            descriptionEnc: cipher.text(TXN, "description", row.description),
             recurringRuleId: row.recurringRuleId && rules.has(row.recurringRuleId) ? row.recurringRuleId : null,
             importBatchId: row.importBatchId && batches.has(row.importBatchId) ? row.importBatchId : null,
-            importFingerprint: row.importFingerprint,
+            importFingerprintBlind: row.importFingerprint,
             createdAt: new Date(row.createdAt),
           })),
         )
@@ -806,12 +868,24 @@ function isUniqueViolation(error: unknown): boolean {
 // Names are unique per user, case-insensitively and ignoring emoji, so "bank"
 // and "🏦 Bank" clash. `exceptId` is the account being edited.
 async function assertNameFree(executor: LedgerExecutor, userId: string, name: string, exceptId?: string) {
+  const cipher = await userCipher(userId);
+  const normalized = normalizeFinanceName(name);
+  // The blind index is the uniqueness key once names are encrypted; the
+  // plaintext normalised name still catches rows not yet backfilled.
   const rows = await executor
-    .select({ id: financeAccounts.id, name: financeAccounts.name })
+    .select({ id: financeAccounts.id, name: financeAccounts.name, nameEnc: financeAccounts.nameEnc })
     .from(financeAccounts)
-    .where(and(eq(financeAccounts.userId, userId), eq(financeAccounts.nameNormalized, normalizeFinanceName(name))));
+    .where(
+      and(
+        eq(financeAccounts.userId, userId),
+        or(
+          eq(financeAccounts.nameBlind, cipher.blind(ACCOUNT, "nameBlind", normalized) ?? ""),
+          eq(financeAccounts.nameNormalized, normalized),
+        ),
+      ),
+    );
   const clash = rows.find((row) => row.id !== exceptId);
-  if (clash) throw duplicateNameError(clash.name);
+  if (clash) throw duplicateNameError(openAccountName(cipher, clash));
 }
 
 // The opening date can't be after the account's first transaction (either
@@ -830,9 +904,11 @@ async function assertOpeningDate(
 // Creates an account at the end of the user's order. The first account becomes
 // the default account when settings exist and none is set.
 export async function createAccountCore(userId: string, values: AccountValues): Promise<{ id: string }> {
+  const cipher = await userCipher(userId);
   try {
     return await db.transaction(async (tx) => {
       await lockUserLedger(tx, userId);
+      assertAmountInRange("opening", values.openingBalanceMinor, "openingBalanceMinor");
       await assertNameFree(tx, userId, values.name);
       const [{ next }] = await tx
         .select({ next: sql<number>`coalesce(max(${financeAccounts.sortOrder}), -1) + 1` })
@@ -843,11 +919,14 @@ export async function createAccountCore(userId: string, values: AccountValues): 
         .values({
           userId,
           name: values.name,
+          nameEnc: cipher.text(ACCOUNT, "name", values.name),
+          nameBlind: cipher.blind(ACCOUNT, "nameBlind", normalizeFinanceName(values.name)),
           nameNormalized: normalizeFinanceName(values.name),
           type: values.type,
           icon: values.icon,
           color: values.color,
           openingBalanceMinor: values.openingBalanceMinor,
+          openingBalanceMinorEnc: cipher.number("FinanceAccount", "openingBalanceMinor", values.openingBalanceMinor),
           openingDate: values.openingDate,
           sortOrder: Number(next),
         })
@@ -866,6 +945,7 @@ export async function createAccountCore(userId: string, values: AccountValues): 
 
 // Edits an account's name, type, icon, colour and opening balance.
 export async function updateAccountCore(userId: string, values: UpdateAccountValues): Promise<{ id: string }> {
+  const cipher = await userCipher(userId);
   try {
     return await db.transaction(async (tx) => {
       await lockUserLedger(tx, userId);
@@ -874,17 +954,21 @@ export async function updateAccountCore(userId: string, values: UpdateAccountVal
         .from(financeAccounts)
         .where(and(eq(financeAccounts.id, values.id), eq(financeAccounts.userId, userId)));
       if (!existing) throw new FinanceValidationError("not_found", ACCOUNT_GONE);
+      assertAmountInRange("opening", values.openingBalanceMinor, "openingBalanceMinor");
       await assertNameFree(tx, userId, values.name, values.id);
       await assertOpeningDate(tx, userId, values.id, values.openingDate);
       await tx
         .update(financeAccounts)
         .set({
           name: values.name,
+          nameEnc: cipher.text(ACCOUNT, "name", values.name),
+          nameBlind: cipher.blind(ACCOUNT, "nameBlind", normalizeFinanceName(values.name)),
           nameNormalized: normalizeFinanceName(values.name),
           type: values.type,
           icon: values.icon,
           color: values.color,
           openingBalanceMinor: values.openingBalanceMinor,
+          openingBalanceMinorEnc: cipher.number("FinanceAccount", "openingBalanceMinor", values.openingBalanceMinor),
           openingDate: values.openingDate,
         })
         .where(and(eq(financeAccounts.id, values.id), eq(financeAccounts.userId, userId)));
@@ -919,11 +1003,16 @@ export async function reorderAccountsCore(userId: string, orderedIds: readonly s
 
 async function loadOwnAccount(executor: LedgerExecutor, userId: string, accountId: string) {
   const [account] = await executor
-    .select({ id: financeAccounts.id, name: financeAccounts.name, archivedAt: financeAccounts.archivedAt })
+    .select({
+      id: financeAccounts.id,
+      name: financeAccounts.name,
+      nameEnc: financeAccounts.nameEnc,
+      archivedAt: financeAccounts.archivedAt,
+    })
     .from(financeAccounts)
     .where(and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)));
   if (!account) throw new FinanceValidationError("not_found", ACCOUNT_GONE);
-  return account;
+  return { ...account, name: openAccountName(await userCipher(userId), account) };
 }
 
 // Hides an account from pickers and the Overview. It keeps counting in
@@ -1021,7 +1110,9 @@ export async function moveAccountTransactionsCore(
       .select({
         occurredOn: financeTransactions.occurredOn,
         amountMinor: financeTransactions.amountMinor,
+        amountMinorEnc: financeTransactions.amountMinorEnc,
         description: financeTransactions.description,
+        descriptionEnc: financeTransactions.descriptionEnc,
       })
       .from(financeTransactions)
       .where(
@@ -1036,8 +1127,10 @@ export async function moveAccountTransactionsCore(
       )
       .orderBy(financeTransactions.occurredOn);
     if (clashing.length > 0) {
+      const cipher = await userCipher(userId);
       const shown = clashing
         .slice(0, 5)
+        .map((row) => openTxn(cipher, TXN, row))
         .map((row) => `${row.occurredOn} ${formatMoney(row.amountMinor)}${row.description ? ` (${row.description})` : ""}`)
         .join(", ");
       const more = clashing.length > 5 ? ` and ${clashing.length - 5} more` : "";
@@ -1104,6 +1197,9 @@ async function assertBudgetCategory(executor: LedgerExecutor, userId: string, ca
 }
 
 async function upsertBudget(executor: LedgerExecutor, userId: string, values: BudgetValues) {
+  assertAmountInRange("budget", values.amountMinor);
+  const cipher = await userCipher(userId);
+  const amountMinorEnc = cipher.number("FinanceBudget", "amountMinor", values.amountMinor);
   const [existing] = await executor
     .select({ id: financeBudgets.id })
     .from(financeBudgets)
@@ -1111,7 +1207,7 @@ async function upsertBudget(executor: LedgerExecutor, userId: string, values: Bu
   if (existing) {
     await executor
       .update(financeBudgets)
-      .set({ amountMinor: values.amountMinor })
+      .set({ amountMinor: values.amountMinor, amountMinorEnc })
       .where(and(eq(financeBudgets.id, existing.id), eq(financeBudgets.userId, userId)));
     return;
   }
@@ -1120,6 +1216,7 @@ async function upsertBudget(executor: LedgerExecutor, userId: string, values: Bu
     categoryId: values.categoryId,
     month: budgetMonthColumn(values),
     amountMinor: values.amountMinor,
+    amountMinorEnc,
   });
 }
 
@@ -1200,11 +1297,18 @@ export async function promoteOverridesToDefaultsCore(userId: string, month: Mont
   return db.transaction(async (tx) => {
     await lockUserLedger(tx, userId);
     const rows = await tx
-      .select({ id: financeBudgets.id, categoryId: financeBudgets.categoryId, amountMinor: financeBudgets.amountMinor })
+      .select({
+        id: financeBudgets.id,
+        categoryId: financeBudgets.categoryId,
+        amountMinor: financeBudgets.amountMinor,
+        amountMinorEnc: financeBudgets.amountMinorEnc,
+      })
       .from(financeBudgets)
       .where(and(eq(financeBudgets.userId, userId), eq(financeBudgets.month, `${month}-01`)));
+    const cipher = await userCipher(userId);
     for (const row of rows) {
-      await upsertBudget(tx, userId, { categoryId: row.categoryId, scope: "default", month: null, amountMinor: Number(row.amountMinor) });
+      const amountMinor = Number(openAmount(cipher, "FinanceBudget", row).amountMinor);
+      await upsertBudget(tx, userId, { categoryId: row.categoryId, scope: "default", month: null, amountMinor });
       await tx.delete(financeBudgets).where(and(eq(financeBudgets.id, row.id), eq(financeBudgets.userId, userId)));
     }
     return { promoted: rows.length };
@@ -1229,6 +1333,7 @@ export async function completeFinanceSetupCore(userId: string, values: CompleteS
       : values.accounts;
   const defaultIndex = values.mode === "import" ? 0 : (values.defaultIndex ?? 0);
 
+  const cipher = await userCipher(userId);
   try {
     return await db.transaction(async (tx) => {
       await lockUserLedger(tx, userId);
@@ -1240,10 +1345,16 @@ export async function completeFinanceSetupCore(userId: string, values: CompleteS
       if (settings?.setupCompletedAt) return { mode: values.mode, alreadyDone: true };
 
       const existing = await tx
-        .select({ id: financeAccounts.id, nameNormalized: financeAccounts.nameNormalized })
+        .select({
+          id: financeAccounts.id,
+          nameNormalized: financeAccounts.nameNormalized,
+          nameBlind: financeAccounts.nameBlind,
+        })
         .from(financeAccounts)
         .where(eq(financeAccounts.userId, userId));
-      const idByName = new Map(existing.map((row) => [row.nameNormalized, row.id]));
+      // Keyed by the name's blind index; rows not yet backfilled are indexed here.
+      const blindOf = (normalized: string) => cipher.blind(ACCOUNT, "nameBlind", normalized) ?? normalized;
+      const idByName = new Map(existing.map((row) => [row.nameBlind ?? blindOf(row.nameNormalized), row.id]));
       const [{ next }] = await tx
         .select({ next: sql<number>`coalesce(max(${financeAccounts.sortOrder}), -1) + 1` })
         .from(financeAccounts)
@@ -1253,22 +1364,25 @@ export async function completeFinanceSetupCore(userId: string, values: CompleteS
       let defaultAccountId: string | null = null;
       for (const [index, account] of accounts.entries()) {
         const key = normalizeFinanceName(account.name);
-        let accountId = idByName.get(key);
+        let accountId = idByName.get(blindOf(key));
         if (accountId === undefined) {
           const [created] = await tx
             .insert(financeAccounts)
             .values({
               userId,
               name: account.name,
+              nameEnc: cipher.text(ACCOUNT, "name", account.name),
+              nameBlind: blindOf(key),
               nameNormalized: key,
               type: account.type,
               openingBalanceMinor: account.openingBalanceMinor,
+              openingBalanceMinorEnc: cipher.number("FinanceAccount", "openingBalanceMinor", account.openingBalanceMinor),
               openingDate: account.openingDate,
               sortOrder: order++,
             })
             .returning({ id: financeAccounts.id });
           accountId = created.id;
-          idByName.set(key, accountId);
+          idByName.set(blindOf(key), accountId);
         }
         if (index === defaultIndex) defaultAccountId = accountId;
       }

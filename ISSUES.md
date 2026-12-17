@@ -15,7 +15,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 0 of 15 (Spec 1 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Android App | 1 of 15 (Spec 1 merged, Spec 2 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -913,7 +913,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
     - `/meta`.
   - **Done when:** the tests run in `npm test` and in CI.
 
-### Android Spec 2 · Data Encryption at Rest · not on GitHub yet
+### Android Spec 2 · Data Encryption at Rest · [#253](https://github.com/Rajnish-J/Task-Tracker/issues/253) · in review
 
 **Branch:** `feat/data-encryption` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** sensitive data is stored encrypted under a key per user (or per team).
 - A database dump, a backup or the Neon console shows only ciphertext.
@@ -922,15 +922,15 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-SEC-01 · Crypto core and key hierarchy | P0 | Master key storage: Vercel env or cloud KMS | ⬜ |
-| – | AND-SEC-02 · Encrypted columns and migration pattern | P0 | AND-SEC-01 | ⬜ |
-| – | AND-SEC-03 · Encrypt finance amounts and balances | P0 | AND-SEC-02 | ⬜ |
-| – | AND-SEC-04 · Encrypt finance text | P0 | AND-SEC-02 | ⬜ |
-| – | AND-SEC-05 · Encrypt health personal data | P0 | AND-SEC-02 | ⬜ |
-| – | AND-SEC-06 · Encrypt tasks and chat | P0 | AND-SEC-02 | ⬜ |
-| – | AND-SEC-07 · Key lifecycle: crypto-shred and rotation | P0 | AND-SEC-01 | ⬜ |
-| – | AND-SEC-08 · Cutover and plaintext cleanup (HITL) | P0 | AND-SEC-03, AND-SEC-04, AND-SEC-05, AND-SEC-06 | ⬜ |
-| – | AND-SEC-09 · Security tests | P0 | AND-SEC-01 | ⬜ |
+| [#273](https://github.com/Rajnish-J/Task-Tracker/issues/273) | AND-SEC-01 · Crypto core and key hierarchy | P0 | Master key storage: Vercel env or cloud KMS | ✅ |
+| [#274](https://github.com/Rajnish-J/Task-Tracker/issues/274) | AND-SEC-02 · Encrypted columns and migration pattern | P0 | AND-SEC-01 | ✅ |
+| [#275](https://github.com/Rajnish-J/Task-Tracker/issues/275) | AND-SEC-03 · Encrypt finance amounts and balances | P0 | AND-SEC-02 | ✅ |
+| [#276](https://github.com/Rajnish-J/Task-Tracker/issues/276) | AND-SEC-04 · Encrypt finance text | P0 | AND-SEC-02 | ✅ |
+| [#277](https://github.com/Rajnish-J/Task-Tracker/issues/277) | AND-SEC-05 · Encrypt health personal data | P0 | AND-SEC-02 | ✅ |
+| [#278](https://github.com/Rajnish-J/Task-Tracker/issues/278) | AND-SEC-06 · Encrypt tasks and chat | P0 | AND-SEC-02 | ✅ |
+| [#279](https://github.com/Rajnish-J/Task-Tracker/issues/279) | AND-SEC-07 · Key lifecycle: crypto-shred and rotation | P0 | AND-SEC-01 | ✅ |
+| [#280](https://github.com/Rajnish-J/Task-Tracker/issues/280) | AND-SEC-08 · Cutover and plaintext cleanup (HITL) | P0 | AND-SEC-03, AND-SEC-04, AND-SEC-05, AND-SEC-06 | 🟡 prepared, not applied |
+| [#281](https://github.com/Rajnish-J/Task-Tracker/issues/281) | AND-SEC-09 · Security tests | P0 | AND-SEC-01 | ✅ |
 
 **Details:**
 

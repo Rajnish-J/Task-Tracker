@@ -18,6 +18,7 @@ import {
   teams,
   user,
 } from "@/lib/db/schema";
+import { shredOwnerKey } from "@/lib/security/shred";
 
 // ---------------------------------------------------------------------------
 // Team mutation core. Same contract as lib/db/mutations.ts: no next/cache or
@@ -191,6 +192,8 @@ export async function deleteTeamCore(teamId: string, actor: Actor) {
       actorEmail: actor.email,
     });
     await tx.delete(teams).where(eq(teams.id, teamId));
+    // Crypto-shred: the team's data key goes with it (AND-SEC-07).
+    await shredOwnerKey({ type: "team", id: teamId }, tx);
   });
 }
 

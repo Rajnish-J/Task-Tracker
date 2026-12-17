@@ -2,7 +2,7 @@
 // explicitly and filters by it, like lib/finance/ledger-queries.ts, so the
 // cache()d loaders, future mutations and scripts share it.
 
-import { and, between, eq, isNull, or, sql } from "drizzle-orm";
+import { and, between, eq, isNull, or } from "drizzle-orm";
 
 import { financeBudgets, financeCategories, financeTransactions } from "@/lib/db/finance-schema";
 import {
@@ -16,6 +16,7 @@ import {
 } from "@/lib/finance/budgets";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { toMinor } from "@/lib/finance/money";
+import { userCipher } from "@/lib/security/cipher";
 import { addMonths, monthBounds, type MonthKey } from "@/lib/finance/month";
 
 // The default budgets and this month's overrides.
@@ -25,6 +26,7 @@ export async function getBudgetRows(executor: LedgerExecutor, userId: string, mo
       categoryId: financeBudgets.categoryId,
       month: financeBudgets.month,
       amountMinor: financeBudgets.amountMinor,
+      amountMinorEnc: financeBudgets.amountMinorEnc,
     })
     .from(financeBudgets)
     .where(
@@ -33,7 +35,11 @@ export async function getBudgetRows(executor: LedgerExecutor, userId: string, mo
         or(isNull(financeBudgets.month), eq(financeBudgets.month, `${month}-01`)),
       ),
     );
-  return rows.map((row) => ({ ...row, amountMinor: toMinor(row.amountMinor) }));
+  const cipher = await userCipher(userId);
+  return rows.map(({ amountMinorEnc, ...row }) => ({
+    ...row,
+    amountMinor: toMinor(cipher.openNumber("FinanceBudget", "amountMinor", amountMinorEnc, row.amountMinor)),
+  }));
 }
 
 export async function getExpenseCategories(executor: LedgerExecutor, userId: string): Promise<BudgetCategory[]> {
@@ -62,8 +68,9 @@ export async function getExpenseByCategoryBetween(
   to: MonthKey,
 ): Promise<Record<string, number>> {
   const t = financeTransactions;
-  const rows = await executor
-    .select({ categoryId: t.categoryId, spent: sql<string>`sum(${t.amountMinor})` })
+  const [rows, cipher] = await Promise.all([
+    executor
+    .select({ categoryId: t.categoryId, amountMinor: t.amountMinor, amountMinorEnc: t.amountMinorEnc })
     .from(t)
     .where(
       and(
@@ -71,11 +78,15 @@ export async function getExpenseByCategoryBetween(
         eq(t.kind, "expense"),
         between(t.occurredOn, monthBounds(from).from, monthBounds(to).to),
       ),
-    )
-    .groupBy(t.categoryId);
+    ),
+    userCipher(userId),
+  ]);
+  // Amounts are encrypted: sum here rather than in SQL (AND-SEC-03).
   const spend: Record<string, number> = {};
   for (const row of rows) {
-    if (row.categoryId) spend[row.categoryId] = toMinor(row.spent);
+    if (!row.categoryId) continue;
+    const amount = toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", row.amountMinorEnc, row.amountMinor));
+    spend[row.categoryId] = (spend[row.categoryId] ?? 0) + amount;
   }
   return spend;
 }

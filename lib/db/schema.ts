@@ -8,6 +8,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -260,6 +261,21 @@ export const userPreferences = pgTable("UserPreference", {
   updatedAt: timestamp("updatedAt", { mode: "date" }).notNull().defaultNow(),
 });
 
+// One random data key per owner (user or team), wrapped by the master key
+// (AND-SEC-01). ownerId has no foreign key: it points at a user or a team, and
+// the row is removed explicitly when the owner is deleted (crypto-shred).
+export const dataKeys = pgTable(
+  "DataKey",
+  {
+    ownerType: text("ownerType", { enum: ["user", "team"] }).notNull(),
+    ownerId: text("ownerId").notNull(),
+    wrappedKey: text("wrappedKey").notNull(),
+    kekVersion: integer("kekVersion").notNull(),
+    createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.ownerType, t.ownerId] })],
+);
+
 export const notifications = pgTable(
   "Notification",
   {
@@ -405,8 +421,10 @@ export const tasks = pgTable(
       .primaryKey()
       .$defaultFn(() => createId()),
     title: text("title").notNull(),
+    titleEnc: text("titleEnc"),
     shortDescription: text("shortDescription"),
     description: text("description"),
+    descriptionEnc: text("descriptionEnc"),
     notes: text("notes"),
     referenceUrl: text("referenceUrl"),
     priority: priorityEnum("priority").notNull().default("MEDIUM"),
@@ -440,6 +458,7 @@ export const storyTasks = pgTable(
       .primaryKey()
       .$defaultFn(() => createId()),
     title: text("title").notNull(),
+    titleEnc: text("titleEnc"),
     description: text("description"),
     referenceUrl: text("referenceUrl"),
     priority: priorityEnum("priority").notNull().default("MEDIUM"),
@@ -476,6 +495,7 @@ export const conversations = pgTable(
       .primaryKey()
       .$defaultFn(() => createId()),
     title: text("title").notNull().default("New chat"),
+    titleEnc: text("titleEnc"),
     userId: text("userId")
       .notNull()
       .references(() => user.id, { onDelete: "cascade" }),
@@ -502,6 +522,8 @@ export const chatMessages = pgTable(
     role: text("role").notNull(), // "user" | "assistant"
     // Verbatim Anthropic content-block array (text / tool_use / tool_result).
     content: jsonb("content").notNull(),
+    contentEnc: text("contentEnc"),
+    textEnc: text("textEnc"),
     // Concatenated text blocks — render fallback and conversation previews.
     text: text("text"),
     createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),

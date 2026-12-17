@@ -25,6 +25,7 @@ export default defineConfig({
         "lib/api/handler.ts",
         "lib/api/auth.ts",
         "lib/api/meta.ts",
+        "lib/security/crypto.ts",
         "lib/health/calculations.ts",
         "lib/health/food-import.ts",
         "lib/health/validation.ts",
@@ -56,6 +57,8 @@ export default defineConfig({
         // Finance spec 13: the import classifier and parsers.
         "lib/finance/import/{checkpoints,monthly-sheets,money-manager}.ts": { lines: 90 },
         "lib/finance/{schemas,rules,errors}.ts": { lines: 90 },
+        // Android spec 2: the crypto core.
+        "lib/security/crypto.ts": { lines: 95 },
       },
     },
   },
