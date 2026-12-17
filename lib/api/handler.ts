@@ -3,6 +3,7 @@ import { ZodError, type z } from "zod";
 
 import { MutationError } from "@/lib/db/mutations";
 import { FinanceValidationError } from "@/lib/finance/errors";
+import { ImportError } from "@/lib/finance/import/errors";
 import { isValidTimeZone, todayIso } from "@/lib/health/dates";
 import { HealthValidationError } from "@/lib/health/errors";
 
@@ -59,6 +60,10 @@ export function errorResponse(error: unknown): NextResponse<ApiResponse<never>> 
   // Cores parse their own input, so a bad field arrives here as a ZodError.
   if (error instanceof ZodError) {
     return NextResponse.json(apiFailure("invalid", "Check the highlighted fields.", fieldErrorsFromZod(error)), { status: 400 });
+  }
+  // A workbook the importer can't read: the message is written for the uploader.
+  if (error instanceof ImportError) {
+    return NextResponse.json(apiFailure("import_file", error.message, { file: error.message }), { status: 422 });
   }
   if (error instanceof FinanceValidationError || error instanceof HealthValidationError) {
     return NextResponse.json(apiFailure(error.code, error.message, { ...error.fieldErrors }), {

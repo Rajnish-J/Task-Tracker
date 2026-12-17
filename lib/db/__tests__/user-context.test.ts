@@ -37,7 +37,6 @@ describe("user context", () => {
 const ALLOWED_DB_IMPORTERS = new Set([
   "app/(workspace)/(finance)/(app)/finance/import/page.tsx",
   "app/(workspace)/(finance)/(app)/finance/settings/categories/page.tsx",
-  "app/(workspace)/(finance)/(app)/finance/settings/export/route.ts",
   "app/actions.ts",
   "app/api/chat/conversations/[conversationId]/route.ts",
   "app/api/chat/conversations/route.ts",
@@ -51,6 +50,7 @@ const ALLOWED_DB_IMPORTERS = new Set([
   "lib/db/team-mutations.ts",
   "lib/finance/category-mutations.ts",
   "lib/finance/data.ts",
+  "lib/finance/export-download.ts",
   "lib/finance/import/history.ts",
   "lib/finance/import/service.ts",
   "lib/finance/ledger-queries.ts",
