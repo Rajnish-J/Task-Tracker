@@ -47,3 +47,7 @@ export type SectionBoardCard = {
 };
 export type SectionBoardLane = { key: string; label: string; color: string; tasks: SectionBoardCard[] };
 export type SectionBoard = { section: { id: string; name: string; slug: string; description: string | null }; lanes: SectionBoardLane[] };
+
+export type TimelineTask = BoardTask & { createdAt: string; projectId: string };
+export type TimelineProject = { id: string; name: string; columns: { id: string; name: string; tasks: TimelineTask[] }[] };
+export type TimelineResponse = { projects: TimelineProject[] };
