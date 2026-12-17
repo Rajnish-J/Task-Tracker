@@ -15,7 +15,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 3 of 15 (Specs 1–3 merged, Spec 4 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Android App | 4 of 15 (Specs 1–4 merged, Spec 5 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -1092,20 +1092,20 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
     - personal-only tools refuse team spaces.
   - **Done when:** they run in `npm test`.
 
-### Android Spec 5 · Health API · not on GitHub yet
+### Android Spec 5 · Health API · [#256](https://github.com/Rajnish-J/Task-Tracker/issues/256) · in review
 
 **Branch:** `feat/android-health-api` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** everything the Health Tracker does can be reached through `/api/v1`.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-HAPI-01 · Health queries that take a userId | P0 | AND-API-03 | ⬜ |
-| – | AND-HAPI-02 · Profile, onboarding, targets and settings | P0 | AND-HAPI-01 | ⬜ |
-| – | AND-HAPI-03 · Dashboard and range | P0 | AND-HAPI-01 | ⬜ |
-| – | AND-HAPI-04 · Nutrition | P0 | AND-HAPI-01 | ⬜ |
-| – | AND-HAPI-05 · Water, activity and weight | P0 | AND-HAPI-01 | ⬜ |
-| – | AND-HAPI-06 · Detail page data | P0 | AND-HAPI-01 | ⬜ |
-| – | AND-HAPI-07 · Food import and health export | P1 | AND-HAPI-01 | ⬜ |
-| – | AND-HAPI-08 · Health API tests | P0 | AND-HAPI-05 | ⬜ |
+| [#296](https://github.com/Rajnish-J/Task-Tracker/issues/296) | AND-HAPI-01 · Health queries that take a userId | P0 | AND-API-03 | ✅ |
+| [#297](https://github.com/Rajnish-J/Task-Tracker/issues/297) | AND-HAPI-02 · Profile, onboarding, targets and settings | P0 | AND-HAPI-01 | ✅ |
+| [#298](https://github.com/Rajnish-J/Task-Tracker/issues/298) | AND-HAPI-03 · Dashboard and range | P0 | AND-HAPI-01 | ✅ |
+| [#299](https://github.com/Rajnish-J/Task-Tracker/issues/299) | AND-HAPI-04 · Nutrition | P0 | AND-HAPI-01 | ✅ |
+| [#300](https://github.com/Rajnish-J/Task-Tracker/issues/300) | AND-HAPI-05 · Water, activity and weight | P0 | AND-HAPI-01 | ✅ |
+| [#301](https://github.com/Rajnish-J/Task-Tracker/issues/301) | AND-HAPI-06 · Detail page data | P0 | AND-HAPI-01 | ✅ |
+| [#302](https://github.com/Rajnish-J/Task-Tracker/issues/302) | AND-HAPI-07 · Food import and health export | P1 | AND-HAPI-01 | ✅ |
+| [#303](https://github.com/Rajnish-J/Task-Tracker/issues/303) | AND-HAPI-08 · Health API tests | P0 | AND-HAPI-05 | ✅ |
 
 **Details:**
 
@@ -1133,6 +1133,8 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - **AND-HAPI-08**
   - **Scope:** ownership (another user's ids answer "not found"), the future-time rule across timezones, and undo tokens.
   - **Done when:** the tests run in `npm test`.
+
+**Notes:** routes live under `/api/v1/health/*`; "today" and the no-future-time rule come from the `X-Timezone` header (`healthClock` in `lib/api/health.ts`), where the web uses its `health-tz` cookie. Every `lib/health/data.ts` loader has a `*ForUser(userId, …)` version, the web loaders wrap them. The food import (preview then commit, multipart) and the data export moved into `lib/health/food-import-form.ts` and `lib/health/export.ts` so the web and the API share them. The seven detail pages are one endpoint, `GET /health/detail/:metric`. Quick add is `GET /health/foods/recent` plus `POST /health/meals`. Delete and merge answer with an `undoToken`, restored through `POST /health/{entries,water,activity}/restore`.
 
 ### Android Spec 6 · Finance API · not on GitHub yet
 

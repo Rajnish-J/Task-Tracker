@@ -51,6 +51,8 @@ export function todayForRequest(request: Request): string {
 // Turn anything a handler throws into the envelope. Only messages we wrote
 // reach the client; anything else is logged and answered generically.
 export function errorResponse(error: unknown): NextResponse<ApiResponse<never>> {
+  // A handler may throw a ready-made response (a 429 with Retry-After).
+  if (error instanceof NextResponse) return error as NextResponse<ApiResponse<never>>;
   if (error instanceof MutationError) {
     return NextResponse.json(apiFailure(error.code, error.message), { status: statusForCode(error.code) });
   }
@@ -77,6 +79,8 @@ export type ApiContext<Q, B> = {
   user: ApiUser;
   query: Q;
   body: B;
+  // The parsed multipart body, for routes declared with `multipart`.
+  form: FormData | undefined;
   today: string;
   params: Record<string, string>;
 };
@@ -85,6 +89,8 @@ type Options<Q extends z.ZodType | undefined, B extends z.ZodType | undefined, T
   query?: Q;
   body?: B;
   maxBodyBytes?: number;
+  // Accept a multipart/form-data upload (read as `form`) instead of a JSON body.
+  multipart?: boolean;
   // Public routes (like /meta) skip the sign-in check.
   public?: boolean;
   handler: (ctx: ApiContext<Q extends z.ZodType ? z.output<Q> : undefined, B extends z.ZodType ? z.output<B> : undefined>) => Promise<T> | T;
@@ -134,11 +140,24 @@ export function apiHandler<Q extends z.ZodType | undefined = undefined, B extend
         body = parsed.data;
       }
 
+      let form: FormData | undefined;
+      if (options.multipart) {
+        const limit = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+        const declared = Number(request.headers.get("content-length") ?? 0);
+        if (declared > limit) return NextResponse.json(apiFailure("payload_too_large", "That request is too large."), { status: 413 });
+        try {
+          form = await request.formData();
+        } catch {
+          return NextResponse.json(apiFailure("invalid", "The request body isn't valid form data."), { status: 400 });
+        }
+      }
+
       const data = await options.handler({
         request,
         user: user as ApiUser,
         query: query as never,
         body: body as never,
+        form,
         today: todayForRequest(request),
         params: (await routeContext?.params) ?? {},
       });

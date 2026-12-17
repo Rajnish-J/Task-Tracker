@@ -132,7 +132,9 @@ describe("loaders and routes", () => {
     const loaders = source.split(/\n(?=export )/).filter((part) => /\bdb\b[.\s]/.test(part) && /^export /.test(part));
     expect(loaders.length).toBeGreaterThan(10);
     const offenders = loaders
-      .filter((part) => !/getHealthUserId\(\)/.test(part))
+      // Web loaders resolve the session's user; the *ForUser loaders behind the
+      // mobile API take the userId the caller already authenticated.
+      .filter((part) => !/getHealthUserId\(\)/.test(part) && !/^export async function \w+ForUser\(\s*userId: string/.test(part))
       .map((part) => /^export (?:const|async function) (\w+)/.exec(part)?.[1] ?? part.slice(0, 40));
     expect(offenders).toEqual([]);
   });
