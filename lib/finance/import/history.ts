@@ -9,6 +9,7 @@ import { FinanceValidationError } from "@/lib/finance/errors";
 import { undoBlockedBy } from "@/lib/finance/import/undo-rules";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { lockUserLedger } from "@/lib/finance/mutations";
+import { userCipher } from "@/lib/security/cipher";
 
 export type ImportHistoryItem = {
   id: string;
@@ -134,10 +135,15 @@ export async function undoImportCore(userId: string, batchId: string): Promise<U
       .returning({ id: financeTransactions.id });
 
     const changes = openingChangesOf(batch.options);
+    const cipher = await userCipher(userId);
     for (const change of changes) {
       await tx
         .update(financeAccounts)
-        .set({ openingBalanceMinor: change.previousBalanceMinor, openingDate: change.previousDate })
+        .set({
+          openingBalanceMinor: change.previousBalanceMinor,
+          openingBalanceMinorEnc: cipher.number("FinanceAccount", "openingBalanceMinor", change.previousBalanceMinor),
+          openingDate: change.previousDate,
+        })
         .where(and(eq(financeAccounts.id, change.accountId), eq(financeAccounts.userId, userId)));
     }
 

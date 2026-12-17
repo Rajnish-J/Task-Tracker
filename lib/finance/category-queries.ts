@@ -2,7 +2,7 @@
 // each category is used, and the per-category reference counts that decide
 // whether it can be deleted.
 
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 
 import {
   financeBudgets,
@@ -13,6 +13,7 @@ import {
 } from "@/lib/db/finance-schema";
 import type { CategoryKind } from "@/lib/finance/constants";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
+import { userCipher } from "@/lib/security/cipher";
 
 export type CategoryUsage = {
   // Every transaction that uses it (a category includes its subcategories').
@@ -51,21 +52,19 @@ export async function getCategoryUsage(
   const idList = [...ids];
 
   const t = financeTransactions;
-  const txnColumns = {
-    n: sql<number>`count(*)`,
-    year: sql<number>`coalesce(sum(case when ${t.occurredOn} >= ${yearStart} then ${t.amountMinor} else 0 end), 0)`,
-  };
-  const [byCategory, bySubcategory, budgets, rulesByCategory, rulesBySub, mapByCategory, mapBySub] = await Promise.all([
+  const [txnRows, cipher, budgets, rulesByCategory, rulesBySub, mapByCategory, mapBySub] = await Promise.all([
+    // Amounts are encrypted: counted and summed here, not in SQL (AND-SEC-03).
     executor
-      .select({ id: t.categoryId, ...txnColumns })
+      .select({
+        categoryId: t.categoryId,
+        subcategoryId: t.subcategoryId,
+        occurredOn: t.occurredOn,
+        amountMinor: t.amountMinor,
+        amountMinorEnc: t.amountMinorEnc,
+      })
       .from(t)
-      .where(and(eq(t.userId, userId), inArray(t.categoryId, idList)))
-      .groupBy(t.categoryId),
-    executor
-      .select({ id: t.subcategoryId, ...txnColumns })
-      .from(t)
-      .where(and(eq(t.userId, userId), inArray(t.subcategoryId, idList)))
-      .groupBy(t.subcategoryId),
+      .where(and(eq(t.userId, userId), or(inArray(t.categoryId, idList), inArray(t.subcategoryId, idList)))),
+    userCipher(userId),
     executor
       .select({ id: financeBudgets.categoryId, n: sql<number>`count(*)` })
       .from(financeBudgets)
@@ -97,11 +96,15 @@ export async function getCategoryUsage(
     const value = id === null ? undefined : usage.get(id);
     if (value) patch(value);
   };
-  for (const row of [...byCategory, ...bySubcategory]) {
-    bump(row.id, (value) => {
-      value.transactions += Number(row.n);
-      value.yearMinor += Number(row.year);
-    });
+  for (const row of txnRows) {
+    const amount = Number(cipher.openNumber("FinanceTransaction", "amountMinor", row.amountMinorEnc, row.amountMinor));
+    const inYear = row.occurredOn >= yearStart;
+    for (const id of [row.categoryId, row.subcategoryId]) {
+      bump(id, (value) => {
+        value.transactions += 1;
+        if (inYear) value.yearMinor += amount;
+      });
+    }
   }
   for (const row of budgets) bump(row.id, (value) => (value.budgets += Number(row.n)));
   for (const row of [...rulesByCategory, ...rulesBySub]) bump(row.id, (value) => (value.rules += Number(row.n)));

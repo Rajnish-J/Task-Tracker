@@ -8,6 +8,8 @@ import { financeAccounts, financeCategories, financeTransactions } from "@/lib/d
 import type { TransactionKind } from "@/lib/finance/constants";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { toMinor } from "@/lib/finance/money";
+import { userCipher } from "@/lib/security/cipher";
+import type { FieldCipher } from "@/lib/security/cipher";
 import { monthBounds, type MonthKey } from "@/lib/finance/month";
 import type { RecentCombo } from "@/lib/finance/transaction-form";
 import {
@@ -19,6 +21,8 @@ import {
 } from "@/lib/finance/transaction-filters";
 
 const t = financeTransactions;
+const txnAmount = (cipher: FieldCipher, enc: string | null, plain: string | number | bigint | null) =>
+  toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", enc, plain));
 const toAccount = alias(financeAccounts, "toAccount");
 const subcategory = alias(financeCategories, "subcategory");
 
@@ -49,6 +53,7 @@ export async function getRecentTransactionsForUser(
       id: t.id,
       kind: t.kind,
       amountMinor: t.amountMinor,
+      amountMinorEnc: t.amountMinorEnc,
       occurredOn: t.occurredOn,
       description: t.description,
       accountName: financeAccounts.name,
@@ -63,7 +68,12 @@ export async function getRecentTransactionsForUser(
     .where(and(eq(t.userId, userId), between(t.occurredOn, from, to)))
     .orderBy(desc(t.occurredOn), sql`${t.occurredAt} desc nulls last`, desc(t.createdAt), desc(t.id))
     .limit(limit);
-  return rows.map((row) => ({ ...row, kind: row.kind as TransactionKind, amountMinor: toMinor(row.amountMinor) }));
+  const cipher = await userCipher(userId);
+  return rows.map(({ amountMinorEnc, ...row }) => ({
+    ...row,
+    kind: row.kind as TransactionKind,
+    amountMinor: txnAmount(cipher, amountMinorEnc, row.amountMinor),
+  }));
 }
 
 // How many income / expense rows each category (and subcategory, counted
@@ -138,6 +148,7 @@ const ROW_FIELDS = {
     id: t.id,
     kind: t.kind,
     amountMinor: t.amountMinor,
+    amountMinorEnc: t.amountMinorEnc,
     occurredOn: t.occurredOn,
     description: t.description,
     accountId: t.accountId,
@@ -159,6 +170,7 @@ type RawRow = {
   id: string;
   kind: string;
   amountMinor: string | number | bigint;
+  amountMinorEnc: string | null;
   occurredOn: string;
   description: string | null;
   accountId: string;
@@ -174,11 +186,11 @@ type RawRow = {
   recurringRuleId: string | null;
 };
 
-function toTransactionRow(row: RawRow): TransactionRow {
+function toTransactionRow(row: RawRow, cipher: FieldCipher): TransactionRow {
   return {
     id: row.id,
     kind: row.kind as TransactionKind,
-    amountMinor: toMinor(row.amountMinor),
+    amountMinor: txnAmount(cipher, row.amountMinorEnc, row.amountMinor),
     occurredOn: row.occurredOn,
     description: row.description,
     accountId: row.accountId,
@@ -211,17 +223,22 @@ export async function getTopExpensesForUser(
   if (range.accountIds) {
     conditions.push(range.accountIds.length > 0 ? inArray(t.accountId, [...range.accountIds]) : sql`false`);
   }
-  const rows = await executor
-    .select(ROW_FIELDS)
-    .from(t)
-    .innerJoin(financeAccounts, eq(financeAccounts.id, t.accountId))
-    .leftJoin(toAccount, eq(toAccount.id, t.toAccountId))
-    .leftJoin(financeCategories, eq(financeCategories.id, t.categoryId))
-    .leftJoin(subcategory, eq(subcategory.id, t.subcategoryId))
-    .where(and(...conditions))
-    .orderBy(desc(t.amountMinor), desc(t.occurredOn), desc(t.id))
-    .limit(limit);
-  return rows.map(toTransactionRow);
+  const [rows, cipher] = await Promise.all([
+    executor
+      .select(ROW_FIELDS)
+      .from(t)
+      .innerJoin(financeAccounts, eq(financeAccounts.id, t.accountId))
+      .leftJoin(toAccount, eq(toAccount.id, t.toAccountId))
+      .leftJoin(financeCategories, eq(financeCategories.id, t.categoryId))
+      .leftJoin(subcategory, eq(subcategory.id, t.subcategoryId))
+      .where(and(...conditions)),
+    userCipher(userId),
+  ]);
+  // Amounts are encrypted, so "largest first" is decided here (AND-SEC-03).
+  return rows
+    .map((row) => toTransactionRow(row, cipher))
+    .sort((x, y) => y.amountMinor - x.amountMinor || (x.occurredOn < y.occurredOn ? 1 : x.occurredOn > y.occurredOn ? -1 : 0) || (x.id < y.id ? 1 : -1))
+    .slice(0, limit);
 }
 
 // The filters as a WHERE clause, scoped to the user. Account filters match
@@ -264,6 +281,7 @@ export async function getTransactionsForUser(
   pageSize = TRANSACTIONS_PAGE_SIZE,
 ): Promise<TransactionPage> {
   const where = cursor ? and(filterWhere(userId, filters), afterCursor(cursor)) : filterWhere(userId, filters);
+  const cipher = await userCipher(userId);
   const rows = await executor
     .select(ROW_FIELDS)
     .from(t)
@@ -279,7 +297,7 @@ export async function getTransactionsForUser(
   const page = hasMore ? rows.slice(0, pageSize) : rows;
   const last = page[page.length - 1];
   return {
-    rows: page.map(toTransactionRow),
+    rows: page.map((row) => toTransactionRow(row, cipher)),
     nextCursor:
       hasMore && last
         ? encodeCursor({ on: last.occurredOn, at: last.occurredAtText, created: last.createdAtText, id: last.id })
@@ -296,15 +314,21 @@ export async function getTransactionTotalsForUser(
   userId: string,
   filters: TransactionFilters,
 ): Promise<TransactionTotals> {
-  const [row] = await executor
-    .select({
-      count: sql<number>`count(*)::int`,
-      income: sql<string>`coalesce(sum(${t.amountMinor}) filter (where ${t.kind} = 'income'), 0)`,
-      spent: sql<string>`coalesce(sum(${t.amountMinor}) filter (where ${t.kind} = 'expense'), 0)`,
-    })
-    .from(t)
-    .where(filterWhere(userId, filters));
-  return { count: row.count, incomeMinor: toMinor(row.income), spentMinor: toMinor(row.spent) };
+  const [rows, cipher] = await Promise.all([
+    executor
+      .select({ kind: t.kind, amountMinor: t.amountMinor, amountMinorEnc: t.amountMinorEnc })
+      .from(t)
+      .where(filterWhere(userId, filters)),
+    userCipher(userId),
+  ]);
+  // Summed here: the amounts are encrypted (AND-SEC-03).
+  let incomeMinor = 0;
+  let spentMinor = 0;
+  for (const row of rows) {
+    if (row.kind === "income") incomeMinor += txnAmount(cipher, row.amountMinorEnc, row.amountMinor);
+    else if (row.kind === "expense") spentMinor += txnAmount(cipher, row.amountMinorEnc, row.amountMinor);
+  }
+  return { count: rows.length, incomeMinor, spentMinor };
 }
 
 // The most frequent description + category + amount combinations of income
@@ -316,42 +340,67 @@ export async function getRecentCombosForUser(
   since: string,
   limit: number,
 ): Promise<RecentCombo[]> {
-  const rows = await executor
-    .select({
-      kind: t.kind,
-      amountMinor: t.amountMinor,
-      categoryId: t.categoryId,
-      subcategoryId: t.subcategoryId,
-      description: t.description,
-      accountId: sql<string>`(array_agg(${t.accountId} order by ${t.occurredOn} desc, ${t.createdAt} desc))[1]`,
-      count: sql<number>`count(*)::int`,
-      lastOn: sql<string>`max(${t.occurredOn})`,
-    })
-    .from(t)
-    .where(
-      and(
-        eq(t.userId, userId),
-        gte(t.occurredOn, since),
-        inArray(t.kind, ["income", "expense"]),
-        isNotNull(t.categoryId),
+  const [rows, cipher] = await Promise.all([
+    executor
+      .select({
+        kind: t.kind,
+        amountMinor: t.amountMinor,
+        amountMinorEnc: t.amountMinorEnc,
+        categoryId: t.categoryId,
+        subcategoryId: t.subcategoryId,
+        description: t.description,
+        accountId: t.accountId,
+        occurredOn: t.occurredOn,
+        createdAt: t.createdAt,
+      })
+      .from(t)
+      .where(
+        and(
+          eq(t.userId, userId),
+          gte(t.occurredOn, since),
+          inArray(t.kind, ["income", "expense"]),
+          isNotNull(t.categoryId),
+        ),
       ),
-    )
-    .groupBy(t.kind, t.amountMinor, t.categoryId, t.subcategoryId, t.description)
-    .orderBy(sql`count(*) desc`, sql`max(${t.occurredOn}) desc`)
-    .limit(limit);
-  return rows.flatMap((row) =>
-    row.categoryId
-      ? [
-          {
-            kind: row.kind as "income" | "expense",
-            amountMinor: toMinor(row.amountMinor),
-            categoryId: row.categoryId,
-            subcategoryId: row.subcategoryId,
-            description: row.description && row.description !== "" ? row.description : null,
-            accountId: row.accountId,
-            count: row.count,
-          },
-        ]
-      : [],
-  );
+    userCipher(userId),
+  ]);
+
+  // Grouped here: the amount is encrypted (AND-SEC-03). A group is the same
+  // kind, amount, category, subcategory and description; its account is the
+  // one the latest row used.
+  type Group = { combo: RecentCombo; lastOn: string; latestKey: string };
+  const groups = new Map<string, Group>();
+  for (const row of rows) {
+    if (!row.categoryId) continue;
+    const amountMinor = txnAmount(cipher, row.amountMinorEnc, row.amountMinor);
+    const key = JSON.stringify([row.kind, amountMinor, row.categoryId, row.subcategoryId, row.description]);
+    const order = `${row.occurredOn}|${row.createdAt.toISOString()}`;
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, {
+        combo: {
+          kind: row.kind as "income" | "expense",
+          amountMinor,
+          categoryId: row.categoryId,
+          subcategoryId: row.subcategoryId,
+          description: row.description && row.description !== "" ? row.description : null,
+          accountId: row.accountId,
+          count: 1,
+        },
+        lastOn: row.occurredOn,
+        latestKey: order,
+      });
+      continue;
+    }
+    group.combo.count += 1;
+    if (row.occurredOn > group.lastOn) group.lastOn = row.occurredOn;
+    if (order > group.latestKey) {
+      group.latestKey = order;
+      group.combo.accountId = row.accountId;
+    }
+  }
+  return [...groups.values()]
+    .sort((x, y) => y.combo.count - x.combo.count || (x.lastOn < y.lastOn ? 1 : x.lastOn > y.lastOn ? -1 : 0))
+    .slice(0, limit)
+    .map((g) => g.combo);
 }

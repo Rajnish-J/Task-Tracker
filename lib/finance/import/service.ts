@@ -44,6 +44,7 @@ import { readWorkbook } from "@/lib/finance/import/xlsx";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { lockUserLedger, type Tx } from "@/lib/finance/mutations";
 import { normalizeFinanceName } from "@/lib/finance/text";
+import { userCipher } from "@/lib/security/cipher";
 
 const CHANGED = "The file changed since preview. Please re-upload.";
 const INSERT_CHUNK = 500;
@@ -66,13 +67,20 @@ async function loadAccounts(executor: LedgerExecutor, userId: string): Promise<P
       id: financeAccounts.id,
       name: financeAccounts.name,
       openingBalanceMinor: financeAccounts.openingBalanceMinor,
+      openingBalanceMinorEnc: financeAccounts.openingBalanceMinorEnc,
       openingDate: financeAccounts.openingDate,
     })
     .from(financeAccounts)
     // Archived accounts keep counting in history, so they stay in the ledger
     // maths, but can't be chosen as a target (see loadAccountRefs).
     .where(eq(financeAccounts.userId, userId));
-  return rows.map((row) => ({ ...row, openingBalanceMinor: Number(row.openingBalanceMinor) }));
+  const cipher = await userCipher(userId);
+  return rows.map(({ openingBalanceMinorEnc, ...row }) => ({
+    ...row,
+    openingBalanceMinor: Number(
+      cipher.openNumber("FinanceAccount", "openingBalanceMinor", openingBalanceMinorEnc, row.openingBalanceMinor),
+    ),
+  }));
 }
 
 async function loadExisting(executor: LedgerExecutor, userId: string): Promise<ExistingTransaction[]> {
@@ -83,6 +91,7 @@ async function loadExisting(executor: LedgerExecutor, userId: string): Promise<E
       date: t.occurredOn,
       kind: t.kind,
       amountMinor: t.amountMinor,
+      amountMinorEnc: t.amountMinorEnc,
       accountId: t.accountId,
       toAccountId: t.toAccountId,
       description: t.description,
@@ -90,10 +99,11 @@ async function loadExisting(executor: LedgerExecutor, userId: string): Promise<E
     })
     .from(t)
     .where(eq(t.userId, userId));
-  return rows.map((row) => ({
+  const cipher = await userCipher(userId);
+  return rows.map(({ amountMinorEnc, ...row }) => ({
     ...row,
     kind: row.kind as TransactionKind,
-    amountMinor: Number(row.amountMinor),
+    amountMinor: Number(cipher.openNumber("FinanceTransaction", "amountMinor", amountMinorEnc, row.amountMinor)),
     description: row.description ?? "",
   }));
 }
@@ -390,6 +400,7 @@ export async function commitImport(
       })
       .returning({ id: financeImportBatches.id });
 
+    const cipher = await userCipher(userId);
     const values = [...plan.transactions, ...plan.adjustments].map((t) => ({
       userId,
       kind: t.kind,
@@ -398,6 +409,7 @@ export async function commitImport(
       categoryId: t.categoryId,
       subcategoryId: t.subcategoryId,
       amountMinor: t.amountMinor,
+      amountMinorEnc: cipher.number("FinanceTransaction", "amountMinor", t.amountMinor),
       occurredOn: t.date,
       occurredAt: wallClock(t.date, t.time),
       description: t.description === "" ? null : t.description,
@@ -411,7 +423,11 @@ export async function commitImport(
     for (const opening of plan.openings) {
       await tx
         .update(financeAccounts)
-        .set({ openingBalanceMinor: opening.balanceMinor, openingDate: opening.date })
+        .set({
+          openingBalanceMinor: opening.balanceMinor,
+          openingBalanceMinorEnc: cipher.number("FinanceAccount", "openingBalanceMinor", opening.balanceMinor),
+          openingDate: opening.date,
+        })
         .where(and(eq(financeAccounts.id, opening.accountId), eq(financeAccounts.userId, userId)));
     }
     await saveMappings(tx, userId, plan.mappingsUsed);

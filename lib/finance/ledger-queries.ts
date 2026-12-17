@@ -4,10 +4,10 @@
 // transaction (reconcile) and the dev check script. No next/* or react
 // imports here.
 //
-// Money comes back from SUM(bigint) as a numeric string; toMinor() is the one
-// place it becomes a number.
+// Money is decrypted per row (AND-SEC-03); toMinor() is the one place it
+// becomes a number.
 
-import { type AnyColumn, type SQL, sql } from "drizzle-orm";
+import { type AnyColumn, type SQL, and, eq, gte, inArray, lt, lte, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { financeAccounts, financeTransactions } from "@/lib/db/finance-schema";
@@ -20,6 +20,7 @@ import {
 } from "@/lib/finance/ledger";
 import { monthBounds, type MonthKey } from "@/lib/finance/month";
 import { sumMinor, toMinor } from "@/lib/finance/money";
+import { userCipher } from "@/lib/security/cipher";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type LedgerExecutor = typeof db | Tx;
@@ -45,81 +46,95 @@ function accountFilter(column: AnyColumn, accountIds: readonly string[] | undefi
   )})`;
 }
 
-// The signed effect of a row on its from-side account, in SQL. Mirrors
-// effect() in lib/finance/ledger.ts.
-const fromSideEffect = sql`case ${t.kind}
-  when 'income' then ${t.amountMinor}
-  when 'expense' then -${t.amountMinor}
-  when 'transfer' then -${t.amountMinor}
-  else ${t.amountMinor} end`;
-
-type AggregateRow = {
+// Amounts are encrypted (AND-SEC-03), so totals are computed here from the
+// decrypted rows instead of by SUM() in SQL. Rows are fetched narrowly (ids,
+// kind, date, amount) and fed to the same pure builders as before.
+type AmountRow = {
   accountId: string;
-  month: string;
-  income: string | null;
-  expense: string | null;
-  transfersIn: string | null;
-  transfersOut: string | null;
-  adjustments: string | null;
+  toAccountId: string | null;
+  kind: string;
+  occurredOn: string;
+  amountMinor: number;
 };
 
+async function fetchAmountRows(
+  executor: LedgerExecutor,
+  userId: string,
+  conditions: (SQL | undefined)[],
+  accountIds: readonly string[] | undefined,
+): Promise<AmountRow[]> {
+  const where = [eq(t.userId, userId), ...conditions];
+  if (accountIds) {
+    if (accountIds.length === 0) return [];
+    const ids = [...accountIds];
+    where.push(or(inArray(t.accountId, ids), inArray(t.toAccountId, ids)));
+  }
+  const [rows, cipher] = await Promise.all([
+    executor
+      .select({
+        accountId: t.accountId,
+        toAccountId: t.toAccountId,
+        kind: t.kind,
+        occurredOn: t.occurredOn,
+        amountMinor: t.amountMinor,
+        amountMinorEnc: t.amountMinorEnc,
+      })
+      .from(t)
+      .where(and(...where)),
+    userCipher(userId),
+  ]);
+  return rows.map((row) => ({
+    accountId: row.accountId,
+    toAccountId: row.toAccountId,
+    kind: row.kind,
+    occurredOn: row.occurredOn,
+    amountMinor: toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", row.amountMinorEnc, row.amountMinor)),
+  }));
+}
+
 // Per account and calendar month: income, expense, transfers in and out, and
-// adjustments, for months in [from, to]. One grouped query over the from-side
-// (accountId) UNION ALL the to-side (toAccountId of transfers), so each
-// branch can use its (userId, account, occurredOn) index.
-export function monthlyAggregatesQuery(userId: string, { from, to, accountIds }: LedgerRange): SQL {
-  const start = monthBounds(from).from;
-  const end = monthBounds(to).to;
-  return sql`
-    select "accountId", "month",
-      sum("income") as "income",
-      sum("expense") as "expense",
-      sum("transfersIn") as "transfersIn",
-      sum("transfersOut") as "transfersOut",
-      sum("adjustments") as "adjustments"
-    from (
-      select ${t.accountId} as "accountId",
-        to_char(date_trunc('month', ${t.occurredOn}), 'YYYY-MM') as "month",
-        sum(case when ${t.kind} = 'income' then ${t.amountMinor} else 0 end) as "income",
-        sum(case when ${t.kind} = 'expense' then ${t.amountMinor} else 0 end) as "expense",
-        0::bigint as "transfersIn",
-        sum(case when ${t.kind} = 'transfer' then ${t.amountMinor} else 0 end) as "transfersOut",
-        sum(case when ${t.kind} = 'adjustment' then ${t.amountMinor} else 0 end) as "adjustments"
-      from ${t}
-      where ${t.userId} = ${userId}
-        and ${t.occurredOn} >= ${start} and ${t.occurredOn} <= ${end}
-        ${accountFilter(t.accountId, accountIds)}
-      group by 1, 2
-      union all
-      select ${t.toAccountId} as "accountId",
-        to_char(date_trunc('month', ${t.occurredOn}), 'YYYY-MM') as "month",
-        0, 0, sum(${t.amountMinor}), 0, 0
-      from ${t}
-      where ${t.userId} = ${userId}
-        and ${t.toAccountId} is not null and ${t.kind} = 'transfer'
-        and ${t.occurredOn} >= ${start} and ${t.occurredOn} <= ${end}
-        ${accountFilter(t.toAccountId, accountIds)}
-      group by 1, 2
-    ) as sides
-    group by 1, 2
-  `;
+// adjustments, for months in [from, to]. The from-side (accountId) and the
+// to-side (toAccountId of transfers) are both counted, like the old UNION ALL.
+export function aggregateByMonth(rows: readonly AmountRow[], accountIds?: readonly string[]): MonthAggregate[] {
+  const wanted = accountIds ? new Set(accountIds) : null;
+  const byKey = new Map<string, MonthAggregate>();
+  const entry = (accountId: string, month: string) => {
+    const key = `${accountId}|${month}`;
+    let value = byKey.get(key);
+    if (!value) {
+      value = { accountId, month: month as MonthKey, income: 0, expense: 0, transfersIn: 0, transfersOut: 0, adjustments: 0 };
+      byKey.set(key, value);
+    }
+    return value;
+  };
+  for (const row of rows) {
+    const month = row.occurredOn.slice(0, 7);
+    if (!wanted || wanted.has(row.accountId)) {
+      const e = entry(row.accountId, month);
+      if (row.kind === "income") e.income += row.amountMinor;
+      else if (row.kind === "expense") e.expense += row.amountMinor;
+      else if (row.kind === "transfer") e.transfersOut += row.amountMinor;
+      else if (row.kind === "adjustment") e.adjustments += row.amountMinor;
+    }
+    if (row.kind === "transfer" && row.toAccountId && (!wanted || wanted.has(row.toAccountId))) {
+      entry(row.toAccountId, month).transfersIn += row.amountMinor;
+    }
+  }
+  return [...byKey.values()];
 }
 
 export async function getMonthlyAggregates(
   executor: LedgerExecutor,
   userId: string,
-  range: LedgerRange,
+  { from, to, accountIds }: LedgerRange,
 ): Promise<MonthAggregate[]> {
-  const result = await executor.execute<AggregateRow>(monthlyAggregatesQuery(userId, range));
-  return result.rows.map((row) => ({
-    accountId: row.accountId,
-    month: row.month as MonthKey,
-    income: toMinor(row.income),
-    expense: toMinor(row.expense),
-    transfersIn: toMinor(row.transfersIn),
-    transfersOut: toMinor(row.transfersOut),
-    adjustments: toMinor(row.adjustments),
-  }));
+  const rows = await fetchAmountRows(
+    executor,
+    userId,
+    [gte(t.occurredOn, monthBounds(from).from), lte(t.occurredOn, monthBounds(to).to)],
+    accountIds,
+  );
+  return aggregateByMonth(rows, accountIds);
 }
 
 export type EffectsCutoff =
@@ -128,33 +143,24 @@ export type EffectsCutoff =
   // Rows dated on or before this day.
   | { through: string };
 
+// Signed effect of a row on its from-side account. Mirrors effect() in
+// lib/finance/ledger.ts.
+const fromSideEffect = (kind: string, amount: number) => (kind === "income" || kind === "adjustment" ? amount : -amount);
+
 // Per account: Σ effect of every transaction on the cut-off's side. Opening
 // balances are not included. An account with no rows is absent.
-export function effectsBeforeQuery(
-  userId: string,
-  cutoff: EffectsCutoff,
-  accountIds?: readonly string[],
-): SQL {
-  const dateCondition =
-    "before" in cutoff ? sql`${t.occurredOn} < ${cutoff.before}` : sql`${t.occurredOn} <= ${cutoff.through}`;
-  return sql`
-    select "accountId", sum("effect") as "total"
-    from (
-      select ${t.accountId} as "accountId", sum(${fromSideEffect}) as "effect"
-      from ${t}
-      where ${t.userId} = ${userId} and ${dateCondition}
-        ${accountFilter(t.accountId, accountIds)}
-      group by 1
-      union all
-      select ${t.toAccountId} as "accountId", sum(${t.amountMinor}) as "effect"
-      from ${t}
-      where ${t.userId} = ${userId}
-        and ${t.toAccountId} is not null and ${t.kind} = 'transfer' and ${dateCondition}
-        ${accountFilter(t.toAccountId, accountIds)}
-      group by 1
-    ) as sides
-    group by 1
-  `;
+export function sumEffects(rows: readonly AmountRow[], accountIds?: readonly string[]): Record<string, number> {
+  const wanted = accountIds ? new Set(accountIds) : null;
+  const totals: Record<string, number> = {};
+  for (const row of rows) {
+    if (!wanted || wanted.has(row.accountId)) {
+      totals[row.accountId] = (totals[row.accountId] ?? 0) + fromSideEffect(row.kind, row.amountMinor);
+    }
+    if (row.kind === "transfer" && row.toAccountId && (!wanted || wanted.has(row.toAccountId))) {
+      totals[row.toAccountId] = (totals[row.toAccountId] ?? 0) + row.amountMinor;
+    }
+  }
+  return totals;
 }
 
 export async function getEffectsBefore(
@@ -163,12 +169,8 @@ export async function getEffectsBefore(
   cutoff: EffectsCutoff,
   accountIds?: readonly string[],
 ): Promise<Record<string, number>> {
-  const result = await executor.execute<{ accountId: string; total: string | null }>(
-    effectsBeforeQuery(userId, cutoff, accountIds),
-  );
-  const balances: Record<string, number> = {};
-  for (const row of result.rows) balances[row.accountId] = toMinor(row.total);
-  return balances;
+  const dateCondition = "before" in cutoff ? lt(t.occurredOn, cutoff.before) : lte(t.occurredOn, cutoff.through);
+  return sumEffects(await fetchAmountRows(executor, userId, [dateCondition], accountIds), accountIds);
 }
 
 // Per account: Σ effect of everything before `month` — the opening of the
@@ -210,6 +212,7 @@ export function ledgerAccountsQuery(userId: string, accountIds?: readonly string
   return sql`
     select ${a.id} as "id", ${a.name} as "name",
       ${a.openingBalanceMinor} as "openingBalanceMinor",
+      ${a.openingBalanceMinorEnc} as "openingBalanceMinorEnc",
       to_char(${a.openingDate}, 'YYYY-MM-DD') as "openingDate",
       ${a.archivedAt} as "archivedAt",
       to_char(least(
@@ -232,16 +235,20 @@ export async function getLedgerAccounts(
     id: string;
     name: string;
     openingBalanceMinor: string | number;
+    openingBalanceMinorEnc: string | null;
     openingDate: string | null;
     archivedAt: unknown;
     firstActivityOn: string | null;
   }>(ledgerAccountsQuery(userId, accountIds));
+  const cipher = await userCipher(userId);
   return result.rows.map((row) => {
     const openingSource = row.openingDate ?? row.firstActivityOn;
     return {
       accountId: row.id,
       name: row.name,
-      openingBalanceMinor: toMinor(row.openingBalanceMinor),
+      openingBalanceMinor: toMinor(
+        cipher.openNumber("FinanceAccount", "openingBalanceMinor", row.openingBalanceMinorEnc, row.openingBalanceMinor),
+      ),
       openingMonth: openingSource ? (openingSource.slice(0, 7) as MonthKey) : null,
       openingDate: row.openingDate,
       archived: row.archivedAt !== null,

@@ -14,6 +14,7 @@ import {
 import type { RecurringKind } from "@/lib/finance/constants";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { toMinor } from "@/lib/finance/money";
+import { userCipher } from "@/lib/security/cipher";
 import { addMonths, currentMonth, type MonthKey } from "@/lib/finance/month";
 import { normalizeFinanceName } from "@/lib/finance/text";
 import {
@@ -62,6 +63,7 @@ export async function getRecurringRules(executor: LedgerExecutor, userId: string
       mode: r.mode,
       pausedAt: r.pausedAt,
       amountMinor: r.amountMinor,
+      amountMinorEnc: r.amountMinorEnc,
       description: r.description,
       dayOfMonth: r.dayOfMonth,
       startMonth: r.startMonth,
@@ -82,12 +84,13 @@ export async function getRecurringRules(executor: LedgerExecutor, userId: string
     .leftJoin(toAccount, eq(toAccount.id, r.toAccountId))
     .leftJoin(financeCategories, eq(financeCategories.id, r.categoryId))
     .where(eq(r.userId, userId));
-  return rows.map(({ pausedAt, accountArchivedAt, toAccountArchivedAt, ...row }) => ({
+  const cipher = await userCipher(userId);
+  return rows.map(({ pausedAt, accountArchivedAt, toAccountArchivedAt, amountMinorEnc, ...row }) => ({
     ...row,
     accountArchived: accountArchivedAt !== null || toAccountArchivedAt !== null,
     kind: row.kind as RecurringKind,
     paused: pausedAt !== null,
-    amountMinor: toMinor(row.amountMinor),
+    amountMinor: toMinor(cipher.openNumber("FinanceRecurringRule", "amountMinor", amountMinorEnc, row.amountMinor)),
   }));
 }
 
@@ -131,7 +134,12 @@ export async function getRecurringRule(executor: LedgerExecutor, userId: string,
     .select()
     .from(r)
     .where(and(eq(r.id, ruleId), eq(r.userId, userId)));
-  return rule;
+  if (!rule) return rule;
+  const cipher = await userCipher(userId);
+  return {
+    ...rule,
+    amountMinor: toMinor(cipher.openNumber("FinanceRecurringRule", "amountMinor", rule.amountMinorEnc, rule.amountMinor)),
+  };
 }
 
 // A rule as the Recurring page lists it.
@@ -160,6 +168,7 @@ async function getSuggestionHistory(executor: LedgerExecutor, userId: string, si
     .select({
       kind: t.kind,
       amountMinor: t.amountMinor,
+      amountMinorEnc: t.amountMinorEnc,
       occurredOn: t.occurredOn,
       description: t.description,
       accountId: t.accountId,
@@ -170,7 +179,11 @@ async function getSuggestionHistory(executor: LedgerExecutor, userId: string, si
     .where(
       and(eq(t.userId, userId), inArray(t.kind, ["income", "expense"]), gte(t.occurredOn, since), isNotNull(t.description)),
     );
-  return rows.map((row) => ({ ...row, amountMinor: toMinor(row.amountMinor) }));
+  const cipher = await userCipher(userId);
+  return rows.map(({ amountMinorEnc, ...row }) => ({
+    ...row,
+    amountMinor: toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", amountMinorEnc, row.amountMinor)),
+  }));
 }
 
 // Everything the Recurring page shows, from one read of the rules and their

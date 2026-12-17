@@ -179,3 +179,28 @@ export async function blindIndex(owner: Owner, column: string, value: string): P
   const key = Buffer.from(hkdfSync("sha256", dataKey, Buffer.alloc(0), "blind-index", KEY_BYTES));
   return createHmac("sha256", key).update(`${column}|${value}`, "utf8").digest("base64url");
 }
+
+/**
+ * Loads the owner's key once and returns synchronous helpers, so code that
+ * handles many rows (ledger sums, exports, searches) doesn't await per field.
+ * `column` is the `table.column` AAD label (see `aad()` in protected-columns).
+ */
+export type OwnerCipher = {
+  encrypt(column: string, plaintext: string): string;
+  decrypt(column: string, value: string): string;
+  blind(column: string, value: string): string;
+};
+
+export async function ownerCipher(owner: Owner, opts: { create?: boolean } = { create: true }): Promise<OwnerCipher> {
+  const dataKey = await getDataKey(owner, opts);
+  const blindKey = Buffer.from(hkdfSync("sha256", dataKey, Buffer.alloc(0), "blind-index", KEY_BYTES));
+  return {
+    encrypt: (column, plaintext) =>
+      ENVELOPE_PREFIX + seal(dataKey, Buffer.from(plaintext, "utf8"), fieldAad(owner, column)).toString("base64url"),
+    decrypt(column, value) {
+      if (!isEncrypted(value)) throw new CryptoError("Value is not an enc1 envelope");
+      return open(dataKey, Buffer.from(value.slice(ENVELOPE_PREFIX.length), "base64url"), fieldAad(owner, column)).toString("utf8");
+    },
+    blind: (column, value) => createHmac("sha256", blindKey).update(`${column}|${value}`, "utf8").digest("base64url"),
+  };
+}
