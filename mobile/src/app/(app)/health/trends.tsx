@@ -1,5 +1,5 @@
-import { PlaceholderScreen } from "~/components/placeholder-screen";
+import { HealthDashboardView } from "~/components/health/dashboard-view";
 
 export default function Trends() {
-  return <PlaceholderScreen title="Trends" note="Health charts arrive with the Health screens." />;
+  return <HealthDashboardView initialRange="7d" />;
 }
