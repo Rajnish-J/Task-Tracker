@@ -2,6 +2,7 @@ import { usePathname, useRouter } from "expo-router";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { SpaceSwitcher } from "~/components/space-switcher";
 import { useAuth } from "~/lib/auth/auth-context";
 import { MODULES, moduleFromPath } from "~/lib/modules";
 import { MODULE_ACCENTS } from "~/theme/tokens";
@@ -19,10 +20,11 @@ export function ModuleHeader() {
   const name = state.status === "signedIn" ? state.user.name : "";
 
   return (
+    <View style={{ backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border, paddingBottom: current === "tasks" ? 8 : 0 }}>
     <View
       style={{
         flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingTop: insets.top + 8,
-        paddingBottom: 8, paddingHorizontal: 12, backgroundColor: colors.background, borderBottomWidth: 1, borderBottomColor: colors.border,
+        paddingBottom: 8, paddingHorizontal: 12, backgroundColor: colors.background,
       }}
     >
       <View style={{ flexDirection: "row", gap: 8 }}>
@@ -56,6 +58,8 @@ export function ModuleHeader() {
       >
         <Text style={{ color: colors.foreground, fontFamily: font.bold }}>{(name[0] ?? "?").toUpperCase()}</Text>
       </Pressable>
+    </View>
+    {current === "tasks" ? <SpaceSwitcher /> : null}
     </View>
   );
 }

@@ -1,6 +1,7 @@
 import { Redirect, Stack } from "expo-router";
 import { ActivityIndicator, View } from "react-native";
 
+import { SpaceProvider } from "~/lib/space/space-context";
 import { useAuth } from "~/lib/auth/auth-context";
 import { useTheme } from "~/theme/theme";
 
@@ -15,5 +16,9 @@ export default function AppLayout() {
       </View>
     );
   if (state.status === "signedOut") return <Redirect href="/sign-in" />;
-  return <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />;
+  return (
+    <SpaceProvider>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.background } }} />
+    </SpaceProvider>
+  );
 }
