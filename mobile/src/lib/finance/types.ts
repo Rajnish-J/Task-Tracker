@@ -2,6 +2,7 @@
 import type { TransactionFormData } from "@/lib/finance/transaction-form";
 import type { AccountType, CategoryKind, TransactionKind } from "@/lib/finance/constants";
 import type { CarryForwardExplanation } from "@/lib/finance/carry-forward";
+import type { RuleSuggestion } from "@/lib/finance/recurring";
 import type { MonthSummary } from "@/lib/finance/ledger";
 import type { ChainRow, Statement } from "@/lib/finance/months";
 import type { MonthKey } from "@/lib/finance/month";
@@ -74,3 +75,13 @@ export type AccountRow = {
 };
 export type BalancesResponse = { asOf: string; balances: Record<string, number> };
 export type ReconcileResult = { computedMinor: number; actualMinor: number; differenceMinor: number; transactionId: string | null };
+
+// ---- Budgets and recurring ----
+export type { BudgetsView } from "@/lib/finance/budgets";
+export type RuleRow = RecurringRuleView & { status: "active" | "paused" | "ended"; nextDue: string | null };
+export type UpcomingItem = { ruleId: string; month: MonthKey; dueOn: string; rule: RuleRow };
+export type RecurringPage = {
+  rules: RuleRow[]; due: DueRecurringItem[]; upcoming: UpcomingItem[];
+  commitment: { incomeMinor: number; expenseMinor: number }; suggestions: RuleSuggestion[];
+};
+export type CopyPlan = { toCreate: { categoryId: string; amountMinor: number }[]; toOverwrite: { categoryId: string; amountMinor: number }[] };
