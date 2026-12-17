@@ -1,0 +1,16 @@
+export type { ApiFailure, ApiFieldErrors, ApiResponse, ApiSuccess } from "./envelope";
+
+// GET /api/v1/meta
+export type MetaResponse = {
+  apiVersion: number;
+  // Apps older than this show the Update screen.
+  minAppVersion: string;
+};
+
+// GET /api/v1/me
+export type MeResponse = {
+  id: string;
+  email: string;
+  name: string;
+  image: string | null;
+};

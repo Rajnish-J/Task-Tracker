@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // The Expo app in mobile/ has its own tooling (Android spec 7).
+    "mobile/**",
   ]),
 ]);
 

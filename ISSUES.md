@@ -15,7 +15,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 0 of 15 · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Android App | 0 of 15 (Spec 1 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -869,12 +869,12 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-API-01 · Token sign-in for native clients | P0 | Better Auth sign-in from the Expo app | ⬜ |
-| – | AND-API-02 · API auth in `proxy.ts` and the route helpers | P0 | AND-API-01 | ⬜ |
-| – | AND-API-03 · `/api/v1` route kit | P0 | API versioning for sideloaded APKs | ⬜ |
-| – | AND-API-04 · Client-safe contracts | P0 | Sharing `lib/` code with the Expo app | ⬜ |
-| – | AND-API-05 · Repo and CI wiring | P0 | — | ⬜ |
-| – | AND-API-06 · Route kit tests | P0 | AND-API-03 | ⬜ |
+| [#267](https://github.com/Rajnish-J/Task-Tracker/issues/267) | AND-API-01 · Token sign-in for native clients | P0 | Better Auth sign-in from the Expo app | ✅ |
+| [#268](https://github.com/Rajnish-J/Task-Tracker/issues/268) | AND-API-02 · API auth in `proxy.ts` and the route helpers | P0 | AND-API-01 | ✅ |
+| [#269](https://github.com/Rajnish-J/Task-Tracker/issues/269) | AND-API-03 · `/api/v1` route kit | P0 | API versioning for sideloaded APKs | ✅ |
+| [#270](https://github.com/Rajnish-J/Task-Tracker/issues/270) | AND-API-04 · Client-safe contracts | P0 | Sharing `lib/` code with the Expo app | ✅ |
+| [#271](https://github.com/Rajnish-J/Task-Tracker/issues/271) | AND-API-05 · Repo and CI wiring | P0 | — | ✅ |
+| [#272](https://github.com/Rajnish-J/Task-Tracker/issues/272) | AND-API-06 · Route kit tests | P0 | AND-API-03 | ✅ |
 
 **Details:**
 

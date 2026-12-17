@@ -10,7 +10,7 @@ on:
   pull_request:
     # feat/health-tracker and feat/financial-tracker collect their module's
     # spec PRs before they reach main.
-    branches: [main, feat/health-tracker, feat/financial-tracker]
+    branches: [main, feat/health-tracker, feat/financial-tracker, feat/android-app]
   push:
     branches: [main]
 
