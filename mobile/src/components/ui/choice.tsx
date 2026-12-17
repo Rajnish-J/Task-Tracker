@@ -19,7 +19,7 @@ export function Choice<T extends string | number>({
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               onPress={() => !on && onChange(o.value)}
-              style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : "transparent" }}
+              style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : "transparent" }}
             >
               <Text style={{ color: on ? colors.primaryForeground : colors.foreground, fontFamily: font.medium }}>{o.label}</Text>
             </Pressable>
@@ -36,6 +36,34 @@ export function Section({ title, children }: { title: string; children: React.Re
     <View style={{ gap: 12, padding: 16, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.card }}>
       <Text style={{ color: colors.foreground, fontFamily: font.bold, fontSize: 17 }}>{title}</Text>
       {children}
+    </View>
+  );
+}
+
+// Multi-select chips (e.g. weekdays, tags).
+export function ChipGroup<T extends string | number>({
+  label, values, options, onChange,
+}: { label: string; values: T[]; options: { value: T; label: string }[]; onChange: (v: T[]) => void }) {
+  const { colors, font } = useTheme();
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={{ color: colors.foreground, fontFamily: font.medium, fontSize: 14 }}>{label}</Text>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+        {options.map((o) => {
+          const on = values.includes(o.value);
+          return (
+            <Pressable
+              key={String(o.value)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+              onPress={() => onChange(on ? values.filter((v) => v !== o.value) : [...values, o.value])}
+              style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : "transparent" }}
+            >
+              <Text style={{ color: on ? colors.primaryForeground : colors.foreground, fontFamily: font.medium }}>{o.label}</Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }

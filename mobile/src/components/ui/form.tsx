@@ -14,7 +14,7 @@ export function Field({ label, error, ...input }: { label: string; error?: strin
         {...input}
         style={{
           borderWidth: 1, borderColor: error ? colors.destructive : colors.input, borderRadius: 8,
-          paddingHorizontal: 12, paddingVertical: 10, color: colors.foreground, fontFamily: font.regular, fontSize: 16,
+          paddingHorizontal: 12, paddingVertical: 10, minHeight: 48, color: colors.foreground, fontFamily: font.regular, fontSize: 16,
         }}
       />
       {error ? <Text style={{ color: colors.destructive, fontFamily: font.regular, fontSize: 13 }}>{error}</Text> : null}
@@ -34,7 +34,7 @@ export function Button({
       onPress={onPress}
       disabled={busy || disabled}
       style={{
-        backgroundColor: bg, borderRadius: 8, paddingVertical: 12, alignItems: "center", justifyContent: "center",
+        backgroundColor: bg, borderRadius: 8, minHeight: 48, paddingVertical: 12, alignItems: "center", justifyContent: "center",
         borderWidth: variant === "outline" ? 1 : 0, borderColor: colors.border, opacity: busy || disabled ? 0.6 : 1,
       }}
     >

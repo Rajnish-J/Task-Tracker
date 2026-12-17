@@ -28,6 +28,7 @@ const config: ExpoConfig = {
     "expo-router",
     "expo-secure-store",
     "expo-web-browser",
+    "@react-native-community/datetimepicker",
     ["expo-splash-screen", { backgroundColor: "#208AEF", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },

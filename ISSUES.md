@@ -15,7 +15,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 7 of 15 (Specs 1–7 merged, Spec 8 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Android App | 7 of 15 (Specs 1–7 merged, Specs 8–9 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -1287,18 +1287,18 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** list the account's sessions, revoke one, and sign out other devices. A revoked device lands on sign-in.
   - **Done when:** revoking the phone from the web signs the app out on its next request.
 
-### Android Spec 9 · Mobile UI Kit · not on GitHub yet
+### Android Spec 9 · Mobile UI Kit · not on GitHub yet · in review
 
 **Branch:** `feat/android-ui-kit` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the shared building blocks every screen uses. Dates and times always use Android's own pickers.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-UI-01 · Date and time fields on Android's pickers | P0 | AND-APP-05 | ⬜ |
-| – | AND-UI-02 · Form inputs | P0 | AND-APP-02 | ⬜ |
-| – | AND-UI-03 · Sheets, confirms and toasts | P0 | AND-APP-05 | ⬜ |
-| – | AND-UI-04 · Lists and states | P0 | AND-APP-04 | ⬜ |
-| – | AND-UI-05 · Charts | P0 | React Native charts library | ⬜ |
-| – | AND-UI-06 · Accessibility and haptics | P1 | AND-UI-02 | ⬜ |
+| – | AND-UI-01 · Date and time fields on Android's pickers | P0 | AND-APP-05 | ✅ |
+| – | AND-UI-02 · Form inputs | P0 | AND-APP-02 | ✅ |
+| – | AND-UI-03 · Sheets, confirms and toasts | P0 | AND-APP-05 | ✅ |
+| – | AND-UI-04 · Lists and states | P0 | AND-APP-04 | ✅ |
+| – | AND-UI-05 · Charts | P0 | React Native charts library | ✅ |
+| – | AND-UI-06 · Accessibility and haptics | P1 | AND-UI-02 | ✅ |
 
 **Details:**
 

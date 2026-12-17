@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 
+import { OverlayProvider } from "~/components/ui/overlays";
 import { UpdateScreen } from "~/components/update-screen";
 import { useVersionGate } from "~/lib/version/use-version-gate";
 import { OfflineBanner } from "~/components/offline-banner";
@@ -30,7 +31,9 @@ export default function RootLayout() {
     <PersistQueryClientProvider client={queryClient} persistOptions={persistOptions}>
       <ThemeProvider>
         <AuthProvider>
-          <Shell />
+          <OverlayProvider>
+            <Shell />
+          </OverlayProvider>
         </AuthProvider>
       </ThemeProvider>
     </PersistQueryClientProvider>
