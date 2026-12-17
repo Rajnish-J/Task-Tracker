@@ -1,4 +1,5 @@
 import { apiHandler } from "@/lib/api/handler";
+import { withoutSealed } from "@/lib/api/health";
 import { financeBody } from "@/lib/api/finance";
 import { getAccountFirstActivityForUser, getFinanceAccountsForUser } from "@/lib/finance/data";
 import { createAccountCore } from "@/lib/finance/mutations";
@@ -14,7 +15,7 @@ export const GET = apiHandler({
       getFinanceAccountsForUser(user.id),
       getAccountFirstActivityForUser(user.id),
     ]);
-    return accounts.map((account) => ({ ...account, firstActivityOn: firstActivity[account.id] ?? null }));
+    return accounts.map((account) => ({ ...withoutSealed(account), firstActivityOn: firstActivity[account.id] ?? null }));
   },
 });
 

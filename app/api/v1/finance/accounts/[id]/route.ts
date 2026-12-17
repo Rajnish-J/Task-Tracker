@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 
 import { apiHandler } from "@/lib/api/handler";
+import { withoutSealed } from "@/lib/api/health";
 import { financeBody } from "@/lib/api/finance";
 import { getFinanceAccountForUser } from "@/lib/finance/data";
 import { deleteAccountCore, updateAccountCore } from "@/lib/finance/mutations";
@@ -12,7 +13,7 @@ export const GET = apiHandler({
   handler: async ({ user, params }) => {
     const account = await getFinanceAccountForUser(user.id, accountIdSchema.parse({ id: params.id }).id);
     if (!account) notFound();
-    return account;
+    return withoutSealed(account);
   },
 });
 
