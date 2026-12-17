@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { z } from "zod";
+import { ZodError, type z } from "zod";
 
 import { MutationError } from "@/lib/db/mutations";
 import { FinanceValidationError } from "@/lib/finance/errors";
@@ -53,6 +53,10 @@ export function todayForRequest(request: Request): string {
 export function errorResponse(error: unknown): NextResponse<ApiResponse<never>> {
   if (error instanceof MutationError) {
     return NextResponse.json(apiFailure(error.code, error.message), { status: statusForCode(error.code) });
+  }
+  // Cores parse their own input, so a bad field arrives here as a ZodError.
+  if (error instanceof ZodError) {
+    return NextResponse.json(apiFailure("invalid", "Check the highlighted fields.", fieldErrorsFromZod(error)), { status: 400 });
   }
   if (error instanceof FinanceValidationError || error instanceof HealthValidationError) {
     return NextResponse.json(apiFailure(error.code, error.message, { ...error.fieldErrors }), {
