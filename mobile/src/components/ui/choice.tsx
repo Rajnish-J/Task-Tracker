@@ -19,7 +19,7 @@ export function Choice<T extends string | number>({
               accessibilityRole="radio"
               accessibilityState={{ checked: on }}
               onPress={() => !on && onChange(o.value)}
-              style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : "transparent" }}
+              style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : "transparent" }}
             >
               <Text style={{ color: on ? colors.primaryForeground : colors.foreground, fontFamily: font.medium }}>{o.label}</Text>
             </Pressable>
@@ -57,7 +57,7 @@ export function ChipGroup<T extends string | number>({
               accessibilityRole="checkbox"
               accessibilityState={{ checked: on }}
               onPress={() => onChange(on ? values.filter((v) => v !== o.value) : [...values, o.value])}
-              style={{ paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : "transparent" }}
+              style={{ minHeight: 48, justifyContent: "center", paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: on ? colors.primary : colors.border, backgroundColor: on ? colors.primary : "transparent" }}
             >
               <Text style={{ color: on ? colors.primaryForeground : colors.foreground, fontFamily: font.medium }}>{o.label}</Text>
             </Pressable>

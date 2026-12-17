@@ -1,5 +1,5 @@
 import { FlashList, type ListRenderItem } from "@shopify/flash-list";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Animated, Text, View } from "react-native";
 
 import { Button } from "~/components/ui/form";
@@ -8,7 +8,7 @@ import { useTheme } from "~/theme/theme";
 
 export function Skeleton({ height = 16, width = "100%" }: { height?: number; width?: number | `${number}%` }) {
   const { colors } = useTheme();
-  const pulse = useRef(new Animated.Value(0.5)).current;
+  const [pulse] = useState(() => new Animated.Value(0.5));
   useEffect(() => {
     const loop = Animated.loop(Animated.sequence([
       Animated.timing(pulse, { toValue: 1, duration: 700, useNativeDriver: true }),

@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View } from "react-native";
 
 import { Button } from "~/components/ui/form";
+import { hapticDelete, hapticError } from "~/lib/ui/haptics";
 import { createToastQueue, DEFAULT_TOAST_MS, runUndo, type Toast, type ToastInput } from "~/lib/ui/toast-store";
 import { useTheme } from "~/theme/theme";
 
@@ -54,7 +55,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     confirm: (o) => new Promise((resolve) => setDialog({ ...o, resolve })),
   }), [queue]);
 
-  const answer = (v: boolean) => { dialog?.resolve(v); setDialog(null); };
+  const answer = (v: boolean) => { if (v && dialog?.destructive) hapticDelete(); dialog?.resolve(v); setDialog(null); };
 
   return (
     <OverlayContext.Provider value={value}>
@@ -75,7 +76,7 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
                   const { undo, id } = current;
                   queue.dismiss(id);
                   const failed = await runUndo(undo!.run);
-                  if (failed) queue.show({ message: failed, tone: "error" });
+                  if (failed) { hapticError(); queue.show({ message: failed, tone: "error" }); }
                 }}
               >
                 <Text style={{ color: colors.background, fontFamily: font.bold, fontSize: 15, textDecorationLine: "underline" }}>{current.undo.label ?? "Undo"}</Text>

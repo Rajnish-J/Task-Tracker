@@ -16,7 +16,7 @@ function Trigger({ label, text, placeholder, error, onPress }: Shell) {
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${text || placeholder}`}
         onPress={onPress}
-        style={{ borderWidth: 1, borderColor: error ? colors.destructive : colors.input, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 12 }}
+        style={{ borderWidth: 1, borderColor: error ? colors.destructive : colors.input, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 12, minHeight: 48, justifyContent: "center" }}
       >
         <Text style={{ color: text ? colors.foreground : colors.mutedForeground, fontFamily: font.regular, fontSize: 16 }}>{text || placeholder}</Text>
       </Pressable>

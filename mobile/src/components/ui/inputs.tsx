@@ -54,7 +54,7 @@ export function SelectField<T extends string | number>({ label, value, options, 
         accessibilityRole="button"
         accessibilityLabel={`${label}: ${current ?? placeholder}`}
         onPress={() => setOpen(true)}
-        style={{ borderWidth: 1, borderColor: error ? colors.destructive : colors.input, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 12 }}
+        style={{ borderWidth: 1, borderColor: error ? colors.destructive : colors.input, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 12, minHeight: 48, justifyContent: "center" }}
       >
         <Text style={{ color: current ? colors.foreground : colors.mutedForeground, fontFamily: font.regular, fontSize: 16 }}>{current ?? placeholder}</Text>
       </Pressable>
