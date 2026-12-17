@@ -118,6 +118,9 @@ export default function Projects() {
               setEdit(menu.kind === "section" ? { type: "section", mode: "edit", node: menu.node } : { type: "project", mode: "edit", project: menu.project });
               setMenu(null);
             }} />
+            {menu.kind === "section" ? (
+              <Button title="Open section board" variant="outline" onPress={() => { const id = menu.node.id; setMenu(null); router.push(`/tasks/section/${id}` as never); }} />
+            ) : null}
             <Button title="Delete" variant="destructive" onPress={() => void onDelete(menu)} />
           </>
         ) : null}

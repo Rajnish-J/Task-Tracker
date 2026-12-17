@@ -39,3 +39,11 @@ export type BoardTask = {
 };
 export type BoardColumn = { id: string; name: string; color: string | null; position: number; tasks: BoardTask[] };
 export type ProjectBoard = { id: string; name: string; description: string | null; tag: Tag | null; columns: BoardColumn[] };
+
+export type SectionBoardCard = {
+  id: string; title: string; shortDescription: string | null; description: string | null; notes: string | null;
+  priority: Priority; dueDate: string | null; projectId: string; projectName: string; position: number; createdAt: string;
+  tag: Tag | null; storyTasks: { id: string; title: string; priority: Priority; dueDate: string | null; isDone: boolean; tag: Tag | null }[];
+};
+export type SectionBoardLane = { key: string; label: string; color: string; tasks: SectionBoardCard[] };
+export type SectionBoard = { section: { id: string; name: string; slug: string; description: string | null }; lanes: SectionBoardLane[] };
