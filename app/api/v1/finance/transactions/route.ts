@@ -1,14 +1,13 @@
 import { z } from "zod";
 
 import { apiHandler } from "@/lib/api/handler";
-import { budgetStanding, financeBody } from "@/lib/api/finance";
-import { db } from "@/lib/db";
+import { financeBody } from "@/lib/api/finance";
 import { budgetWarningFor } from "@/lib/finance/budgets";
+import { loadBudgetStanding, loadTransactionsPage, loadTransactionTotals } from "@/lib/finance/data";
 import { currentMonth } from "@/lib/finance/month";
 import { bulkUpdateTransactionsCore, createTransactionCore } from "@/lib/finance/mutations";
 import { bulkUpdateTransactionsSchema, toTransactionInput, transactionSchema } from "@/lib/finance/schemas";
 import { decodeCursor, parseTransactionFilters } from "@/lib/finance/transaction-filters";
-import { getTransactionTotalsForUser, getTransactionsForUser } from "@/lib/finance/transaction-queries";
 import { FinanceValidationError } from "@/lib/finance/errors";
 
 export const dynamic = "force-dynamic";
@@ -25,8 +24,8 @@ export const GET = apiHandler({
     const filters = parseTransactionFilters(params, today);
     const cursor = rawCursor ? decodeCursor(rawCursor) : null;
     if (rawCursor && !cursor) throw new FinanceValidationError("invalid", "That page cursor isn't valid.", { cursor: "Not valid." });
-    const page = await getTransactionsForUser(db, user.id, filters, cursor);
-    const totals = cursor ? undefined : await getTransactionTotalsForUser(db, user.id, filters);
+    const page = await loadTransactionsPage(user.id, filters, cursor);
+    const totals = cursor ? undefined : await loadTransactionTotals(user.id, filters);
     return { ...page, totals };
   },
 });
@@ -42,7 +41,7 @@ export const POST = apiHandler({
     const month = currentMonth(today);
     const watched =
       transaction.kind === "expense" && transaction.occurredOn.startsWith(month)
-        ? await budgetStanding(user.id, month, transaction.categoryId)
+        ? await loadBudgetStanding(user.id, month, transaction.categoryId)
         : null;
     const result = await createTransactionCore(user.id, transaction);
     const budget =

@@ -9,16 +9,15 @@
 import { unstable_rethrow } from "next/navigation";
 
 import { topBudgetsByUse, type ResolvedBudget } from "@/lib/finance/budgets";
-import { getBudgetsForUser } from "@/lib/finance/budget-queries";
 import {
   getFinanceAccountsForUser,
   getLedgerStartForUser,
   getMonthSummaryForUser,
   getVisibleLedgerForUser,
+  loadBudgets as loadUserBudgets,
+  loadDueRecurring,
+  loadRecentTransactions,
 } from "@/lib/finance/data";
-import { db } from "@/lib/db";
-import { getDueRecurringForUser } from "@/lib/finance/recurring-queries";
-import { getRecentTransactionsForUser } from "@/lib/finance/transaction-queries";
 import { getFinanceUserId } from "@/lib/finance/session";
 import type { MonthSummary } from "@/lib/finance/ledger";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
@@ -97,7 +96,7 @@ async function loadAccounts(userId: string, month: MonthKey, today: string): Pro
 }
 
 async function loadBudgets(userId: string, month: MonthKey): Promise<OverviewBudgets> {
-  const { budgets } = await getBudgetsForUser(db, userId, month);
+  const { budgets } = await loadUserBudgets(userId, month);
   return { top: topBudgetsByUse(budgets, 5), count: budgets.length };
 }
 
@@ -128,8 +127,8 @@ export async function getOverviewDataForUser(userId: string, month: MonthKey, to
     settle("hero", () => loadHero(userId, month, today)),
     settle("accounts", () => loadAccounts(userId, month, today)),
     settle("budgets", () => loadBudgets(userId, month)),
-    settle("due", async () => (base.isCurrentMonth ? getDueRecurringForUser(db, userId, today) : null)),
-    settle("recent", () => getRecentTransactionsForUser(db, userId, month, OVERVIEW_RECENT_LIMIT)),
+    settle("due", async () => (base.isCurrentMonth ? loadDueRecurring(userId, today) : null)),
+    settle("recent", () => loadRecentTransactions(userId, month, OVERVIEW_RECENT_LIMIT)),
     settle("trend", () => loadTrend(userId, month, today)),
   ]);
   return { ...base, hero, accounts, budgets, due, recent, trend };

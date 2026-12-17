@@ -1136,20 +1136,22 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 
 **Notes:** routes live under `/api/v1/health/*`; "today" and the no-future-time rule come from the `X-Timezone` header (`healthClock` in `lib/api/health.ts`), where the web uses its `health-tz` cookie. Every `lib/health/data.ts` loader has a `*ForUser(userId, …)` version, the web loaders wrap them. The food import (preview then commit, multipart) and the data export moved into `lib/health/food-import-form.ts` and `lib/health/export.ts` so the web and the API share them. The seven detail pages are one endpoint, `GET /health/detail/:metric`. Quick add is `GET /health/foods/recent` plus `POST /health/meals`. Delete and merge answer with an `undoToken`, restored through `POST /health/{entries,water,activity}/restore`.
 
-### Android Spec 6 · Finance API · not on GitHub yet
+### Android Spec 6 · Finance API · [#257](https://github.com/Rajnish-J/Task-Tracker/issues/257) · in review
 
 **Branch:** `feat/android-finance-api` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** everything the Finance Tracker does can be reached through `/api/v1`.
 
+**Notes:** routes live under `/api/v1/finance/*`; "today" comes from the `X-Timezone` header. Every `lib/finance/data.ts` loader has a `*ForUser(userId, …)` version (the web loaders wrap them) and the routes' other reads are `load*` helpers there, so no route touches the connection. `lib/finance/view-data.ts` takes a userId too. The export download moved into `lib/finance/export-download.ts` so the web route and `GET /finance/export` share it. Transfers use `kind: "transfer"` on the transaction endpoints. Delete answers an `undoToken`, restored through `POST /finance/transactions/restore`. The import is `POST /finance/import/preview` then `/commit` (multipart; the preview's `fileHash` is checked on commit), with history on `GET /finance/import` and undo on `DELETE /finance/import/:batchId`. An unreadable workbook is a 422 `import_file`.
+
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-FAPI-01 · Setup, settings and recurring on open | P0 | AND-API-03 | ⬜ |
-| – | AND-FAPI-02 · Overview, ledger and months | P0 | AND-FAPI-01 | ⬜ |
-| – | AND-FAPI-03 · Transactions | P0 | AND-FAPI-01 | ⬜ |
-| – | AND-FAPI-04 · Accounts | P0 | AND-FAPI-01 | ⬜ |
-| – | AND-FAPI-05 · Budgets and recurring | P0 | AND-FAPI-01 | ⬜ |
-| – | AND-FAPI-06 · Reports and categories | P0 | AND-FAPI-01 | ⬜ |
-| – | AND-FAPI-07 · Excel import and export | P0 | AND-FAPI-01 | ⬜ |
-| – | AND-FAPI-08 · Finance API tests | P0 | AND-FAPI-03 | ⬜ |
+| [#304](https://github.com/Rajnish-J/Task-Tracker/issues/304) | AND-FAPI-01 · Setup, settings and recurring on open | P0 | AND-API-03 | ✅ |
+| [#305](https://github.com/Rajnish-J/Task-Tracker/issues/305) | AND-FAPI-02 · Overview, ledger and months | P0 | AND-FAPI-01 | ✅ |
+| [#306](https://github.com/Rajnish-J/Task-Tracker/issues/306) | AND-FAPI-03 · Transactions | P0 | AND-FAPI-01 | ✅ |
+| [#307](https://github.com/Rajnish-J/Task-Tracker/issues/307) | AND-FAPI-04 · Accounts | P0 | AND-FAPI-01 | ✅ |
+| [#308](https://github.com/Rajnish-J/Task-Tracker/issues/308) | AND-FAPI-05 · Budgets and recurring | P0 | AND-FAPI-01 | ✅ |
+| [#309](https://github.com/Rajnish-J/Task-Tracker/issues/309) | AND-FAPI-06 · Reports and categories | P0 | AND-FAPI-01 | ✅ |
+| [#310](https://github.com/Rajnish-J/Task-Tracker/issues/310) | AND-FAPI-07 · Excel import and export | P0 | AND-FAPI-01 | ✅ |
+| [#311](https://github.com/Rajnish-J/Task-Tracker/issues/311) | AND-FAPI-08 · Finance API tests | P0 | AND-FAPI-03 | ✅ |
 
 **Details:**
 

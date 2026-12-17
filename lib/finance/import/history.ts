@@ -162,3 +162,8 @@ export async function undoImportCore(userId: string, batchId: string): Promise<U
     return { deleted: deleted.length, restoredOpenings: changes.length };
   });
 }
+
+// The same list for a route that already knows the user.
+export function getImportHistoryForUser(userId: string): Promise<ImportHistoryItem[]> {
+  return getImportHistory(db, userId);
+}

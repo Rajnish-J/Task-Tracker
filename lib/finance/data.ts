@@ -33,7 +33,8 @@ import {
 } from "@/lib/finance/reports";
 import type { ReportRange } from "@/lib/finance/constants";
 import type { LedgerMonth } from "@/lib/finance/ledger";
-import { generateAutoOccurrencesCore } from "@/lib/finance/mutations";
+import { generateAutoOccurrencesCore, postOccurrenceCore } from "@/lib/finance/mutations";
+import { getCategoryNodes } from "@/lib/finance/category-queries";
 import { getDueRecurringForUser, getRecurringPageForUser, type DueRecurring, type RecurringPage } from "@/lib/finance/recurring-queries";
 import { RECENT_DAYS, RECENT_LIMIT, usableRecent, type TransactionFormData } from "@/lib/finance/transaction-form";
 import type { TransactionCursor, TransactionFilters } from "@/lib/finance/transaction-filters";
@@ -480,3 +481,75 @@ export const getReportData = cache(
     return getReportDataForUser(await getFinanceUserId(), range, accountId, today);
   },
 );
+
+// ---------------------------------------------------------------------------
+// Loaders for the /api/v1 routes: the same reads as above, for a user the
+// route already knows. They live here so routes never touch the connection.
+// ---------------------------------------------------------------------------
+
+export function loadTransactionsPage(userId: string, filters: TransactionFilters, cursor: TransactionCursor | null) {
+  return getTransactionsForUser(db, userId, filters, cursor);
+}
+
+export function loadTransactionTotals(userId: string, filters: TransactionFilters) {
+  return getTransactionTotalsForUser(db, userId, filters);
+}
+
+export function loadCategoryTree(userId: string, since: string) {
+  return getCategoryNodes(db, userId, since);
+}
+
+export function loadRecurringPage(userId: string, today: string) {
+  return getRecurringPageForUser(db, userId, today);
+}
+
+export function loadDueRecurring(userId: string, today: string) {
+  return getDueRecurringForUser(db, userId, today);
+}
+
+export function loadAccountBalances(userId: string, asOf: string) {
+  return getAccountBalancesForUser(db, userId, asOf);
+}
+
+export function loadBudgets(userId: string, month: MonthKey) {
+  return getBudgetsForUser(db, userId, month);
+}
+
+export function loadBudgetsView(userId: string, month: MonthKey, today: string) {
+  return getBudgetsViewForUser(db, userId, month, today);
+}
+
+export function loadRecentTransactions(userId: string, month: MonthKey, limit: number) {
+  return getRecentTransactionsForUser(db, userId, month, limit);
+}
+
+// The category's budget and spend this month, read before an expense is saved
+// so the warning is about that save. Null when it has no budget; a failed read
+// never blocks the save.
+export async function loadBudgetStanding(userId: string, month: MonthKey, categoryId: string) {
+  try {
+    const { budgets } = await loadBudgets(userId, month);
+    const found = budgets.find((budget) => budget.categoryId === categoryId);
+    return found ? { name: found.name, budgetMinor: found.budgetMinor, spentMinor: found.spentMinor } : null;
+  } catch (error) {
+    console.error("[finance] budget standing failed", error);
+    return null;
+  }
+}
+
+// Post every confirm-mode item due as of `today` at its rule's usual amount.
+// One that fails stays due and is counted in `failed`.
+export async function postAllDueForUser(userId: string, today: string) {
+  const due = await loadDueRecurring(userId, today);
+  let posted = 0;
+  let failed = 0;
+  for (const item of due.items) {
+    try {
+      await postOccurrenceCore(userId, { ruleId: item.ruleId, month: item.month }, today);
+      posted += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return { posted, failed };
+}
