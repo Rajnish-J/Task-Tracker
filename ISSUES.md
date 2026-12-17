@@ -15,7 +15,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 6 of 15 (Specs 1–6 merged, Spec 7 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Android App | 7 of 15 (Specs 1–7 merged, Spec 8 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -1191,7 +1191,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** ownership, kind rules, paging, undo and import, all through the API.
   - **Done when:** the tests run in `npm test`.
 
-### Android Spec 7 · Expo App Foundation · [#258](https://github.com/Rajnish-J/Task-Tracker/issues/258) · in review
+### Android Spec 7 · Expo App Foundation · [#258](https://github.com/Rajnish-J/Task-Tracker/issues/258) · merged
 
 **Branch:** `feat/android-app-foundation` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** an Expo app in `mobile/` that builds, talks to the API, caches reads and looks like the web.
 
@@ -1242,7 +1242,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** read `/api/v1/meta` at launch. Below `minAppVersion`, show an Update screen that links the latest APK.
   - **Done when:** raising `minAppVersion` on the server blocks an older build.
 
-### Android Spec 8 · Sign-in & App Shell · not on GitHub yet
+### Android Spec 8 · Sign-in & App Shell · not on GitHub yet · in review
 
 **Branch:** `feat/android-auth-and-shell` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:**
 - sign in with email or Google;
@@ -1251,14 +1251,14 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-SHELL-01 · Email sign-in and session | P0 | Better Auth sign-in from the Expo app, AND-APP-03 | ⬜ |
-| – | AND-SHELL-02 · Google sign-in | P0 | Google OAuth client and EAS project | ⬜ |
-| – | AND-SHELL-03 · Module shell | P0 | Android look and feel | ⬜ |
-| – | AND-SHELL-04 · Space switcher | P0 | AND-SHELL-03 | ⬜ |
-| – | AND-SHELL-05 · Settings and delete account | P0 | AND-TAPI-06 | ⬜ |
-| – | AND-SHELL-06 · Notifications list | P0 | AND-TAPI-05 | ⬜ |
-| – | AND-SHELL-07 · About and What's new | P1 | AND-APP-01 | ⬜ |
-| – | AND-SHELL-08 · Active sessions screen | P0 | AND-ACL-05 | ⬜ |
+| – | AND-SHELL-01 · Email sign-in and session | P0 | Better Auth sign-in from the Expo app, AND-APP-03 | ✅ |
+| – | AND-SHELL-02 · Google sign-in | P0 | Google OAuth client and EAS project | ✅ |
+| – | AND-SHELL-03 · Module shell | P0 | Android look and feel | ✅ |
+| – | AND-SHELL-04 · Space switcher | P0 | AND-SHELL-03 | ✅ |
+| – | AND-SHELL-05 · Settings and delete account | P0 | AND-TAPI-06 | ✅ |
+| – | AND-SHELL-06 · Notifications list | P0 | AND-TAPI-05 | ✅ |
+| – | AND-SHELL-07 · About and What's new | P1 | AND-APP-01 | ✅ |
+| – | AND-SHELL-08 · Active sessions screen | P0 | AND-ACL-05 | ✅ |
 
 **Details:**
 
