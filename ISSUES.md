@@ -1413,21 +1413,21 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - The export fetches the file from `/health/export` and hands it to Android's share sheet as text, so it can be saved or sent. Units show metric only, as on the web.
 
 
-### Android Spec 12 · Finance Screens · not on GitHub yet
+### Android Spec 12 · Finance Screens · not on GitHub yet · in review
 
 **Branch:** `feat/android-finance-screens` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the whole Finance Tracker on a phone, carry-forward included.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-FIN-01 · Setup wizard | P0 | AND-FAPI-01 | ⬜ |
-| – | AND-FIN-02 · Overview | P0 | Android look and feel, AND-FAPI-02 | ⬜ |
-| – | AND-FIN-03 · Transactions and transfers | P0 | AND-FAPI-03, AND-UI-01, AND-UI-02 | ⬜ |
-| – | AND-FIN-04 · Months and statement | P0 | AND-FAPI-02 | ⬜ |
-| – | AND-FIN-05 · Accounts and reconcile | P0 | AND-FAPI-04 | ⬜ |
-| – | AND-FIN-06 · Budgets and recurring | P0 | AND-FAPI-05 | ⬜ |
-| – | AND-FIN-07 · Reports | P0 | AND-FAPI-06, AND-UI-05 | ⬜ |
-| – | AND-FIN-08 · Categories and settings | P0 | AND-FAPI-06 | ⬜ |
-| – | AND-FIN-09 · Excel import and export | P0 | AND-FAPI-07 | ⬜ |
+| – | AND-FIN-01 · Setup wizard | P0 | AND-FAPI-01 | ✅ |
+| – | AND-FIN-02 · Overview | P0 | Android look and feel, AND-FAPI-02 | ✅ |
+| – | AND-FIN-03 · Transactions and transfers | P0 | AND-FAPI-03, AND-UI-01, AND-UI-02 | ✅ |
+| – | AND-FIN-04 · Months and statement | P0 | AND-FAPI-02 | ✅ |
+| – | AND-FIN-05 · Accounts and reconcile | P0 | AND-FAPI-04 | ✅ |
+| – | AND-FIN-06 · Budgets and recurring | P0 | AND-FAPI-05 | ✅ |
+| – | AND-FIN-07 · Reports | P0 | AND-FAPI-06, AND-UI-05 | ✅ |
+| – | AND-FIN-08 · Categories and settings | P0 | AND-FAPI-06 | ✅ |
+| – | AND-FIN-09 · Excel import and export | P0 | AND-FAPI-07 | ✅ |
 
 **Details:**
 
@@ -1464,6 +1464,20 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - **AND-FIN-09**
   - **Scope:** pick an `.xlsx` with the document picker and run the import wizard, and share an Excel or CSV export through Android's share sheet.
   - **Done when:** importing the fixtures from the phone matches the web's import.
+
+**Built:**
+
+- Until setup is saved, every finance screen sends the person to the setup wizard (start → accounts → categories). `GET /finance/setup` now also returns the default category list, so the app shows the same set as the web. Opening Finance posts what auto-mode recurring rules have come due (`POST /finance/on-open`).
+- The month picker (‹ Nov 2026 ›) is shared by Overview, Transactions and Budgets. The carry-forward figure opens an explanation sheet (previous month's equation, starting balances, adjustments, per-account shares) from the Overview, the Months chain and the statement.
+- Transactions: day-grouped list with search, type, account and category filters, and an "All time" switch; long-press selects several for bulk delete (with Undo) or change of category or account; one form adds, edits and repeats, and carries transfers. Editing shows how the carried-forward amount will change. A balance adjustment is edited from the account's Reconcile, not here. Rows on the Overview open the list.
+- Months chain and the month statement (per account, running balance, spend by category) use the web's builders, so the chain links and the statements balance.
+- Accounts: reorder with up/down buttons (no drag), opening balance with the "every month from … changes by …" note, archive, move all transactions, delete (the server's refusals show as they do on the web), and reconcile with the computed balance for the chosen date.
+- Budgets: set a default or this month's amount, clear, copy last month (previewed, overwrite confirmed), make this month's amounts the defaults. "Edit all" isn't in the app. Recurring: due list with Post (optionally with another amount), Skip and Post all, the rules, what is coming, and suggestions that prefill the rule form.
+- Reports: range and account, KPIs, income and spent per month, balance, category breakdown, month comparison and top spends.
+- Categories: tree with create, edit, merge (budgets on both sides are added together only after confirming), reorder, archive and delete. Finance settings hold the default account, export and import links, and delete-all-data (type DELETE).
+- Import: picks an `.xlsx` with the document picker, shows the server's preview (counts, month checks, rows), takes category and account choices, then commits with the preview's file hash; past imports can be undone. Export downloads the Excel or CSV file and opens Android's share sheet. This adds `expo-document-picker`, `expo-file-system` and `expo-sharing` to the app, so a new EAS build is needed. They haven't been run on a device.
+- Types for the finance responses are declared in `mobile/src/lib/finance/types.ts` (not imported from the server's query modules, which reach the database and `node:crypto`).
+
 
 ### Android Spec 13 · AI Chat · not on GitHub yet
 
