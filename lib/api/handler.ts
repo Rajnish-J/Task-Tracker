@@ -59,6 +59,11 @@ export function errorResponse(error: unknown): NextResponse<ApiResponse<never>> 
       status: statusForCode(error.code),
     });
   }
+  // next/navigation's notFound(), thrown by the shared loaders and resolveSpace.
+  const digest = (error as { digest?: unknown } | null)?.digest;
+  if (typeof digest === "string" && (digest === "NEXT_NOT_FOUND" || digest.startsWith("NEXT_HTTP_ERROR_FALLBACK;404"))) {
+    return NextResponse.json(apiFailure("not_found", "We couldn't find that."), { status: 404 });
+  }
   console.error("[api] unhandled error", error instanceof Error ? error.message : "unknown");
   return NextResponse.json(apiFailure("unknown", "Something went wrong. Please try again."), { status: 500 });
 }
