@@ -1,5 +1,6 @@
 import { Pool, neonConfig } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
+import { sql } from "drizzle-orm";
 import ws from "ws";
 
 import * as schema from "@/lib/db/schema";
@@ -18,6 +19,7 @@ neonConfig.poolQueryViaFetch = true;
 
 declare global {
   var __dbPool: Pool | undefined;
+  var __dbAdminPool: Pool | undefined;
 }
 
 const pool =
@@ -28,3 +30,35 @@ if (process.env.NODE_ENV !== "production") {
 }
 
 export const db = drizzle(pool, { schema });
+
+// Admin connection: owns the tables, bypasses row-level security. Used only
+// for better-auth's own tables (no per-user policy) and migrations/scripts.
+// Falls back to DATABASE_URL until a separate admin URL is configured.
+const adminPool =
+  global.__dbAdminPool ??
+  new Pool({
+    connectionString:
+      process.env.DATABASE_URL_ADMIN ?? process.env.DATABASE_URL,
+  });
+
+if (process.env.NODE_ENV !== "production") {
+  global.__dbAdminPool = adminPool;
+}
+
+export const adminDb = drizzle(adminPool, { schema });
+
+export type UserTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// Runs `fn` in a transaction with `app.user_id` set, which the row-level
+// security policies read. The setting is transaction-local (is_local = true),
+// so it never leaks across pooled connections.
+export async function withUserDb<T>(
+  uid: string,
+  fn: (tx: UserTx) => Promise<T>,
+): Promise<T> {
+  if (!uid) throw new Error("withUserDb requires a user id");
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select set_config('app.user_id', ${uid}, true)`);
+    return fn(tx);
+  });
+}
