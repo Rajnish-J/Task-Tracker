@@ -10,7 +10,7 @@ type Icon = LucideIcon;
 
 // Bottom tabs for one module. Each tab is a route file next to the layout; "more"
 // is the tab holding settings, notifications and devices.
-export function ModuleTabs({ module, tabs }: { module: ModuleKey; tabs: { name: string; title: string; icon: Icon }[] }) {
+export function ModuleTabs({ module, tabs, hidden = [] }: { module: ModuleKey; tabs: { name: string; title: string; icon: Icon }[]; hidden?: string[] }) {
   const { colors, font } = useTheme();
   return (
     <Tabs
@@ -25,6 +25,9 @@ export function ModuleTabs({ module, tabs }: { module: ModuleKey; tabs: { name: 
     >
       {tabs.map(({ name, title, icon: Icon }) => (
         <Tabs.Screen key={name} name={name} options={{ title, tabBarIcon: ({ color, size }) => <Icon color={color} size={size} /> }} />
+      ))}
+      {hidden.map((name) => (
+        <Tabs.Screen key={name} name={name} options={{ href: null }} />
       ))}
     </Tabs>
   );

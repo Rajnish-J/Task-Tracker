@@ -6,7 +6,7 @@ import { useAuth } from "~/lib/auth/auth-context";
 import { Bell, Info, Settings, Smartphone } from "~/theme/icons";
 import { useTheme } from "~/theme/theme";
 
-type Row = { label: string; href: Href; icon: LucideIcon };
+export type Row = { label: string; href: Href; icon: LucideIcon };
 
 const ROWS: Row[] = [
   { label: "Notifications", href: "/notifications", icon: Bell },
@@ -16,7 +16,7 @@ const ROWS: Row[] = [
 ];
 
 // The "More" tab shared by every module.
-export function MoreScreen() {
+export function MoreScreen({ extraRows = [] }: { extraRows?: Row[] }) {
   const { colors, font } = useTheme();
   const { state, signOut } = useAuth();
   const router = useRouter();
@@ -28,7 +28,7 @@ export function MoreScreen() {
           <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>{state.user.email}</Text>
         </View>
       ) : null}
-      {ROWS.map(({ label, href, icon: Icon }) => (
+      {[...extraRows, ...ROWS].map(({ label, href, icon: Icon }) => (
         <Pressable
           key={label}
           accessibilityRole="button"
