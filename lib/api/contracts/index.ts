@@ -5,6 +5,8 @@ export type MetaResponse = {
   apiVersion: number;
   // Apps older than this show the Update screen.
   minAppVersion: string;
+  // Where the Update screen sends people for the latest APK (null when unset).
+  apkUrl: string | null;
 };
 
 // GET /api/v1/me

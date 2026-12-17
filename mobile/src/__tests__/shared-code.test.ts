@@ -10,7 +10,7 @@ describe("shared-code bridge", () => {
   });
 
   it("imports API contract types", () => {
-    const meta: MetaResponse = { apiVersion: 1, minAppVersion: "0.1.0" };
+    const meta: MetaResponse = { apiVersion: 1, minAppVersion: "0.1.0", apkUrl: null };
     expect(meta.apiVersion).toBe(1);
   });
 });

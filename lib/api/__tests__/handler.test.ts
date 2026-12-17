@@ -108,9 +108,11 @@ describe("timezone", () => {
 describe("meta", () => {
   it("returns the versions, readable without a session", async () => {
     vi.stubEnv("MIN_APP_VERSION", "1.2.0");
-    expect(getMeta()).toEqual({ apiVersion: 1, minAppVersion: "1.2.0" });
+    vi.stubEnv("LATEST_APK_URL", "https://example.com/app.apk");
+    expect(getMeta()).toEqual({ apiVersion: 1, minAppVersion: "1.2.0", apkUrl: "https://example.com/app.apk" });
     vi.unstubAllEnvs();
     expect(getMeta().minAppVersion).toBe("0.0.0");
+    expect(getMeta().apkUrl).toBeNull();
     getSession.mockResolvedValue(null);
     const res = await apiHandler({ public: true, handler: () => getMeta() })(req());
     expect(res.status).toBe(200);
