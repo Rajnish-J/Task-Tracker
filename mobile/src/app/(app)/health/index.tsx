@@ -1,5 +1,5 @@
-import { PlaceholderScreen } from "~/components/placeholder-screen";
+import { HealthDashboardView } from "~/components/health/dashboard-view";
 
 export default function Today() {
-  return <PlaceholderScreen title="Today" note="Daily health logging arrives with the Health screens." />;
+  return <HealthDashboardView initialRange="1d" />;
 }

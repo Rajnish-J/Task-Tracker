@@ -1366,19 +1366,19 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** teams: list, create, team detail, invite, respond to invites, and members and permissions.
   - **Done when:** a team created in the app works on the web.
 
-### Android Spec 11 · Health Screens · not on GitHub yet
+### Android Spec 11 · Health Screens · not on GitHub yet · in review
 
 **Branch:** `feat/android-health-screens` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the whole Health Tracker on a phone.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-HEALTH-01 · Onboarding | P0 | AND-HAPI-02, AND-UI-01 | ⬜ |
-| – | AND-HEALTH-02 · Dashboard | P0 | Android look and feel, AND-HAPI-03, AND-UI-05 | ⬜ |
-| – | AND-HEALTH-03 · Add flows: water and meals | P0 | AND-HAPI-04, AND-HAPI-05, AND-UI-01 | ⬜ |
-| – | AND-HEALTH-04 · Activity and weight logging | P0 | AND-HAPI-05, AND-UI-01 | ⬜ |
-| – | AND-HEALTH-05 · Detail screens | P0 | AND-HAPI-06 | ⬜ |
-| – | AND-HEALTH-06 · Food catalog and import | P1 | AND-HAPI-04, AND-HAPI-07 | ⬜ |
-| – | AND-HEALTH-07 · Health settings and export | P1 | AND-HAPI-02, AND-HAPI-07 | ⬜ |
+| – | AND-HEALTH-01 · Onboarding | P0 | AND-HAPI-02, AND-UI-01 | ✅ |
+| – | AND-HEALTH-02 · Dashboard | P0 | Android look and feel, AND-HAPI-03, AND-UI-05 | ✅ |
+| – | AND-HEALTH-03 · Add flows: water and meals | P0 | AND-HAPI-04, AND-HAPI-05, AND-UI-01 | ✅ |
+| – | AND-HEALTH-04 · Activity and weight logging | P0 | AND-HAPI-05, AND-UI-01 | ✅ |
+| – | AND-HEALTH-05 · Detail screens | P0 | AND-HAPI-06 | ✅ |
+| – | AND-HEALTH-06 · Food catalog and import | P1 | AND-HAPI-04, AND-HAPI-07 | ✅ |
+| – | AND-HEALTH-07 · Health settings and export | P1 | AND-HAPI-02, AND-HAPI-07 | ✅ |
 
 **Details:**
 
@@ -1403,6 +1403,15 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - **AND-HEALTH-07**
   - **Scope:** the profile, targets and units, and the JSON and CSV export through the share sheet.
   - **Done when:** both match the web.
+
+**Built:**
+
+- The Today tab and the Trends tab are the same dashboard, opened on Today and on 7 days; every range and the ‹ › Today anchor work on both. A dashboard card opens its detail screen, and the detail screens are also listed on the More tab.
+- Until onboarding is saved, every health screen sends the person to the onboarding wizard.
+- The seven detail pages are one screen (`/health/detail?metric=`). Meals and water are edited there (quantity, amount); workouts and weigh-ins are changed by deleting and logging again (a second weigh-in on the same date replaces the first). Deleting a meal entry, a drink or a workout offers Undo; a weigh-in has no undo token on the server, so it asks to confirm instead.
+- The food catalog import takes pasted CSV or JSON (the server accepts `payload` as text), previews it, then imports. Choosing a file needs a document picker that the app doesn't ship yet, so it's left for later.
+- The export fetches the file from `/health/export` and hands it to Android's share sheet as text, so it can be saved or sent. Units show metric only, as on the web.
+
 
 ### Android Spec 12 · Finance Screens · not on GitHub yet
 
