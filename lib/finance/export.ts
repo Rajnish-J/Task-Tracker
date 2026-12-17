@@ -49,10 +49,13 @@ export async function getExportRows(executor: LedgerExecutor, userId: string, ra
       date: t.occurredOn,
       kind: t.kind,
       account: financeAccounts.name,
+      accountEnc: financeAccounts.nameEnc,
       toAccount: toAccount.name,
+      toAccountEnc: toAccount.nameEnc,
       category: financeCategories.name,
       subcategory: subcategory.name,
       description: t.description,
+      descriptionEnc: t.descriptionEnc,
       amountMinor: t.amountMinor,
       amountMinorEnc: t.amountMinorEnc,
     })
@@ -64,8 +67,11 @@ export async function getExportRows(executor: LedgerExecutor, userId: string, ra
     .where(and(...conditions))
     .orderBy(asc(t.occurredOn), sql`${t.occurredAt} asc nulls last`, asc(t.createdAt), asc(t.id));
   const cipher = await userCipher(userId);
-  return rows.map(({ amountMinorEnc, ...row }) => ({
+  return rows.map(({ amountMinorEnc, descriptionEnc, accountEnc, toAccountEnc, ...row }) => ({
     ...row,
+    account: cipher.openText("FinanceAccount", "name", accountEnc, row.account) ?? row.account,
+    toAccount: row.toAccount === null ? null : (cipher.openText("FinanceAccount", "name", toAccountEnc, row.toAccount) ?? row.toAccount),
+    description: cipher.openText("FinanceTransaction", "description", descriptionEnc, row.description),
     kind: TRANSACTION_KIND_VALUES.includes(row.kind as TransactionKind) ? (row.kind as TransactionKind) : "expense",
     amountMinor: Number(cipher.openNumber("FinanceTransaction", "amountMinor", amountMinorEnc, row.amountMinor)),
   }));

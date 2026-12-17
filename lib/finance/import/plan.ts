@@ -44,6 +44,10 @@ export type PlanInput = {
   // name. Fingerprints use account ids, so they must be the final ones. Preview
   // leaves this out and uses a temporary "new:" id.
   newAccountIds?: Readonly<Record<string, string>>;
+  // Maps a computed fingerprint to the form stored on existing rows. Stored
+  // fingerprints are per-user HMACs (AND-SEC-04), so the comparison happens in
+  // that form; the plain fingerprint is only ever held in memory.
+  fingerprintKey?: (fingerprint: string) => string;
 };
 
 export type RowStatus = "new" | "checkpoint" | "possible_duplicate" | "already_imported" | "error" | "blocked";
@@ -285,7 +289,7 @@ export function buildPlan(input: PlanInput): Plan {
   const fingerprints = assignFingerprints(fingerprintInputs);
   const statuses = classifyDuplicates({
     rows: fingerprintInputs,
-    fingerprints,
+    fingerprints: fingerprints.map(input.fingerprintKey ?? ((f) => f)),
     knownFingerprints: new Set(input.existing.map((e) => e.fingerprint).filter((f): f is string => f !== null)),
     existing: input.existing,
   });

@@ -1,7 +1,7 @@
 // SQL for recurring rules and their due items (spec 9 FT-RECUR-02, read
 // side). User-scoped and explicit about the user id, like ledger-queries.
 
-import { and, eq, gte, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
@@ -65,15 +65,18 @@ export async function getRecurringRules(executor: LedgerExecutor, userId: string
       amountMinor: r.amountMinor,
       amountMinorEnc: r.amountMinorEnc,
       description: r.description,
+      descriptionEnc: r.descriptionEnc,
       dayOfMonth: r.dayOfMonth,
       startMonth: r.startMonth,
       endMonth: r.endMonth,
       accountId: r.accountId,
       accountName: financeAccounts.name,
+      accountNameEnc: financeAccounts.nameEnc,
       accountArchivedAt: financeAccounts.archivedAt,
       toAccountArchivedAt: toAccount.archivedAt,
       toAccountId: r.toAccountId,
       toAccountName: toAccount.name,
+      toAccountNameEnc: toAccount.nameEnc,
       categoryId: r.categoryId,
       subcategoryId: r.subcategoryId,
       categoryName: financeCategories.name,
@@ -85,13 +88,21 @@ export async function getRecurringRules(executor: LedgerExecutor, userId: string
     .leftJoin(financeCategories, eq(financeCategories.id, r.categoryId))
     .where(eq(r.userId, userId));
   const cipher = await userCipher(userId);
-  return rows.map(({ pausedAt, accountArchivedAt, toAccountArchivedAt, amountMinorEnc, ...row }) => ({
+  return rows.map(
+    ({ pausedAt, accountArchivedAt, toAccountArchivedAt, amountMinorEnc, descriptionEnc, accountNameEnc, toAccountNameEnc, ...row }) => ({
     ...row,
+    description: cipher.openText("FinanceRecurringRule", "description", descriptionEnc, row.description),
+    accountName: cipher.openText("FinanceAccount", "name", accountNameEnc, row.accountName) ?? row.accountName,
+    toAccountName:
+      row.toAccountName === null
+        ? null
+        : (cipher.openText("FinanceAccount", "name", toAccountNameEnc, row.toAccountName) ?? row.toAccountName),
     accountArchived: accountArchivedAt !== null || toAccountArchivedAt !== null,
     kind: row.kind as RecurringKind,
     paused: pausedAt !== null,
     amountMinor: toMinor(cipher.openNumber("FinanceRecurringRule", "amountMinor", amountMinorEnc, row.amountMinor)),
-  }));
+  }),
+  );
 }
 
 export async function getRecurringOccurrences(
@@ -139,6 +150,7 @@ export async function getRecurringRule(executor: LedgerExecutor, userId: string,
   return {
     ...rule,
     amountMinor: toMinor(cipher.openNumber("FinanceRecurringRule", "amountMinor", rule.amountMinorEnc, rule.amountMinor)),
+    description: cipher.openText("FinanceRecurringRule", "description", rule.descriptionEnc, rule.description),
   };
 }
 
@@ -171,19 +183,27 @@ async function getSuggestionHistory(executor: LedgerExecutor, userId: string, si
       amountMinorEnc: t.amountMinorEnc,
       occurredOn: t.occurredOn,
       description: t.description,
+      descriptionEnc: t.descriptionEnc,
       accountId: t.accountId,
       categoryId: t.categoryId,
       subcategoryId: t.subcategoryId,
     })
     .from(t)
     .where(
-      and(eq(t.userId, userId), inArray(t.kind, ["income", "expense"]), gte(t.occurredOn, since), isNotNull(t.description)),
+      and(eq(t.userId, userId), inArray(t.kind, ["income", "expense"]), gte(t.occurredOn, since), or(isNotNull(t.description), isNotNull(t.descriptionEnc))),
     );
   const cipher = await userCipher(userId);
-  return rows.map(({ amountMinorEnc, ...row }) => ({
-    ...row,
-    amountMinor: toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", amountMinorEnc, row.amountMinor)),
-  }));
+  return rows.flatMap(({ amountMinorEnc, descriptionEnc, ...row }) => {
+    const description = cipher.openText("FinanceTransaction", "description", descriptionEnc, row.description);
+    if (description === null) return [];
+    return [
+      {
+        ...row,
+        description,
+        amountMinor: toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", amountMinorEnc, row.amountMinor)),
+      },
+    ];
+  });
 }
 
 // Everything the Recurring page shows, from one read of the rules and their

@@ -4,6 +4,7 @@
 
 import { and, eq, isNull, sql } from "drizzle-orm";
 
+import { userCipher } from "@/lib/security/cipher";
 import { financeAccounts, financeCategories, financeCategoryMappings } from "@/lib/db/finance-schema";
 import type { CategoryKind } from "@/lib/finance/constants";
 import { seedDefaultCategories } from "@/lib/finance/default-categories";
@@ -34,10 +35,12 @@ export async function loadCategoryRefs(executor: LedgerExecutor, userId: string)
 }
 
 export async function loadAccountRefs(executor: LedgerExecutor, userId: string): Promise<AccountRef[]> {
-  return executor
-    .select({ id: financeAccounts.id, name: financeAccounts.name })
+  const rows = await executor
+    .select({ id: financeAccounts.id, name: financeAccounts.name, nameEnc: financeAccounts.nameEnc })
     .from(financeAccounts)
     .where(and(eq(financeAccounts.userId, userId), isNull(financeAccounts.archivedAt)));
+  const cipher = await userCipher(userId);
+  return rows.map((row) => ({ id: row.id, name: cipher.openText("FinanceAccount", "name", row.nameEnc, row.name) ?? row.name }));
 }
 
 export async function loadMappingContext(executor: LedgerExecutor, userId: string): Promise<MappingContext> {

@@ -52,6 +52,8 @@ import {
 } from "@/lib/finance/transaction-queries";
 import { addDaysIso } from "@/lib/health/dates";
 import { getFinanceUserId } from "@/lib/finance/session";
+import { userCipher } from "@/lib/security/cipher";
+import { byAccountOrder, openAccountRow } from "@/lib/finance/sealing";
 
 export type FinanceSettings = typeof financeSettings.$inferSelect;
 export type FinanceAccount = typeof financeAccounts.$inferSelect;
@@ -87,16 +89,19 @@ export const getFinanceAccount = cache(async (accountId: string): Promise<Financ
   const account = await db.query.financeAccounts.findFirst({
     where: and(eq(financeAccounts.id, accountId), eq(financeAccounts.userId, userId)),
   });
-  return account ?? null;
+  if (!account) return null;
+  return openAccountRow(await userCipher(userId), account);
 });
 
 // Every account of the user, archived ones included, in the user's order.
 export const getFinanceAccounts = cache(async (): Promise<FinanceAccount[]> => {
   const userId = await getFinanceUserId();
-  return db.query.financeAccounts.findMany({
+  const rows = await db.query.financeAccounts.findMany({
     where: eq(financeAccounts.userId, userId),
-    orderBy: [asc(financeAccounts.sortOrder), asc(financeAccounts.name)],
   });
+  const cipher = await userCipher(userId);
+  // Names are encrypted, so the name tie-break happens here, not in SQL.
+  return rows.map((row) => openAccountRow(cipher, row)).sort(byAccountOrder);
 });
 
 // Each account's earliest transaction date (either side), for the opening-date

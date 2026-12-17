@@ -1,7 +1,7 @@
 // SQL for transaction lists. User-scoped and explicit about the user id, like
 // ledger-queries. Spec 5's Transactions page adds its filtered list here.
 
-import { and, between, desc, eq, gte, ilike, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
+import { and, between, desc, eq, gte, inArray, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import { financeAccounts, financeCategories, financeTransactions } from "@/lib/db/finance-schema";
@@ -14,7 +14,6 @@ import { monthBounds, type MonthKey } from "@/lib/finance/month";
 import type { RecentCombo } from "@/lib/finance/transaction-form";
 import {
   encodeCursor,
-  escapeLike,
   TRANSACTIONS_PAGE_SIZE,
   type TransactionCursor,
   type TransactionFilters,
@@ -23,6 +22,10 @@ import {
 const t = financeTransactions;
 const txnAmount = (cipher: FieldCipher, enc: string | null, plain: string | number | bigint | null) =>
   toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", enc, plain));
+const openDescription = (cipher: FieldCipher, enc: string | null, plain: string | null) =>
+  cipher.openText("FinanceTransaction", "description", enc, plain);
+const openAccountName = (cipher: FieldCipher, enc: string | null, plain: string) =>
+  cipher.openText("FinanceAccount", "name", enc, plain) ?? plain;
 const toAccount = alias(financeAccounts, "toAccount");
 const subcategory = alias(financeCategories, "subcategory");
 
@@ -56,8 +59,11 @@ export async function getRecentTransactionsForUser(
       amountMinorEnc: t.amountMinorEnc,
       occurredOn: t.occurredOn,
       description: t.description,
+      descriptionEnc: t.descriptionEnc,
       accountName: financeAccounts.name,
+      accountNameEnc: financeAccounts.nameEnc,
       toAccountName: toAccount.name,
+      toAccountNameEnc: toAccount.nameEnc,
       categoryName: financeCategories.name,
       categoryIcon: financeCategories.icon,
     })
@@ -69,10 +75,13 @@ export async function getRecentTransactionsForUser(
     .orderBy(desc(t.occurredOn), sql`${t.occurredAt} desc nulls last`, desc(t.createdAt), desc(t.id))
     .limit(limit);
   const cipher = await userCipher(userId);
-  return rows.map(({ amountMinorEnc, ...row }) => ({
+  return rows.map(({ amountMinorEnc, descriptionEnc, accountNameEnc, toAccountNameEnc, ...row }) => ({
     ...row,
     kind: row.kind as TransactionKind,
     amountMinor: txnAmount(cipher, amountMinorEnc, row.amountMinor),
+    description: openDescription(cipher, descriptionEnc, row.description),
+    accountName: openAccountName(cipher, accountNameEnc, row.accountName),
+    toAccountName: row.toAccountName === null ? null : openAccountName(cipher, toAccountNameEnc, row.toAccountName),
   }));
 }
 
@@ -100,18 +109,33 @@ export async function getRecentDescriptionsForUser(
   userId: string,
   limit: number,
 ): Promise<{ categoryId: string | null; description: string }[]> {
-  const rows = await executor
-    .select({
-      categoryId: t.categoryId,
-      description: t.description,
-      lastOn: sql<string>`max(${t.occurredOn})`,
-    })
-    .from(t)
-    .where(and(eq(t.userId, userId), isNotNull(t.description), sql`${t.description} <> ''`))
-    .groupBy(t.categoryId, t.description)
-    .orderBy(sql`max(${t.occurredOn}) desc`)
-    .limit(limit);
-  return rows.flatMap((row) => (row.description ? [{ categoryId: row.categoryId, description: row.description }] : []));
+  const [rows, cipher] = await Promise.all([
+    executor
+      .select({
+        categoryId: t.categoryId,
+        description: t.description,
+        descriptionEnc: t.descriptionEnc,
+        occurredOn: t.occurredOn,
+      })
+      .from(t)
+      .where(and(eq(t.userId, userId), or(isNotNull(t.description), isNotNull(t.descriptionEnc))))
+      .orderBy(desc(t.occurredOn)),
+    userCipher(userId),
+  ]);
+  // Distinct (category, description), newest first. Descriptions are encrypted,
+  // so the grouping happens here rather than in SQL (AND-SEC-04).
+  const seen = new Set<string>();
+  const out: { categoryId: string | null; description: string }[] = [];
+  for (const row of rows) {
+    const description = openDescription(cipher, row.descriptionEnc, row.description);
+    if (!description) continue;
+    const key = JSON.stringify([row.categoryId, description]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ categoryId: row.categoryId, description });
+    if (out.length >= limit) break;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -151,10 +175,13 @@ const ROW_FIELDS = {
     amountMinorEnc: t.amountMinorEnc,
     occurredOn: t.occurredOn,
     description: t.description,
+    descriptionEnc: t.descriptionEnc,
     accountId: t.accountId,
     accountName: financeAccounts.name,
+    accountNameEnc: financeAccounts.nameEnc,
     toAccountId: t.toAccountId,
     toAccountName: toAccount.name,
+    toAccountNameEnc: toAccount.nameEnc,
     categoryId: t.categoryId,
     categoryName: financeCategories.name,
     categoryIcon: financeCategories.icon,
@@ -173,10 +200,13 @@ type RawRow = {
   amountMinorEnc: string | null;
   occurredOn: string;
   description: string | null;
+  descriptionEnc: string | null;
   accountId: string;
   accountName: string;
+  accountNameEnc: string | null;
   toAccountId: string | null;
   toAccountName: string | null;
+  toAccountNameEnc: string | null;
   categoryId: string | null;
   categoryName: string | null;
   categoryIcon: string | null;
@@ -192,11 +222,11 @@ function toTransactionRow(row: RawRow, cipher: FieldCipher): TransactionRow {
     kind: row.kind as TransactionKind,
     amountMinor: txnAmount(cipher, row.amountMinorEnc, row.amountMinor),
     occurredOn: row.occurredOn,
-    description: row.description,
+    description: openDescription(cipher, row.descriptionEnc, row.description),
     accountId: row.accountId,
-    accountName: row.accountName,
+    accountName: openAccountName(cipher, row.accountNameEnc, row.accountName),
     toAccountId: row.toAccountId,
-    toAccountName: row.toAccountName,
+    toAccountName: row.toAccountName === null ? null : openAccountName(cipher, row.toAccountNameEnc, row.toAccountName),
     categoryId: row.categoryId,
     categoryName: row.categoryName,
     categoryIcon: row.categoryIcon,
@@ -254,7 +284,8 @@ function filterWhere(userId: string, filters: TransactionFilters): SQL {
   if (filters.categoryIds.length > 0) {
     conditions.push(or(inArray(t.categoryId, filters.categoryIds), inArray(t.subcategoryId, filters.categoryIds)));
   }
-  if (filters.q) conditions.push(ilike(t.description, `%${escapeLike(filters.q)}%`));
+  // `q` is not applied here: descriptions are encrypted, so the search runs on
+  // the decrypted rows in the app (AND-SEC-04, see matchesSearch).
   return and(...conditions) as SQL;
 }
 
@@ -280,8 +311,9 @@ export async function getTransactionsForUser(
   cursor?: TransactionCursor | null,
   pageSize = TRANSACTIONS_PAGE_SIZE,
 ): Promise<TransactionPage> {
-  const where = cursor ? and(filterWhere(userId, filters), afterCursor(cursor)) : filterWhere(userId, filters);
   const cipher = await userCipher(userId);
+  if (filters.q) return searchTransactions(executor, userId, filters, cursor, pageSize, cipher);
+  const where = cursor ? and(filterWhere(userId, filters), afterCursor(cursor)) : filterWhere(userId, filters);
   const rows = await executor
     .select(ROW_FIELDS)
     .from(t)
@@ -305,6 +337,51 @@ export async function getTransactionsForUser(
   };
 }
 
+// Case-insensitive substring match on the description, like the ILIKE it
+// replaces.
+function matchesSearch(description: string | null, q: string): boolean {
+  return description !== null && description.toLowerCase().includes(q.toLowerCase());
+}
+
+// The search path: every row matching the other filters is loaded, decrypted
+// and filtered here, then paged in the same order and with the same cursor.
+async function searchTransactions(
+  executor: LedgerExecutor,
+  userId: string,
+  filters: TransactionFilters,
+  cursor: TransactionCursor | null | undefined,
+  pageSize: number,
+  cipher: FieldCipher,
+): Promise<TransactionPage> {
+  const all = await executor
+    .select(ROW_FIELDS)
+    .from(t)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, t.accountId))
+    .leftJoin(toAccount, eq(toAccount.id, t.toAccountId))
+    .leftJoin(financeCategories, eq(financeCategories.id, t.categoryId))
+    .leftJoin(subcategory, eq(subcategory.id, t.subcategoryId))
+    .where(filterWhere(userId, filters))
+    .orderBy(desc(t.occurredOn), sql`${t.occurredAt} desc nulls last`, desc(t.createdAt), desc(t.id));
+  const matching = all.filter((row) => matchesSearch(openDescription(cipher, row.descriptionEnc, row.description), filters.q));
+  let start = 0;
+  if (cursor) {
+    const at = matching.findIndex((row) => row.id === cursor.id);
+    start = at >= 0 ? at + 1 : matching.findIndex((row) => row.occurredOn < cursor.on);
+    if (start < 0) start = matching.length;
+  }
+  const slice = matching.slice(start, start + pageSize + 1);
+  const hasMore = slice.length > pageSize;
+  const page = hasMore ? slice.slice(0, pageSize) : slice;
+  const last = page[page.length - 1];
+  return {
+    rows: page.map((row) => toTransactionRow(row, cipher)),
+    nextCursor:
+      hasMore && last
+        ? encodeCursor({ on: last.occurredOn, at: last.occurredAtText, created: last.createdAtText, id: last.id })
+        : null,
+  };
+}
+
 export type TransactionTotals = { count: number; incomeMinor: number; spentMinor: number };
 
 // Count, income and spent over every row matching `filters` (not just the
@@ -314,13 +391,22 @@ export async function getTransactionTotalsForUser(
   userId: string,
   filters: TransactionFilters,
 ): Promise<TransactionTotals> {
-  const [rows, cipher] = await Promise.all([
+  const [all, cipher] = await Promise.all([
     executor
-      .select({ kind: t.kind, amountMinor: t.amountMinor, amountMinorEnc: t.amountMinorEnc })
+      .select({
+        kind: t.kind,
+        amountMinor: t.amountMinor,
+        amountMinorEnc: t.amountMinorEnc,
+        description: t.description,
+        descriptionEnc: t.descriptionEnc,
+      })
       .from(t)
       .where(filterWhere(userId, filters)),
     userCipher(userId),
   ]);
+  const rows = filters.q
+    ? all.filter((row) => matchesSearch(openDescription(cipher, row.descriptionEnc, row.description), filters.q))
+    : all;
   // Summed here: the amounts are encrypted (AND-SEC-03).
   let incomeMinor = 0;
   let spentMinor = 0;
@@ -349,6 +435,7 @@ export async function getRecentCombosForUser(
         categoryId: t.categoryId,
         subcategoryId: t.subcategoryId,
         description: t.description,
+        descriptionEnc: t.descriptionEnc,
         accountId: t.accountId,
         occurredOn: t.occurredOn,
         createdAt: t.createdAt,
@@ -373,7 +460,8 @@ export async function getRecentCombosForUser(
   for (const row of rows) {
     if (!row.categoryId) continue;
     const amountMinor = txnAmount(cipher, row.amountMinorEnc, row.amountMinor);
-    const key = JSON.stringify([row.kind, amountMinor, row.categoryId, row.subcategoryId, row.description]);
+    const description = openDescription(cipher, row.descriptionEnc, row.description);
+    const key = JSON.stringify([row.kind, amountMinor, row.categoryId, row.subcategoryId, description]);
     const order = `${row.occurredOn}|${row.createdAt.toISOString()}`;
     const group = groups.get(key);
     if (!group) {
@@ -383,7 +471,7 @@ export async function getRecentCombosForUser(
           amountMinor,
           categoryId: row.categoryId,
           subcategoryId: row.subcategoryId,
-          description: row.description && row.description !== "" ? row.description : null,
+          description: description && description !== "" ? description : null,
           accountId: row.accountId,
           count: 1,
         },

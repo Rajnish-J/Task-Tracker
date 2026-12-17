@@ -20,6 +20,7 @@ import {
 } from "@/lib/finance/ledger";
 import { monthBounds, type MonthKey } from "@/lib/finance/month";
 import { sumMinor, toMinor } from "@/lib/finance/money";
+import { byAccountOrder } from "@/lib/finance/sealing";
 import { userCipher } from "@/lib/security/cipher";
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -210,7 +211,7 @@ const a = financeAccounts;
 // the opening balance never shows up before the account was in use.
 export function ledgerAccountsQuery(userId: string, accountIds?: readonly string[]): SQL {
   return sql`
-    select ${a.id} as "id", ${a.name} as "name",
+    select ${a.id} as "id", ${a.name} as "name", ${a.nameEnc} as "nameEnc", ${a.sortOrder} as "sortOrder",
       ${a.openingBalanceMinor} as "openingBalanceMinor",
       ${a.openingBalanceMinorEnc} as "openingBalanceMinorEnc",
       to_char(${a.openingDate}, 'YYYY-MM-DD') as "openingDate",
@@ -222,7 +223,6 @@ export function ledgerAccountsQuery(userId: string, accountIds?: readonly string
     from ${a}
     where ${a.userId} = ${userId}
       ${accountFilter(a.id, accountIds)}
-    order by ${a.sortOrder}, ${a.name}
   `;
 }
 
@@ -234,6 +234,8 @@ export async function getLedgerAccounts(
   const result = await executor.execute<{
     id: string;
     name: string;
+    nameEnc: string | null;
+    sortOrder: number;
     openingBalanceMinor: string | number;
     openingBalanceMinorEnc: string | null;
     openingDate: string | null;
@@ -241,7 +243,11 @@ export async function getLedgerAccounts(
     firstActivityOn: string | null;
   }>(ledgerAccountsQuery(userId, accountIds));
   const cipher = await userCipher(userId);
-  return result.rows.map((row) => {
+  // Names are encrypted, so the order (sortOrder, then name) is applied here.
+  const ordered = result.rows
+    .map((row) => ({ ...row, name: cipher.openText("FinanceAccount", "name", row.nameEnc, row.name) ?? row.name }))
+    .sort(byAccountOrder);
+  return ordered.map((row) => {
     const openingSource = row.openingDate ?? row.firstActivityOn;
     return {
       accountId: row.id,
