@@ -27,3 +27,15 @@ export type SectionNode = {
   tag: Tag | null; projects: SectionProject[]; children: SectionNode[]; taskCount: number;
 };
 export type SectionsTree = { tree: SectionNode[]; ungroupedProjects: SectionProject[] };
+
+export type StoryTask = {
+  id: string; title: string; description: string | null; referenceUrl: string | null; priority: Priority;
+  dueDate: string | null; isDone: boolean; position: number; tag: Tag | null;
+};
+export type BoardTask = {
+  id: string; title: string; shortDescription: string | null; description: string | null; notes: string | null;
+  referenceUrl: string | null; priority: Priority; dueDate: string | null; position: number; columnId: string;
+  tag: Tag | null; storyTasks: StoryTask[];
+};
+export type BoardColumn = { id: string; name: string; color: string | null; position: number; tasks: BoardTask[] };
+export type ProjectBoard = { id: string; name: string; description: string | null; tag: Tag | null; columns: BoardColumn[] };
