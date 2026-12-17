@@ -1,6 +1,6 @@
 // Response shapes of the /api/v1/finance routes (mirrors the route handlers).
 import type { TransactionFormData } from "@/lib/finance/transaction-form";
-import type { CategoryKind, TransactionKind } from "@/lib/finance/constants";
+import type { AccountType, CategoryKind, TransactionKind } from "@/lib/finance/constants";
 import type { CarryForwardExplanation } from "@/lib/finance/carry-forward";
 import type { MonthSummary } from "@/lib/finance/ledger";
 import type { ChainRow, Statement } from "@/lib/finance/months";
@@ -66,3 +66,11 @@ export type StatementResponse = {
   summary: MonthSummary | null; statement: Statement<TransactionRow> | null;
 };
 export type { CarryForwardExplanation };
+
+// ---- Accounts (GET /finance/accounts, /finance/balances) ----
+export type AccountRow = {
+  id: string; name: string; type: AccountType; icon: string | null; color: string | null; openingBalanceMinor: number;
+  openingDate: string | null; archivedAt: string | null; firstActivityOn: string | null; sortOrder?: number;
+};
+export type BalancesResponse = { asOf: string; balances: Record<string, number> };
+export type ReconcileResult = { computedMinor: number; actualMinor: number; differenceMinor: number; transactionId: string | null };
