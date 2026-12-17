@@ -3,7 +3,7 @@ import { useRouter } from "expo-router";
 import { useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
-import { Choice, Section } from "~/components/ui/choice";
+import { Section } from "~/components/ui/choice";
 import { DateField } from "~/components/ui/date-field";
 import { Button, ErrorText, Field } from "~/components/ui/form";
 import { ErrorState, SkeletonRows } from "~/components/ui/list";

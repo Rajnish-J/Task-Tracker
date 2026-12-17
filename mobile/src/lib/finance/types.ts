@@ -1,5 +1,8 @@
 // Response shapes of the /api/v1/finance routes (mirrors the route handlers).
-import type { CategoryKind } from "@/lib/finance/constants";
+import type { CategoryKind, TransactionKind } from "@/lib/finance/constants";
+import type { MonthSummary } from "@/lib/finance/ledger";
+import type { MonthKey } from "@/lib/finance/month";
+import type { AccountStrip, OverviewMonthState, TrendPoint } from "@/lib/finance/overview";
 
 export type SetupCategory = { key: string; kind: CategoryKind; name: string; icon: string; subcategories: string[] };
 
@@ -8,4 +11,37 @@ export type SetupStatus = {
   defaultAccountId: string | null;
   accountCount: number;
   categories: SetupCategory[];
+};
+
+// ---- Overview (GET /finance/overview). Declared here: view-data.ts and the query modules are server code. ----
+
+export type Section<T> = { ok: true; data: T } | { ok: false };
+
+export type TransactionListItem = {
+  id: string; kind: TransactionKind; amountMinor: number; occurredOn: string; description: string | null;
+  accountName: string; toAccountName: string | null; categoryName: string | null; categoryIcon: string | null;
+};
+
+export type ResolvedBudget = {
+  categoryId: string; name: string; icon: string | null; color: string | null; budgetMinor: number; source: "default" | "override";
+  defaultMinor: number | null; overrideMinor: number | null; spentMinor: number; remainingMinor: number; pct: number;
+};
+
+export type RecurringRuleView = {
+  id: string; kind: string; mode: string; paused: boolean; amountMinor: number; description: string | null; dayOfMonth: number;
+  startMonth: string; endMonth: string | null; accountId: string; accountName: string; accountArchived: boolean;
+  toAccountId: string | null; toAccountName: string | null; categoryId: string | null; subcategoryId: string | null;
+  categoryName: string | null; categoryIcon: string | null;
+};
+export type DueRecurringItem = { ruleId: string; month: MonthKey; dueOn: string; rule: RecurringRuleView };
+export type DueRecurring = { ruleCount: number; items: DueRecurringItem[] };
+
+export type OverviewData = {
+  month: MonthKey; today: string; isCurrentMonth: boolean; historyStart: MonthKey | null; state: OverviewMonthState;
+  hero: Section<{ summary: MonthSummary; previous: MonthKey; next: MonthKey } | null>;
+  accounts: Section<AccountStrip | null>;
+  budgets: Section<{ top: ResolvedBudget[]; count: number } | null>;
+  due: Section<DueRecurring | null>;
+  recent: Section<TransactionListItem[] | null>;
+  trend: Section<TrendPoint[]>;
 };
