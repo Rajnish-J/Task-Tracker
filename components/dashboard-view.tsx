@@ -23,6 +23,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { getSpaceContext } from "@/lib/space";
 import { cn } from "@/lib/utils";
 import {
   getDashboardData,
@@ -44,11 +45,12 @@ export async function DashboardView({
   teamId?: string;
 }) {
   const basePath = teamId ? `/teams/${teamId}` : "";
+  const space = await getSpaceContext(teamId);
   const [data, tags] = await Promise.all([
-    getDashboardData(selectedTagId, teamId),
-    getTags(teamId),
+    getDashboardData(selectedTagId, space),
+    getTags(space),
   ]);
-  const tagged = selectedTagId ? await getTaggedItems(selectedTagId, teamId) : null;
+  const tagged = selectedTagId ? await getTaggedItems(selectedTagId, space) : null;
   const selectedTag = selectedTagId ? tags.find((tag) => tag.id === selectedTagId) : undefined;
 
   return (

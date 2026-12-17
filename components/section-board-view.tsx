@@ -21,14 +21,14 @@ export async function SectionBoardView({
   taskId?: string;
   teamId?: string;
 }) {
-  const [space, { section, lanes }, { tree }] = await Promise.all([
-    getSpaceContext(teamId),
-    getSectionBoard(sectionId, teamId),
-    getSectionsTree(teamId),
+  const space = await getSpaceContext(teamId);
+  const [{ section, lanes }, { tree }] = await Promise.all([
+    getSectionBoard(sectionId, space),
+    getSectionsTree(space),
   ]);
 
   const totalTasks = lanes.reduce((sum, lane) => sum + lane.tasks.length, 0);
-  const sheet = taskId ? await getTaskForSheet(taskId, teamId) : null;
+  const sheet = taskId ? await getTaskForSheet(taskId, space) : null;
   const sectionOptions = flattenSectionTree(tree);
   const canManageStructure = !space.teamId || space.role === "owner";
 

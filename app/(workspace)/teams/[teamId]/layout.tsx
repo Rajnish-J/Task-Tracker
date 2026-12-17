@@ -20,9 +20,9 @@ export default async function TeamWorkspaceLayout({
   const space = await getSpaceContext(teamId);
 
   const [{ tree, ungroupedProjects }, teams, unreadCount, user] = await Promise.all([
-    getSectionsTree(teamId),
-    getUserTeams(),
-    getUnreadNotificationCount(),
+    getSectionsTree(space),
+    getUserTeams(space.uid),
+    getUnreadNotificationCount(space.uid),
     getCurrentUser(),
   ]);
   const sectionOptions = flattenSectionTree(tree);

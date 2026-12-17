@@ -41,7 +41,7 @@ export default async function FinanceLayout({
   await runAutoRecurring(today);
   const [settings, unreadCount, cookieStore, formData, overBudget] = await Promise.all([
     getFinanceSettings(),
-    getUnreadNotificationCount(),
+    getUnreadNotificationCount(session.user.id),
     cookies(),
     getTransactionFormData(today),
     getHasOverBudget(today),

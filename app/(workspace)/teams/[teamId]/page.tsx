@@ -14,7 +14,8 @@ type TeamHomePageProps = {
 
 export default async function TeamHomePage({ params }: TeamHomePageProps) {
   const { teamId } = await params;
-  const [space, projects] = await Promise.all([getSpaceContext(teamId), getProjects(teamId)]);
+  const space = await getSpaceContext(teamId);
+  const projects = await getProjects(space);
 
   if (projects[0]) {
     redirect(`/teams/${teamId}/projects/${projects[0].id}`);

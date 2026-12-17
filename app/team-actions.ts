@@ -159,11 +159,12 @@ export async function markAllNotificationsRead() {
 // instead of every page load carrying the full list. Invitation statuses ride
 // along so Accept/Decline only render while an invite is still pending.
 export async function getNotificationsAction() {
-  const rows = await getNotifications();
+  const uid = await getCurrentUserId();
+  const rows = await getNotifications(uid);
   const invitationIds = rows
     .map((row) => (row.payload as { invitationId?: string }).invitationId)
     .filter((id): id is string => Boolean(id));
-  const statuses = await getPendingInvitationStatuses(invitationIds);
+  const statuses = await getPendingInvitationStatuses(invitationIds, uid);
   return {
     notifications: rows,
     invitationStatuses: Object.fromEntries(statuses),

@@ -496,7 +496,7 @@ export async function createTag(input: z.infer<typeof createTagSchema>, teamId?:
 // Client-callable wrapper so the tag picker can load the workspace tag pool
 // without threading the list through every mount point as props.
 export async function getTagsAction(teamId?: string) {
-  return getTags(teamId);
+  return getTags(await getSpaceContext(teamId));
 }
 
 const deleteTagSchema = z.object({

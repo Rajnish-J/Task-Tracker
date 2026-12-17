@@ -1,7 +1,6 @@
 import { and, asc, count, desc, eq, isNull } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
-import { getCurrentUser, getCurrentUserId } from "@/lib/auth-session";
 import { getTags } from "@/lib/data";
 import { db } from "@/lib/db";
 import { getTeamPermissionGrid } from "@/lib/db/permissions";
@@ -24,8 +23,7 @@ export type UserTeam = {
 };
 
 // Teams the user belongs to, for the sidebar space switcher.
-export async function getUserTeams(): Promise<UserTeam[]> {
-  const uid = await getCurrentUserId();
+export async function getUserTeams(uid: string): Promise<UserTeam[]> {
   const rows = await db.query.teamMembers.findMany({
     where: eq(teamMembers.userId, uid),
     columns: { role: true },
@@ -44,8 +42,7 @@ export async function getUserTeams(): Promise<UserTeam[]> {
 }
 
 // Teams overview for /teams, plus whether the user may create another team.
-export async function getTeamsOverview() {
-  const user = await getCurrentUser();
+export async function getTeamsOverview(user: { id: string; email: string }) {
   const [memberships, [{ value: createdCount }]] = await Promise.all([
     db.query.teamMembers.findMany({
       where: eq(teamMembers.userId, user.id),
@@ -115,8 +112,7 @@ function loadTeamSections(teamId: string) {
 
 // Full team detail for the team settings page. Membership-guarded; pending
 // invitations are included only for the owner (members see the roster only).
-export async function getTeam(teamId: string) {
-  const uid = await getCurrentUserId();
+export async function getTeam(teamId: string, uid: string) {
   const membership = await db.query.teamMembers.findFirst({
     where: and(eq(teamMembers.teamId, teamId), eq(teamMembers.userId, uid)),
     columns: { role: true },
@@ -158,7 +154,7 @@ export async function getTeam(teamId: string) {
     role === "owner" ? loadMemberPermissions(teamId) : Promise.resolve({} as Record<string, Record<string, string[]>>),
     role === "owner" ? loadTeamProjects(teamId) : Promise.resolve(emptyProjects),
     role === "owner" ? loadTeamSections(teamId) : Promise.resolve(emptySections),
-    getTags(teamId),
+    getTags({ uid, teamId, role }),
   ]);
 
   return {
@@ -201,8 +197,7 @@ export type TeamDetail = Awaited<ReturnType<typeof getTeam>>;
 // Notifications
 // ---------------------------------------------------------------------------
 
-export async function getNotifications(limit = 30) {
-  const uid = await getCurrentUserId();
+export async function getNotifications(uid: string, limit = 30) {
   return db.query.notifications.findMany({
     where: eq(notifications.userId, uid),
     orderBy: [desc(notifications.createdAt)],
@@ -212,8 +207,7 @@ export async function getNotifications(limit = 30) {
 
 export type NotificationRow = Awaited<ReturnType<typeof getNotifications>>[number];
 
-export async function getUnreadNotificationCount(): Promise<number> {
-  const uid = await getCurrentUserId();
+export async function getUnreadNotificationCount(uid: string): Promise<number> {
   const [{ value }] = await db
     .select({ value: count() })
     .from(notifications)
@@ -223,9 +217,8 @@ export async function getUnreadNotificationCount(): Promise<number> {
 
 // Pending invitations addressed to the current user, with live status of the
 // underlying invitation so Accept/Decline buttons only render while actionable.
-export async function getPendingInvitationStatuses(invitationIds: string[]) {
+export async function getPendingInvitationStatuses(invitationIds: string[], uid: string) {
   if (invitationIds.length === 0) return new Map<string, string>();
-  const uid = await getCurrentUserId();
   const rows = await db.query.teamInvitations.findMany({
     where: (teamInvitations, { and, eq, inArray }) =>
       and(inArray(teamInvitations.id, invitationIds), eq(teamInvitations.inviteeId, uid)),

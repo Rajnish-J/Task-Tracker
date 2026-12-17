@@ -1,6 +1,7 @@
 import { PreferencesBoot } from "@/components/preferences-boot";
 import { AppShell } from "@/components/app-shell";
 import { getCurrentUser } from "@/lib/auth-session";
+import { personalSpace } from "@/lib/db/mutations";
 import { flattenSectionTree, getRecentConversations, getSectionsTree } from "@/lib/data";
 import { getUnreadNotificationCount, getUserTeams } from "@/lib/team-data";
 
@@ -11,12 +12,12 @@ export default async function PersonalWorkspaceLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [{ tree, ungroupedProjects }, teams, unreadCount, recentChats, user] = await Promise.all([
-    getSectionsTree(),
-    getUserTeams(),
-    getUnreadNotificationCount(),
-    getRecentConversations(),
-    getCurrentUser(),
+  const user = await getCurrentUser();
+  const [{ tree, ungroupedProjects }, teams, unreadCount, recentChats] = await Promise.all([
+    getSectionsTree(personalSpace(user.id)),
+    getUserTeams(user.id),
+    getUnreadNotificationCount(user.id),
+    getRecentConversations(user.id),
   ]);
   const sectionOptions = flattenSectionTree(tree);
 

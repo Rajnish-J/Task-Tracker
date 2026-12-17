@@ -43,7 +43,7 @@ export default async function HealthLayout({
   const session = await requireHealthSession();
   const [profile, unreadCount, cookieStore] = await Promise.all([
     getHealthProfile(),
-    getUnreadNotificationCount(),
+    getUnreadNotificationCount(session.user.id),
     cookies(),
   ]);
 
