@@ -15,7 +15,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 0 of 15 (not on GitHub yet) | 0 of 102 | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Android App | 0 of 15 · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
 
 No issues are open on GitHub. Closing them did not finish the items below.
 
@@ -652,7 +652,7 @@ No spec or GitHub issue. Built on `feat/android-app` and not committed yet; it r
 
 ## Android App
 
-**Labels.** Every spec issue and sub-issue gets `android-app`, plus `priority: P0` (needed for v1) or `priority: P1` (can follow). The wayfinder map and its tickets carry only `wayfinder:*` labels. None of this is on GitHub yet; ids such as `AND-API-01` will be the start of each sub-issue's title.
+**Labels.** Every spec issue and sub-issue gets `android-app`, plus `priority: P0` (needed for v1) or `priority: P1` (can follow). The wayfinder map and its tickets carry only `wayfinder:*` labels. Posted 2026-12-17: map #229, specs #252–#266, sub-issues #267–#368 (nothing was built yet, so none are closed). Ids such as `AND-API-01` will be the start of each sub-issue's title.
 
 **Branches.** `feat/android-app` (from `main`) is the base. Each spec is built on its own branch from `feat/android-app` and merged back by PR. Once all fifteen are in, one PR takes `feat/android-app` to `main`.
 
