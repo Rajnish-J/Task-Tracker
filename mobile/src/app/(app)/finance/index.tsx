@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
+import { useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 
 import { budgetLevel } from "@/lib/finance/budgets";
@@ -7,6 +8,7 @@ import type { MonthSummary } from "@/lib/finance/ledger";
 import { formatMonth } from "@/lib/finance/month";
 import { spendProgress } from "@/lib/finance/overview";
 
+import { ExplainSheet } from "~/components/finance/explain-sheet";
 import { Card, LinkText, Meter, money, SectionFailed, Term } from "~/components/finance/parts";
 import { MonthBar } from "~/components/finance/month-bar";
 import { TransactionRow } from "~/components/finance/transaction-row";
@@ -24,6 +26,7 @@ export default function Overview() {
   const qc = useQueryClient();
   const { month } = useFinanceMonth();
   const q = useOverview(month);
+  const [explain, setExplain] = useState(false);
   const muted = { color: colors.mutedForeground, fontFamily: font.regular, fontSize: 13 };
 
   const refresh = () => { void qc.invalidateQueries({ queryKey: ["finance"] }); };
@@ -47,7 +50,7 @@ export default function Overview() {
       ) : !d.hero.ok ? (
         <Card><SectionFailed name="the month" /></Card>
       ) : d.hero.data ? (
-        <Hero hero={d.hero.data} onExplain={() => router.push({ pathname: "/finance/months/[month]", params: { month: d.month } })} />
+        <Hero hero={d.hero.data} onExplain={() => setExplain(true)} />
       ) : null}
 
       <Card title="Accounts" action={<LinkText label="All accounts" onPress={() => router.push("/finance/accounts")} />}>
@@ -114,7 +117,7 @@ export default function Overview() {
         ) : <Text style={muted}>No transactions in {formatMonth(d.month)}.</Text>}
       </Card>
 
-      <Card title="Last 6 months">
+      <Card title="Last 6 months" action={<LinkText label="Months" onPress={() => router.push("/finance/months")} />}>
         {!d.trend.ok ? <SectionFailed name="the trend" /> : d.trend.data.length < 2 ? <Text style={muted}>The trend appears once there are two months of history.</Text> : (
           <>
             <Text style={muted}>Income and spent</Text>
@@ -124,6 +127,7 @@ export default function Overview() {
           </>
         )}
       </Card>
+      <ExplainSheet month={explain ? d.month : null} onClose={() => setExplain(false)} />
     </ScrollView>
   );
 }
