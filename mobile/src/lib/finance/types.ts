@@ -1,11 +1,14 @@
 // Response shapes of the /api/v1/finance routes (mirrors the route handlers).
 import type { TransactionFormData } from "@/lib/finance/transaction-form";
-import type { AccountType, CategoryKind, ReportRange, TransactionKind } from "@/lib/finance/constants";
+import type { AccountType, CategoryKind, ImportFormat, ReportRange, TransactionKind } from "@/lib/finance/constants";
 import type { CarryForwardExplanation } from "@/lib/finance/carry-forward";
 import type { RuleSuggestion } from "@/lib/finance/recurring";
 import type { BalanceAdjustment, CategoryInfo, CategoryMonthSum, MonthComparison, MonthlyPoint, ReportKpis } from "@/lib/finance/reports";
 import type { LedgerMonth, MonthSummary } from "@/lib/finance/ledger";
 import type { ChainRow, Statement } from "@/lib/finance/months";
+import type { ImportDecisions } from "@/lib/finance/import/decisions";
+import type { AccountRef, CategoryRef, MappingChoice, MappingKeyUsage, MappingOrigin } from "@/lib/finance/import/mapping";
+import type { RowIssue, SheetInfo } from "@/lib/finance/import/types";
 import type { MonthKey } from "@/lib/finance/month";
 import type { AccountStrip, OverviewMonthState, TrendPoint } from "@/lib/finance/overview";
 
@@ -103,3 +106,34 @@ export type CategoryNode = {
   sortOrder: number; archived: boolean; usage: CategoryUsage;
 };
 export type FinanceSettings = { setupComplete: boolean; defaultAccountId: string | null; weekStartsOn: number };
+
+// ---- Import (POST /finance/import/preview and /commit; GET /finance/import) ----
+// Declared here, not imported from preview-types.ts: that file reaches plan.ts and node:crypto (server code).
+export type RowStatus = "new" | "checkpoint" | "possible_duplicate" | "already_imported" | "error" | "blocked";
+export type PreviewRow = {
+  key: string; sheet: string; rowNumber: number; date: string; kind: "income" | "expense" | "transfer"; category: string;
+  subcategory: string | null; description: string; amountMinor: number; account: string; toAccount: string | null; status: RowStatus;
+  included: boolean; message: string | null; match: { date: string; description: string; amountMinor: number } | null;
+};
+export type ImportPreview = {
+  fileName: string; fileHash: string; format: ImportFormat; sheets: SheetInfo[]; hasSummary: boolean;
+  dateRange: { min: string; max: string } | null; decisions: ImportDecisions; categories: CategoryRef[]; accountOptions: AccountRef[];
+  categoryMappings: { usage: MappingKeyUsage; origin: MappingOrigin; choice: MappingChoice | null }[];
+  accountMappings: { source: string; count: number; target: string | null; origin: "name" | "alias" | "unmapped" }[];
+  rows: PreviewRow[];
+  counts: {
+    considered: number; newRows: number; checkpoints: number; openings: number; adjustments: number; matches: number;
+    alreadyImported: number; possibleDuplicates: number; excluded: number; errors: number; blocked: number;
+  };
+  months: { month: string; incomeMinor: number; spentMinor: number; matchesSummary: boolean | null }[];
+  blockers: string[]; errors: RowIssue[]; warnings: RowIssue[];
+};
+export type ImportResult = {
+  batchId: string; fileName: string; inserted: number; adjustments: number; openings: number; matches: number;
+  duplicates: number; errors: number; createdAccounts: number;
+};
+export type ImportHistoryRow = {
+  id: string; fileName: string; format: string; createdAt: string; status: "completed" | "failed" | "undone"; totalRows: number;
+  insertedRows: number; adjustmentRows: number; checkpointRows: number; duplicateRows: number; errorRows: number;
+  liveTransactions: number; editedTransactions: number; blockedBy: { id: string; fileName: string } | null;
+};

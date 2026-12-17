@@ -3,7 +3,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useMemo, useState } from "react";
 import { Text } from "react-native";
 
-import { categoryChips, subcategoryChips } from "@/lib/finance/transaction-form";
+import { categoryChips, minorToInput, subcategoryChips } from "@/lib/finance/transaction-form";
 import { RECURRING_KIND_LABELS, RECURRING_KIND_VALUES, RECURRING_MODE_LABELS } from "@/lib/finance/constants";
 
 import { Chips } from "~/components/finance/pickers";
@@ -16,7 +16,6 @@ import { ApiError, apiGet, apiPatch, apiPost } from "~/lib/api/client";
 import { useFinanceMonth } from "~/lib/finance/month-context";
 import { emptyRule, monthOptions, RECURRING_MODE_VALUES, ruleBody, ruleFormFrom, validateRule, type RuleForm } from "~/lib/finance/recurring";
 import type { FormData, RuleRow } from "~/lib/finance/types";
-import { minorToInput } from "@/lib/finance/transaction-form";
 import { hapticSave } from "~/lib/ui/haptics";
 import { useTheme } from "~/theme/theme";
 

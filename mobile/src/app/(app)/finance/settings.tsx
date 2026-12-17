@@ -10,6 +10,9 @@ import { FormScroll } from "~/components/ui/inputs";
 import { ErrorState, SkeletonRows } from "~/components/ui/list";
 import { useOverlays } from "~/components/ui/overlays";
 import { ApiError, apiDelete, apiGet, apiPatch } from "~/lib/api/client";
+import { exportFileName, exportQuery, type ExportFormat, type ExportRange } from "~/lib/finance/import";
+import { shareApiFile } from "~/lib/finance/files";
+import { toDateString } from "~/lib/ui/datetime";
 import { validateDefaultAccount, validateDeleteAll } from "~/lib/finance/categories";
 import type { FinanceSettings } from "~/lib/finance/types";
 import { useAccounts } from "~/lib/finance/use-accounts";
@@ -24,6 +27,9 @@ export default function FinanceSettingsScreen() {
   const { toast } = useOverlays();
   const s = useQuery({ queryKey: ["finance", "settings"], queryFn: () => apiGet<FinanceSettings>("/finance/settings") });
   const accounts = useAccounts();
+  const [format, setFormat] = useState<ExportFormat>("xlsx");
+  const [range, setRange] = useState<ExportRange>("all");
+  const [exporting, setExporting] = useState(false);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const muted = { color: colors.mutedForeground, fontFamily: font.regular, fontSize: 13 };
@@ -42,6 +48,14 @@ export default function FinanceSettingsScreen() {
       toast({ message: "Default account saved" });
       setError(null);
     } catch (err) { toast({ message: err instanceof ApiError ? err.message : "Couldn't save.", tone: "error" }); }
+  };
+
+  const exportData = async () => {
+    const today = toDateString(new Date());
+    setExporting(true);
+    try {
+      await shareApiFile("/finance/export", exportQuery(format, range, today), exportFileName(format, today));
+    } catch (err) { toast({ message: err instanceof Error ? err.message : "Couldn't export.", tone: "error" }); } finally { setExporting(false); }
   };
 
   const deleteAll = async () => {
@@ -64,6 +78,16 @@ export default function FinanceSettingsScreen() {
       <Card title="Categories">
         <Text style={muted}>Rename, add, merge, reorder or archive them.</Text>
         <Button title="Manage categories" variant="outline" onPress={() => router.push("/finance/categories")} />
+      </Card>
+      <Card title="Export">
+        <Text style={muted}>Download your transactions and share the file from Android&apos;s share sheet. Re-importing an export creates nothing twice.</Text>
+        <Chips label="Format" value={format} options={[{ value: "xlsx", label: "Excel (.xlsx)" }, { value: "csv", label: "CSV" }]} onChange={(v) => v && setFormat(v)} />
+        <Chips label="Period" value={range} options={[{ value: "all", label: "All time" }, { value: "year", label: "This year" }, { value: "12m", label: "Last 12 months" }]} onChange={(v) => v && setRange(v)} />
+        <Button title="Export and share" busy={exporting} onPress={() => void exportData()} />
+      </Card>
+      <Card title="Import">
+        <Text style={muted}>Bring in a spreadsheet of past transactions.</Text>
+        <Button title="Import from Excel" variant="outline" onPress={() => router.push("/finance/import")} />
       </Card>
       <Card title="Delete all finance data">
         <Text style={muted}>Removes every transaction, account, budget, recurring item and category. Type DELETE to confirm.</Text>
