@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, Text, View, type ScrollViewProps } from "react-native";
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View, type ScrollViewProps } from "react-native";
 
 import { Field } from "~/components/ui/form";
+import { BottomSheet } from "~/components/ui/overlays";
 import { groupAmountText, parseNumber, sanitizeAmount } from "~/lib/ui/forms";
 import { useTheme } from "~/theme/theme";
 
@@ -58,24 +59,19 @@ export function SelectField<T extends string | number>({ label, value, options, 
         <Text style={{ color: current ? colors.foreground : colors.mutedForeground, fontFamily: font.regular, fontSize: 16 }}>{current ?? placeholder}</Text>
       </Pressable>
       {error ? <Text style={{ color: colors.destructive, fontFamily: font.regular, fontSize: 13 }}>{error}</Text> : null}
-      <Modal visible={open} transparent animationType="slide" onRequestClose={() => setOpen(false)}>
-        <Pressable style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.4)" }} onPress={() => setOpen(false)} accessibilityLabel="Close" />
-        <View style={{ backgroundColor: colors.popover, borderTopLeftRadius: 16, borderTopRightRadius: 16, maxHeight: "60%", paddingVertical: 8 }}>
-          <ScrollView>
-            {options.map((o) => (
-              <Pressable
-                key={String(o.value)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: o.value === value }}
-                onPress={() => { onChange(o.value); setOpen(false); }}
-                style={{ paddingHorizontal: 20, paddingVertical: 14 }}
-              >
-                <Text style={{ color: colors.foreground, fontFamily: o.value === value ? font.bold : font.regular, fontSize: 16 }}>{o.label}</Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-      </Modal>
+      <BottomSheet visible={open} onClose={() => setOpen(false)} title={label}>
+        {options.map((o) => (
+          <Pressable
+            key={String(o.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: o.value === value }}
+            onPress={() => { onChange(o.value); setOpen(false); }}
+            style={{ minHeight: 48, justifyContent: "center" }}
+          >
+            <Text style={{ color: colors.foreground, fontFamily: o.value === value ? font.bold : font.regular, fontSize: 16 }}>{o.label}</Text>
+          </Pressable>
+        ))}
+      </BottomSheet>
     </View>
   );
 }
