@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Stack, useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
@@ -17,6 +17,7 @@ import { useTheme } from "~/theme/theme";
 
 export default function ProjectBoardScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
+  const router = useRouter();
   const { colors, font } = useTheme();
   const { teamId } = useSpace();
   const qc = useQueryClient();
@@ -100,11 +101,12 @@ export default function ProjectBoardScreen() {
           </View>
         ) : null}
         {col?.tasks.length === 0 ? <Text style={{ color: colors.mutedForeground, fontFamily: font.regular, textAlign: "center", padding: 24 }}>No tasks in this column.</Text> : null}
+        {col ? <Button title="Add task" variant="outline" onPress={() => router.push({ pathname: "/tasks/task", params: { projectId: id, columnId: col.id } } as never)} /> : null}
         {col?.tasks.map((t) => {
           const p = checklistProgress(t);
           const due = dueState(t.dueDate);
           return (
-            <View key={t.id} style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6 }}>
+            <Pressable key={t.id} accessibilityRole="button" onPress={() => router.push({ pathname: "/tasks/task", params: { projectId: id, taskId: t.id } } as never)} style={{ backgroundColor: colors.card, borderColor: colors.border, borderWidth: 1, borderRadius: 12, padding: 12, gap: 6 }}>
               <Text style={{ color: colors.foreground, fontFamily: font.medium, fontSize: 16 }}>{t.title}</Text>
               {t.shortDescription ? <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>{t.shortDescription}</Text> : null}
               <Text style={{ color: due === "overdue" ? colors.destructive : colors.mutedForeground, fontFamily: font.regular, fontSize: 13 }}>
@@ -116,7 +118,7 @@ export default function ProjectBoardScreen() {
               <Pressable accessibilityRole="button" accessibilityLabel={`Move ${t.title}`} onPress={() => setMoving(t)} style={{ minHeight: 44, justifyContent: "center" }}>
                 <Text style={{ color: colors.primary, fontFamily: font.medium }}>Move to…</Text>
               </Pressable>
-            </View>
+            </Pressable>
           );
         })}
       </ScrollView>
