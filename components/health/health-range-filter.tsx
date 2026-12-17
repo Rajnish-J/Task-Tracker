@@ -10,7 +10,8 @@ import { useHealthRangeTransition } from "@/components/health/health-range-trans
 import { useHealthShell } from "@/components/health/health-shell-context";
 import { Button } from "@/components/ui/button";
 import { Calendar } from "@/components/ui/calendar";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { PickerSurface } from "@/components/ui/picker-surface";
+import { usePickerSheet } from "@/hooks/use-picker-sheet";
 import { HEALTH_RANGE_LABELS, HEALTH_RANGE_VALUES, type HealthRange } from "@/lib/health/constants";
 import { addDaysIso, parseIsoDate, todayIso } from "@/lib/health/dates";
 import {
@@ -117,6 +118,7 @@ export function HealthDayNavigator({ className }: { className?: string }) {
   const today = useHealthToday();
   const { date: anchor } = parseHealthDate(searchParams.get("date") ?? undefined, today);
   const [open, setOpen] = React.useState(false);
+  const asSheet = usePickerSheet();
 
   const hrefFor = (date: string) => buildHealthHref(pathname, searchParams, { date: healthDateParam(date, today) });
   const go = (date: string) => {
@@ -146,36 +148,40 @@ export function HealthDayNavigator({ className }: { className?: string }) {
       >
         <ChevronLeft />
       </Button>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          render={
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="min-w-24 rounded-full tabular-nums"
-              aria-label={`Showing ${label}. Pick a day`}
-            />
-          }
-        >
-          <CalendarDays />
-          {label}
-        </PopoverTrigger>
-        <PopoverContent className="w-auto p-0" align="center">
-          <Calendar
-            mode="single"
-            selected={localDate(anchor)}
-            defaultMonth={localDate(anchor)}
-            endMonth={localDate(today)}
-            disabled={{ after: localDate(today) }}
-            onSelect={(selected) => {
-              setOpen(false);
-              if (selected) go(toIso(selected));
-            }}
-            autoFocus
+      <PickerSurface
+        open={open}
+        onOpenChange={setOpen}
+        title="Pick a day"
+        trigger={
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="min-w-24 rounded-full tabular-nums"
+            aria-label={`Showing ${label}. Pick a day`}
           />
-        </PopoverContent>
-      </Popover>
+        }
+        triggerContent={
+          <>
+            <CalendarDays />
+            {label}
+          </>
+        }
+      >
+        <Calendar
+          mode="single"
+          selected={localDate(anchor)}
+          defaultMonth={localDate(anchor)}
+          endMonth={localDate(today)}
+          disabled={{ after: localDate(today) }}
+          onSelect={(selected) => {
+            setOpen(false);
+            if (selected) go(toIso(selected));
+          }}
+          className={cn(asSheet && "mx-auto [--cell-size:--spacing(10)]")}
+          autoFocus
+        />
+      </PickerSurface>
       <Button
         type="button"
         variant="ghost"

@@ -15,15 +15,12 @@ import {
   toTimeValue,
   type TimeParts,
 } from "@/lib/time-of-day"
+import { usePickerSheet } from "@/hooks/use-picker-sheet"
 import { Button } from "@/components/ui/button"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
+import { PickerSurface } from "@/components/ui/picker-surface"
 
-// The time counterpart of DatePicker: the same trigger and popover, with
-// hour, minute and AM/PM columns.
+// The time counterpart of DatePicker: the same trigger and surface (a popover
+// on desktop, a bottom sheet on phones), with hour, minute and AM/PM columns.
 
 type TimePickerProps = {
   id?: string
@@ -54,6 +51,7 @@ function Column<T extends string | number>({
   format,
   isAllowed,
   onSelect,
+  touch,
 }: {
   label: string
   options: readonly T[]
@@ -61,6 +59,8 @@ function Column<T extends string | number>({
   format: (option: T) => string
   isAllowed: (option: T) => boolean
   onSelect: (option: T) => void
+  // Phones: 44px targets and a column that snaps to each value as it's swiped.
+  touch: boolean
 }) {
   const ref = React.useRef<HTMLDivElement>(null)
 
@@ -94,7 +94,10 @@ function Column<T extends string | number>({
       role="listbox"
       aria-label={label}
       onKeyDown={move}
-      className="relative flex h-56 flex-col gap-1 overflow-y-auto overscroll-contain px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      className={cn(
+        "relative flex h-56 flex-col gap-1 overflow-y-auto overscroll-contain px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        touch && "h-64 touch-pan-y snap-y snap-mandatory"
+      )}
     >
       {options.map((option) => (
         <Button
@@ -110,6 +113,7 @@ function Column<T extends string | number>({
           onClick={() => onSelect(option)}
           className={cn(
             "size-9 shrink-0 rounded-full font-normal tabular-nums",
+            touch && "size-11 snap-center text-base",
             option === selected &&
               "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground"
           )}
@@ -138,6 +142,7 @@ function TimePicker({
   const current = value ?? uncontrolled
   const parts = parseTime(current)
   const [open, setOpen] = React.useState(false)
+  const touch = usePickerSheet()
 
   const setTime = (next: string) => {
     if (value === undefined) setUncontrolled(next)
@@ -151,10 +156,13 @@ function TimePicker({
     setTime(clampTime({ ...base, ...change }, max))
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <>
       {name ? <input type="hidden" name={name} value={current} /> : null}
-      <PopoverTrigger
-        render={
+      <PickerSurface
+        open={open}
+        onOpenChange={setOpen}
+        title={placeholder}
+        trigger={
           <Button
             id={id}
             type="button"
@@ -169,12 +177,14 @@ function TimePicker({
             )}
           />
         }
+        triggerContent={
+          <>
+            <ClockIcon className="size-4" />
+            {parts ? formatTimeValue(current) : placeholder}
+          </>
+        }
       >
-        <ClockIcon className="size-4" />
-        {parts ? formatTimeValue(current) : placeholder}
-      </PopoverTrigger>
-      <PopoverContent className="w-auto p-0">
-        <div className="flex justify-center gap-1 p-2">
+        <div className={cn("flex justify-center gap-1 p-2", touch && "gap-4")}>
           <Column
             label="Hour"
             options={HOURS_12}
@@ -182,6 +192,7 @@ function TimePicker({
             format={(hour) => String(hour).padStart(2, "0")}
             isAllowed={(hour) => isChoiceAllowed({ ...base, hour }, "hour", max)}
             onSelect={(hour) => choose({ hour })}
+            touch={touch}
           />
           <Column
             label="Minute"
@@ -190,6 +201,7 @@ function TimePicker({
             format={(minute) => String(minute).padStart(2, "0")}
             isAllowed={(minute) => isChoiceAllowed({ ...base, minute }, "minute", max)}
             onSelect={(minute) => choose({ minute })}
+            touch={touch}
           />
           <Column
             label="AM or PM"
@@ -198,6 +210,7 @@ function TimePicker({
             format={(period) => period}
             isAllowed={(period) => isChoiceAllowed({ ...base, period }, "period", max)}
             onSelect={(period) => choose({ period })}
+            touch={touch}
           />
         </div>
         <div className="flex items-center justify-between border-t p-2">
@@ -217,8 +230,8 @@ function TimePicker({
             Done
           </Button>
         </div>
-      </PopoverContent>
-    </Popover>
+      </PickerSurface>
+    </>
   )
 }
 
