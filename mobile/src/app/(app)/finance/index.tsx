@@ -110,7 +110,7 @@ export default function Overview() {
 
       <Card title="Recent" action={<LinkText label="All transactions" onPress={() => router.push("/finance/transactions")} />}>
         {!d.recent.ok ? <SectionFailed name="recent transactions" /> : d.recent.data?.length ? (
-          d.recent.data.map((t) => <TransactionRow key={t.id} item={t} onPress={() => router.push({ pathname: "/finance/transaction", params: { id: t.id } })} />)
+          d.recent.data.map((t) => <TransactionRow key={t.id} item={t} onPress={() => router.push("/finance/transactions")} />)
         ) : <Text style={muted}>No transactions in {formatMonth(d.month)}.</Text>}
       </Card>
 

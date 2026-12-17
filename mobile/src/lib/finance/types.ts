@@ -1,4 +1,5 @@
 // Response shapes of the /api/v1/finance routes (mirrors the route handlers).
+import type { TransactionFormData } from "@/lib/finance/transaction-form";
 import type { CategoryKind, TransactionKind } from "@/lib/finance/constants";
 import type { MonthSummary } from "@/lib/finance/ledger";
 import type { MonthKey } from "@/lib/finance/month";
@@ -45,3 +46,13 @@ export type OverviewData = {
   recent: Section<TransactionListItem[] | null>;
   trend: Section<TrendPoint[]>;
 };
+
+// ---- Transactions (GET /finance/transactions, /transactions/form-data) ----
+export type TransactionRow = TransactionListItem & {
+  accountId: string; toAccountId: string | null; categoryId: string | null; subcategoryId: string | null;
+  subcategoryName: string | null; imported: boolean; recurring: boolean;
+};
+export type TransactionTotals = { count: number; incomeMinor: number; spentMinor: number };
+export type TransactionsPage = { rows: TransactionRow[]; nextCursor: string | null; totals?: TransactionTotals };
+export type FormData = TransactionFormData;
+export type DeleteResult = { count: number; totalMinor: number; undoToken: string };
