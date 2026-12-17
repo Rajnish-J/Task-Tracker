@@ -8,6 +8,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -259,6 +260,21 @@ export const userPreferences = pgTable("UserPreference", {
   data: jsonb("data").$type<Record<string, unknown>>().notNull().default({}),
   updatedAt: timestamp("updatedAt", { mode: "date" }).notNull().defaultNow(),
 });
+
+// One random data key per owner (user or team), wrapped by the master key
+// (AND-SEC-01). ownerId has no foreign key: it points at a user or a team, and
+// the row is removed explicitly when the owner is deleted (crypto-shred).
+export const dataKeys = pgTable(
+  "DataKey",
+  {
+    ownerType: text("ownerType", { enum: ["user", "team"] }).notNull(),
+    ownerId: text("ownerId").notNull(),
+    wrappedKey: text("wrappedKey").notNull(),
+    kekVersion: integer("kekVersion").notNull(),
+    createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.ownerType, t.ownerId] })],
+);
 
 export const notifications = pgTable(
   "Notification",
