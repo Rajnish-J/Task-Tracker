@@ -1,14 +1,12 @@
 "use server";
 
-import { createHash } from "node:crypto";
-
 import { revalidatePath } from "next/cache";
 import { redirect, unstable_rethrow } from "next/navigation";
 
 import { getHealthUserId } from "@/lib/health/session";
 import { checkActivityConsistency, describeActivity } from "@/lib/health/activity";
 import { pickTargets, type HealthTargets } from "@/lib/health/calculations";
-import { HEALTH_LIMITS, type FoodImportFormat, type Sex } from "@/lib/health/constants";
+import { type Sex } from "@/lib/health/constants";
 import { getFoodDetail, getHealthProfile, getLastMealOfType, type FoodDetail } from "@/lib/health/data";
 import {
   toActionFailure,
@@ -17,16 +15,16 @@ import {
   type HealthActionFailure,
 } from "@/lib/health/errors";
 import {
-  detectFoodImportFormat,
-  parseFoodImport,
-  type FoodImportSummary,
-  type ImportIssue,
-  type SourceUnitHints,
-} from "@/lib/health/food-import";
+  buildImportPreview,
+  importHash,
+  parseImport,
+  readImportFields,
+  type FoodImportPreview,
+  type ImportInput,
+} from "@/lib/health/food-import-form";
 import { importFoodRows, type FoodImportReport } from "@/lib/health/food-import-service";
 import type { MealForEdit } from "@/lib/health/nutrition";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
-import { MASS_UNIT_VALUES, NUTRIENT_KEYS, NUTRIENTS, type MassUnit } from "@/lib/health/nutrients";
 import {
   addActivityCore,
   addWaterCore,
@@ -335,116 +333,22 @@ export async function deleteCustomFood(foodItemId: string): Promise<HealthAction
 // and checks it against the preview's hash, so it writes exactly the rows
 // that were previewed. In-app imports update the shared global catalog.
 
-const PREVIEW_ROWS = 25;
-const PREVIEW_ISSUES = 50;
+export type { FoodImportPreview, FoodImportPreviewRow } from "@/lib/health/food-import-form";
 
-export type FoodImportPreviewRow = {
-  row: number;
-  name: string;
-  brand: string | null;
-  category: string;
-  baseUnit: string;
-  calories: number;
-  proteinG: number;
-  carbsG: number;
-  fatG: number;
-  status: "ok" | "warning";
-};
-
-export type FoodImportPreview = {
-  format: FoodImportFormat;
-  fileName: string;
-  summary: FoodImportSummary;
-  rows: FoodImportPreviewRow[];
-  errors: ImportIssue[];
-  warnings: ImportIssue[];
-  payloadHash: string;
-};
-
-type ImportInput = {
-  payload: string;
-  fileName: string;
-  format: FoodImportFormat;
-  defaultSource: string | null;
-  hints: SourceUnitHints;
-};
-
-function readImportForm(formData: FormData): ImportInput | HealthActionResult<never> {
-  const payload = formData.get("payload");
-  if (typeof payload !== "string" || payload.trim() === "") {
-    return invalid({ payload: "Choose a file or paste some data." }, "There's nothing to import.");
+// Reads the import form; a bad form becomes a failure result like any other.
+function readImportForm(formData: FormData): ImportInput | HealthActionFailure {
+  try {
+    return readImportFields((name) => formData.get(name));
+  } catch (error) {
+    return fromMutationError(error);
   }
-  const maxBytes = HEALTH_LIMITS.food.importMaxBytesApp;
-  if (new TextEncoder().encode(payload).length > maxBytes) {
-    return invalid({ payload: "The data is larger than 2 MB. Split it, or use the import script." }, "The file is too large.");
-  }
-  const rawName = formData.get("fileName");
-  const fileName = (typeof rawName === "string" && rawName.trim() ? rawName.trim() : "pasted data").slice(0, 200);
-  const rawFormat = formData.get("format");
-  const format: FoodImportFormat =
-    rawFormat === "csv" || rawFormat === "json" ? rawFormat : detectFoodImportFormat(fileName, payload);
-  const rawSource = formData.get("defaultSource");
-  const defaultSource =
-    typeof rawSource === "string" && rawSource.trim() ? rawSource.trim().slice(0, HEALTH_LIMITS.food.sourceMaxLength) : null;
-
-  const hints: SourceUnitHints = {};
-  for (const key of NUTRIENT_KEYS) {
-    if (!NUTRIENTS[key].micro) continue;
-    const value = formData.get(`unit_${key}`);
-    if (typeof value === "string" && (MASS_UNIT_VALUES as readonly string[]).includes(value)) {
-      hints[key] = value as MassUnit;
-    }
-  }
-  return { payload, fileName, format, defaultSource, hints };
-}
-
-// A missing unit hint means the stored unit, so the hash treats them alike:
-// the screen filling in defaults after a preview doesn't invalidate it.
-function importHash(input: ImportInput): string {
-  const hints = NUTRIENT_KEYS.map((key) => input.hints[key] ?? NUTRIENTS[key].unit).join(",");
-  return createHash("sha256")
-    .update(`${input.format}\n${input.defaultSource ?? ""}\n${hints}\n${input.payload}`)
-    .digest("hex");
-}
-
-function parseImport(input: ImportInput) {
-  return parseFoodImport(input.payload, input.format, {
-    sourceUnitHints: input.hints,
-    defaultSource: input.defaultSource,
-    maxBytes: HEALTH_LIMITS.food.importMaxBytesApp,
-  });
 }
 
 export async function previewFoodImport(formData: FormData): Promise<HealthActionResult<FoodImportPreview>> {
   await getHealthUserId();
   const input = readImportForm(formData);
   if ("ok" in input) return input;
-
-  const parsed = parseImport(input);
-  const warningRows = new Set(parsed.warnings.map((warning) => warning.row));
-  return {
-    ok: true,
-    data: {
-      format: input.format,
-      fileName: input.fileName,
-      summary: parsed.summary,
-      rows: parsed.rows.slice(0, PREVIEW_ROWS).map((row) => ({
-        row: row.row,
-        name: row.name,
-        brand: row.brand,
-        category: row.category,
-        baseUnit: row.baseUnit,
-        calories: row.calories,
-        proteinG: row.proteinG,
-        carbsG: row.carbsG,
-        fatG: row.fatG,
-        status: warningRows.has(row.row) ? "warning" : "ok",
-      })),
-      errors: parsed.errors.slice(0, PREVIEW_ISSUES),
-      warnings: parsed.warnings.slice(0, PREVIEW_ISSUES),
-      payloadHash: importHash(input),
-    },
-  };
+  return { ok: true, data: buildImportPreview(input) };
 }
 
 export async function commitFoodImport(formData: FormData): Promise<HealthActionResult<FoodImportReport>> {

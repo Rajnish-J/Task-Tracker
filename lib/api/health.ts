@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+import { HEALTH_LIMITS } from "@/lib/health/constants";
+import { HealthValidationError } from "@/lib/health/errors";
+import { type ImportInput, readImportFields } from "@/lib/health/food-import-form";
 import { checkActivityConsistency } from "@/lib/health/activity";
 import { addDaysIso, isValidTimeZone, todayIso } from "@/lib/health/dates";
 import { type ActivityLogValues, isoDateSchema, parseFoodForm } from "@/lib/health/validation";
@@ -64,4 +67,31 @@ export function activityWarnings(values: ActivityLogValues): string[] {
     durationMin: values.durationMin ?? null,
     distanceKm: values.distanceKm ?? null,
   }).warnings;
+}
+
+
+// The import's multipart request is capped like the web's (2 MB of data) plus
+// room for the other fields.
+export const IMPORT_MAX_REQUEST_BYTES = HEALTH_LIMITS.food.importMaxBytesApp + 64 * 1024;
+
+// Fields: `file` (a CSV or JSON upload) or `payload` (pasted text), and
+// optionally `fileName`, `format`, `defaultSource` and `unit_<nutrient>` hints.
+// The file's name and text fill `fileName` and `payload` when those are absent.
+export async function readImportForm(form: FormData | undefined): Promise<ImportInput> {
+  if (!form) throw new HealthValidationError("invalid", "Send the import as multipart form data.");
+  const file = form.get("file");
+  let uploaded: string | null = null;
+  if (file instanceof File) {
+    if (file.size > HEALTH_LIMITS.food.importMaxBytesApp) {
+      throw new HealthValidationError("invalid", "The file is too large.", {
+        file: "The data is larger than 2 MB. Split it, or use the import script.",
+      });
+    }
+    uploaded = await file.text();
+  }
+  return readImportFields((name) => {
+    if (name === "payload" && uploaded !== null) return uploaded;
+    if (name === "fileName" && file instanceof File && !form.get("fileName")) return file.name;
+    return form.get(name);
+  });
 }
