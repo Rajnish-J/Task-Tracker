@@ -63,6 +63,9 @@
     ],
     "setupFiles": [
       "<rootDir>/jest.setup.ts"
+    ],
+    "modulePaths": [
+      "<rootDir>/node_modules"
     ]
   }
 }
