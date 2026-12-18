@@ -8,8 +8,8 @@ import type { PreferencesPatch } from "@/lib/preferences";
 // row is ever touched: the id comes from the session, never from the patch.
 //
 // The merge happens in the database, key by key, so two devices changing
-// different settings never overwrite each other. `taskDefaults` and `chat` are
-// objects, so they merge one level deep: a plain `data || patch` would replace
+// different settings never overwrite each other. `taskDefaults`, `chat` and
+// `reminders` are objects, so they merge one level deep: a plain `data || patch` would replace
 // the whole nested object.
 export async function mergePreferences(userId: string, input: PreferencesPatch): Promise<void> {
   const patch: PreferencesPatch = { ...input };
@@ -33,10 +33,11 @@ export async function mergePreferences(userId: string, input: PreferencesPatch):
     .onConflictDoUpdate({
       target: userPreferences.userId,
       set: {
-        data: sql`(coalesce(${userPreferences.data}, '{}'::jsonb) || (${json}::jsonb - 'taskDefaults' - 'chat'))
+        data: sql`(coalesce(${userPreferences.data}, '{}'::jsonb) || (${json}::jsonb - 'taskDefaults' - 'chat' - 'reminders'))
           || jsonb_build_object(
             'taskDefaults', coalesce(${userPreferences.data}->'taskDefaults', '{}'::jsonb) || coalesce((${json}::jsonb)->'taskDefaults', '{}'::jsonb),
-            'chat', coalesce(${userPreferences.data}->'chat', '{}'::jsonb) || coalesce((${json}::jsonb)->'chat', '{}'::jsonb)
+            'chat', coalesce(${userPreferences.data}->'chat', '{}'::jsonb) || coalesce((${json}::jsonb)->'chat', '{}'::jsonb),
+            'reminders', coalesce(${userPreferences.data}->'reminders', '{}'::jsonb) || coalesce((${json}::jsonb)->'reminders', '{}'::jsonb)
           )`,
         updatedAt: new Date(),
       },

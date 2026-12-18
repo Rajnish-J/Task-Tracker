@@ -17,12 +17,30 @@ export type ThemePreference = (typeof THEME_VALUES)[number];
 
 const FONT_VALUES = FONT_OPTIONS.map((option) => option.value) as [string, ...string[]];
 
+// On-device reminders in the Android app (Android spec 14). Times are HH:mm, local.
+const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:mm.");
+const reminderShapes = {
+  tasks: z.object({ enabled: z.boolean(), time: clock }).strict(),
+  payments: z.object({ enabled: z.boolean(), time: clock }).strict(),
+  water: z.object({ enabled: z.boolean(), start: clock, end: clock, everyHours: z.number().int().min(1).max(6) }).strict(),
+  quiet: z.object({ enabled: z.boolean(), start: clock, end: clock }).strict(),
+};
+export type ReminderSettings = { [K in keyof typeof reminderShapes]: z.infer<(typeof reminderShapes)[K]> };
+
+export const DEFAULT_REMINDERS: ReminderSettings = {
+  tasks: { enabled: true, time: "09:00" },
+  payments: { enabled: true, time: "09:00" },
+  water: { enabled: false, start: "09:00", end: "21:00", everyHours: 2 },
+  quiet: { enabled: false, start: "22:00", end: "07:00" },
+};
+
 export type Preferences = {
   theme: ThemePreference;
   font: string;
   weekStartsOn: 0 | 1;
   taskDefaults: { priority: string; tagId: string | null };
   chat: { model: string; disabledTools: string[]; autoSelect: boolean };
+  reminders: ReminderSettings;
 };
 
 export const DEFAULT_PREFERENCES: Preferences = {
@@ -31,6 +49,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   weekStartsOn: 1,
   taskDefaults: { priority: "MEDIUM", tagId: null },
   chat: { model: DEFAULT_MODEL_ID, disabledTools: [], autoSelect: true },
+  reminders: DEFAULT_REMINDERS,
 };
 
 // A change to send: any subset of the keys, one level of nesting.
@@ -54,6 +73,8 @@ export const preferencesPatchSchema = z
       })
       .partial()
       .strict(),
+    // Each kind is sent whole; only the kinds are optional.
+    reminders: z.object(reminderShapes).partial().strict(),
   })
   .partial()
   .strict();
@@ -89,6 +110,11 @@ export function resolvePreferences(data: unknown): Preferences {
     result.chat.disabledTools = cleanTools(chat.disabledTools.filter((name): name is string => typeof name === "string"));
   }
   if (typeof chat.autoSelect === "boolean") result.chat.autoSelect = chat.autoSelect;
+  const reminders = (stored.reminders ?? {}) as Record<string, unknown>;
+  for (const key of Object.keys(reminderShapes) as (keyof ReminderSettings)[]) {
+    const parsed = reminderShapes[key].safeParse(reminders[key]);
+    if (parsed.success) result.reminders = { ...result.reminders, [key]: parsed.data };
+  }
   return result;
 }
 
@@ -106,6 +132,7 @@ export function applyPatch(current: Preferences, patch: PreferencesPatch): Prefe
       ...patch.chat,
       disabledTools: patch.chat?.disabledTools ? cleanTools(patch.chat.disabledTools) : current.chat.disabledTools,
     },
+    reminders: { ...current.reminders, ...patch.reminders },
   };
 }
 
@@ -116,6 +143,7 @@ export function mergePatches(first: PreferencesPatch, second: PreferencesPatch):
     ...second,
     ...(first.taskDefaults || second.taskDefaults ? { taskDefaults: { ...first.taskDefaults, ...second.taskDefaults } } : {}),
     ...(first.chat || second.chat ? { chat: { ...first.chat, ...second.chat } } : {}),
+    ...(first.reminders || second.reminders ? { reminders: { ...first.reminders, ...second.reminders } } : {}),
   };
 }
 

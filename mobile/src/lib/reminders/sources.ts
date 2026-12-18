@@ -1,3 +1,6 @@
+import { DEFAULT_REMINDERS, type Preferences, type ReminderSettings } from "@/lib/preferences";
+import { apiGet } from "~/lib/api/client";
+
 import type { QuietHours, Reminder, ReminderKind } from "./plan";
 
 // One kind of reminder: reads what it needs from the API and lists what should
@@ -6,6 +9,11 @@ export type Source = { kind: ReminderKind; load: (now: Date) => Promise<Reminder
 
 export type Plan = { quiet: QuietHours; sources: Source[] };
 
+// Each kind's source, built from the user's settings.
+const sourcesFor = (_settings: ReminderSettings): Source[] => [];
+
 export async function loadPlan(): Promise<Plan> {
-  return { quiet: { enabled: false, start: "22:00", end: "07:00" }, sources: [] };
+  // A server from before spec 14 sends no reminder settings.
+  const settings = (await apiGet<Preferences>("/preferences")).reminders ?? DEFAULT_REMINDERS;
+  return { quiet: settings.quiet, sources: sourcesFor(settings) };
 }

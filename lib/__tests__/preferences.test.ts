@@ -134,3 +134,21 @@ describe("readLegacyPreferences", () => {
     ).toEqual({});
   });
 });
+
+describe("reminder preferences", () => {
+  it("defaults, keeps good kinds and ignores a bad one", () => {
+    const { reminders } = resolvePreferences({ reminders: { water: { enabled: true, start: "08:00", end: "20:00", everyHours: 3 }, tasks: { enabled: true, time: "9" } } });
+    expect(reminders.water.everyHours).toBe(3);
+    expect(reminders.tasks).toEqual({ enabled: true, time: "09:00" });
+    expect(reminders.quiet.enabled).toBe(false);
+  });
+
+  it("patches one kind without touching the others", () => {
+    const patch = { reminders: { tasks: { enabled: false, time: "10:00" } } };
+    expect(preferencesPatchSchema.safeParse(patch).success).toBe(true);
+    const next = applyPatch(resolvePreferences(null), patch);
+    expect(next.reminders.tasks.enabled).toBe(false);
+    expect(next.reminders.payments.enabled).toBe(true);
+    expect(mergePatches(patch, { reminders: { quiet: next.reminders.quiet } }).reminders).toHaveProperty("tasks");
+  });
+});
