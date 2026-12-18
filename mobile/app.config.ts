@@ -1,5 +1,7 @@
 import type { ExpoConfig } from "expo/config";
 
+import { version } from "./package.json";
+
 // API base URL per environment (Android spec 7, AND-APP-01):
 //   development -> the dev machine on the LAN (set API_URL, or it falls back to the emulator's host alias)
 //   preview / production -> the Vercel deployment (set API_URL in the EAS profile)
@@ -10,7 +12,8 @@ const apiUrl =
 const config: ExpoConfig = {
   name: "Task Tracker",
   slug: "task-tracker",
-  version: "0.1.0",
+  // The one place to bump it is package.json (docs/release.md).
+  version,
   orientation: "portrait",
   icon: "./assets/images/icon.png",
   scheme: "tasktracker",
@@ -18,7 +21,7 @@ const config: ExpoConfig = {
   android: {
     package: "com.rajnishj.tasktracker",
     adaptiveIcon: {
-      backgroundColor: "#E6F4FE",
+      backgroundColor: "#171717",
       foregroundImage: "./assets/images/android-icon-foreground.png",
       backgroundImage: "./assets/images/android-icon-background.png",
       monochromeImage: "./assets/images/android-icon-monochrome.png",
@@ -31,7 +34,7 @@ const config: ExpoConfig = {
     "expo-sharing",
     ["expo-notifications", { icon: "./assets/images/android-icon-monochrome.png" }],
     "@react-native-community/datetimepicker",
-    ["expo-splash-screen", { backgroundColor: "#208AEF", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
+    ["expo-splash-screen", { backgroundColor: "#171717", image: "./assets/images/splash-icon.png", imageWidth: 96 }],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },
   extra: { apiUrl, appEnv: profile },
