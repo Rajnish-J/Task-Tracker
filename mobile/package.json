@@ -57,6 +57,7 @@
     "dev-client": "expo start --dev-client",
     "build:dev": "eas build -p android --profile development",
     "build:preview": "eas build -p android --profile preview",
+    "build:production": "eas build -p android --profile production",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "jest"

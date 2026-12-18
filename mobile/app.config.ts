@@ -7,7 +7,11 @@ import { version } from "./package.json";
 //   preview / production -> the Vercel deployment (set API_URL in the EAS profile)
 const profile = process.env.APP_ENV ?? "development";
 const apiUrl =
-  process.env.API_URL ?? (profile === "development" ? "http://10.0.2.2:3000" : "https://task-tracker.vercel.app");
+  process.env.API_URL ?? (profile === "development" ? "http://10.0.2.2:3000" : "https://task-tracker-gray-mu.vercel.app");
+
+// Printed by `eas init`. It is not a secret: paste it here, so both this machine and
+// the EAS build servers see it (EAS cannot write it into a .ts config itself).
+const easProjectId = process.env.EAS_PROJECT_ID ?? "";
 
 const config: ExpoConfig = {
   name: "Task Tracker",
@@ -37,7 +41,7 @@ const config: ExpoConfig = {
     ["expo-splash-screen", { backgroundColor: "#171717", image: "./assets/images/splash-icon.png", imageWidth: 96 }],
   ],
   experiments: { typedRoutes: true, reactCompiler: true },
-  extra: { apiUrl, appEnv: profile },
+  extra: { apiUrl, appEnv: profile, ...(easProjectId && { eas: { projectId: easProjectId } }) },
 };
 
 export default config;
