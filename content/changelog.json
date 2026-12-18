@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.22.0",
+    "date": "2026-12-18",
+    "badge": "New",
+    "title": "Merge pull request #384 from Rajnish-J/feat/android-app",
+    "commit": "98b1999"
+  },
+  {
     "version": "0.21.0",
     "date": "2026-12-16",
     "badge": "New",
