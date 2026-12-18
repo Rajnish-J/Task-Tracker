@@ -11,7 +11,7 @@ const apiUrl =
 
 // Printed by `eas init`. It is not a secret: paste it here, so both this machine and
 // the EAS build servers see it (EAS cannot write it into a .ts config itself).
-const easProjectId = process.env.EAS_PROJECT_ID ?? "";
+const easProjectId = process.env.EAS_PROJECT_ID ?? "c1f93f11-6c39-47cb-8122-d11a9103a698";
 
 const config: ExpoConfig = {
   name: "Task Tracker",
