@@ -33,7 +33,7 @@ for (const migration of MIGRATIONS) {
   );
 }
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const pool = new Pool({ connectionString: process.env.DATABASE_URL_ADMIN ?? process.env.DATABASE_URL });
 try {
   for (const statement of statements) {
     const label = statement.split("\n")[0];

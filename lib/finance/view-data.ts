@@ -10,14 +10,15 @@ import { unstable_rethrow } from "next/navigation";
 
 import { topBudgetsByUse, type ResolvedBudget } from "@/lib/finance/budgets";
 import {
-  getBudgets,
-  getDueRecurring,
-  getFinanceAccounts,
-  getLedgerStart,
-  getMonthSummary,
-  getRecentTransactions,
-  getVisibleLedger,
+  getFinanceAccountsForUser,
+  getLedgerStartForUser,
+  getMonthSummaryForUser,
+  getVisibleLedgerForUser,
+  loadBudgets as loadUserBudgets,
+  loadDueRecurring,
+  loadRecentTransactions,
 } from "@/lib/finance/data";
+import { getFinanceUserId } from "@/lib/finance/session";
 import type { MonthSummary } from "@/lib/finance/ledger";
 import { currentMonth, type MonthKey } from "@/lib/finance/month";
 import {
@@ -78,35 +79,42 @@ export type OverviewBudgets = {
   count: number;
 };
 
-async function loadHero(month: MonthKey, today: string): Promise<OverviewHero | null> {
-  const summaries = await getMonthSummary(month, today);
+async function loadHero(userId: string, month: MonthKey, today: string): Promise<OverviewHero | null> {
+  const summaries = await getMonthSummaryForUser(userId, month, today);
   if (!summaries) return null;
   return { summary: summaries.total, ...adjacentMonths(month) };
 }
 
 // Shares getMonthSummary with the hero (cache()d), so Σ balances = Remaining.
-async function loadAccounts(month: MonthKey, today: string): Promise<AccountStrip | null> {
-  const [accounts, summaries] = await Promise.all([getFinanceAccounts(), getMonthSummary(month, today)]);
+async function loadAccounts(userId: string, month: MonthKey, today: string): Promise<AccountStrip | null> {
+  const [accounts, summaries] = await Promise.all([
+    getFinanceAccountsForUser(userId),
+    getMonthSummaryForUser(userId, month, today),
+  ]);
   if (!summaries) return null;
   return buildAccountStrip(accounts, summaries.byAccount);
 }
 
-async function loadBudgets(month: MonthKey): Promise<OverviewBudgets> {
-  const { budgets } = await getBudgets(month);
+async function loadBudgets(userId: string, month: MonthKey): Promise<OverviewBudgets> {
+  const { budgets } = await loadUserBudgets(userId, month);
   return { top: topBudgetsByUse(budgets, 5), count: budgets.length };
 }
 
 // The 6 months ending at the selected month, from the shared ledger, clamped
 // to the start of history (earlier months simply aren't drawn).
-async function loadTrend(month: MonthKey, today: string): Promise<TrendPoint[]> {
-  const visible = await getVisibleLedger({ from: trendStart(month), to: month }, today);
+async function loadTrend(userId: string, month: MonthKey, today: string): Promise<TrendPoint[]> {
+  const visible = await getVisibleLedgerForUser(userId, { from: trendStart(month), to: month }, today);
   return visible ? toTrendPoints(visible.ledger.total) : [];
 }
 
 export async function getOverviewData(month: MonthKey, today: string): Promise<OverviewData> {
+  return getOverviewDataForUser(await getFinanceUserId(), month, today);
+}
+
+export async function getOverviewDataForUser(userId: string, month: MonthKey, today: string): Promise<OverviewData> {
   // The history start decides between the empty, before-start and normal
   // page; it is cache()d, so the widgets that also need it share the query.
-  const historyStart = await getLedgerStart();
+  const historyStart = await getLedgerStartForUser(userId);
   const state = overviewMonthState(month, historyStart);
   const base = { month, today, isCurrentMonth: month === currentMonth(today), historyStart, state };
 
@@ -116,12 +124,12 @@ export async function getOverviewData(month: MonthKey, today: string): Promise<O
   }
 
   const [hero, accounts, budgets, due, recent, trend] = await Promise.all([
-    settle("hero", () => loadHero(month, today)),
-    settle("accounts", () => loadAccounts(month, today)),
-    settle("budgets", () => loadBudgets(month)),
-    settle("due", async () => (base.isCurrentMonth ? getDueRecurring(today) : null)),
-    settle("recent", () => getRecentTransactions(month, OVERVIEW_RECENT_LIMIT)),
-    settle("trend", () => loadTrend(month, today)),
+    settle("hero", () => loadHero(userId, month, today)),
+    settle("accounts", () => loadAccounts(userId, month, today)),
+    settle("budgets", () => loadBudgets(userId, month)),
+    settle("due", async () => (base.isCurrentMonth ? loadDueRecurring(userId, today) : null)),
+    settle("recent", () => loadRecentTransactions(userId, month, OVERVIEW_RECENT_LIMIT)),
+    settle("trend", () => loadTrend(userId, month, today)),
   ]);
   return { ...base, hero, accounts, budgets, due, recent, trend };
 }

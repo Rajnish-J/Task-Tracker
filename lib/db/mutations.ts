@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, ilike, inArray, isNull } from "drizzle-orm";
+import { sealTaskText, spaceCipher, STORY, TASK } from "@/lib/security/task-tree";
 import { cache } from "react";
 import { z } from "zod";
 
@@ -9,7 +10,6 @@ import { hasPermission } from "@/lib/db/permissions";
 import {
   type Action,
   columns,
-  PRIORITY_VALUES,
   projects,
   type Resource,
   sections,
@@ -17,7 +17,22 @@ import {
   tags,
   tasks,
 } from "@/lib/db/schema";
-import { isSafeHttpUrl } from "@/lib/utils";
+import {
+  createColumnSchema,
+  createProjectSchema,
+  createSectionSchema,
+  createStoryTaskSchema,
+  createTaskSchema,
+  moveTaskSchema,
+  reorderProjectsSchema,
+  toggleStoryTaskSchema,
+  updateColumnSchema,
+  updateProjectSchema,
+  updateSectionSchema,
+  updateStoryTaskSchema,
+  updateStoryTasksBatchSchema,
+  updateTaskSchema,
+} from "@/lib/schemas/tasks";
 import { slugify } from "@/lib/utils/slugify";
 
 // ---------------------------------------------------------------------------
@@ -148,26 +163,6 @@ export async function assertTaskInProject(taskId: string, projectId: string) {
   return task;
 }
 
-// Tag fields shared by every create/edit input. Callers provide either a chosen
-// `tagId` or a new `tagName` (+ optional `tagColor`); both are optional.
-const tagFields = {
-  tagId: z.string().optional(),
-  tagName: z.string().trim().max(40).optional(),
-  tagColor: z.string().optional(),
-};
-
-// A reference link (docs, video, etc.) on a task or story task. Only http(s)
-// is accepted — the value is later rendered as a real <a href>, so anything
-// else (javascript:, data:, ...) is a stored-XSS risk in a shared workspace.
-const referenceUrlField = z
-  .string()
-  .trim()
-  .max(2048)
-  .optional()
-  .refine((value) => !value || isSafeHttpUrl(value), {
-    message: "Reference link must be a valid http:// or https:// URL",
-  });
-
 // Resolve the single tag for an item: use the chosen id, else find-or-create by
 // name (case-insensitive), else leave it untagged. Tag rows live independently
 // of the item so this runs outside the item's transaction.
@@ -241,124 +236,22 @@ export async function deleteTagCore(tagId: string, space: MutationSpace) {
 // tools — cores parse their own input.
 // ---------------------------------------------------------------------------
 
-export const createProjectSchema = z.object({
-  name: z.string().trim().min(2).max(80),
-  description: z.string().trim().max(240).optional(),
-  sectionId: z.string().optional(),
-  dueDate: z.string().optional(),
-  ...tagFields,
-});
-
-export const updateProjectSchema = z.object({
-  projectId: z.string().min(1),
-  name: z.string().trim().min(2).max(80),
-  description: z.string().trim().max(240).optional(),
-  sectionId: z.string().optional(),
-  dueDate: z.string().optional(),
-  ...tagFields,
-});
-
-export const createColumnSchema = z.object({
-  projectId: z.string().min(1),
-  name: z.string().trim().min(2).max(40),
-  color: z.enum(COLUMN_COLOR_OPTIONS).optional(),
-});
-
-export const updateColumnSchema = z.object({
-  projectId: z.string().min(1),
-  columnId: z.string().min(1),
-  name: z.string().trim().min(2).max(40),
-  color: z.enum(COLUMN_COLOR_OPTIONS),
-});
-
-export const createTaskSchema = z.object({
-  projectId: z.string().min(1),
-  columnId: z.string().min(1),
-  title: z.string().trim().min(2).max(120),
-  shortDescription: z.string().trim().max(160).optional(),
-  description: z.string().trim().max(600).optional(),
-  notes: z.string().trim().max(1200).optional(),
-  referenceUrl: referenceUrlField,
-  priority: z.enum(PRIORITY_VALUES),
-  dueDate: z.string().optional(),
-  ...tagFields,
-});
-
-export const updateTaskSchema = z.object({
-  projectId: z.string().min(1),
-  taskId: z.string().min(1),
-  title: z.string().trim().min(2).max(120),
-  shortDescription: z.string().trim().max(160).optional(),
-  description: z.string().trim().max(600).optional(),
-  notes: z.string().trim().max(1200).optional(),
-  referenceUrl: referenceUrlField,
-  priority: z.enum(PRIORITY_VALUES),
-  columnId: z.string().min(1),
-  dueDate: z.string().optional(),
-  ...tagFields,
-});
-
-export const moveTaskSchema = z.object({
-  projectId: z.string().min(1),
-  taskId: z.string().min(1),
-  toColumnId: z.string().min(1),
-  toIndex: z.number().int().min(0),
-});
-
-export const reorderProjectsSchema = z.object({
-  orderedIds: z.array(z.string().min(1)).min(1),
-});
-
-export const createSectionSchema = z.object({
-  name: z.string().trim().min(2).max(80),
-  description: z.string().trim().max(240).optional(),
-  parentId: z.string().optional(),
-  ...tagFields,
-});
-
-export const updateSectionSchema = z.object({
-  sectionId: z.string().min(1),
-  name: z.string().trim().min(2).max(80),
-  description: z.string().trim().max(240).optional(),
-  parentId: z.string().optional(),
-  ...tagFields,
-});
-
-export const createStoryTaskSchema = z.object({
-  projectId: z.string().min(1),
-  taskId: z.string().min(1),
-  title: z.string().trim().min(2).max(120),
-  description: z.string().trim().max(600).optional(),
-  referenceUrl: referenceUrlField,
-  priority: z.enum(PRIORITY_VALUES),
-  dueDate: z.string().optional(),
-  ...tagFields,
-});
-
-export const updateStoryTaskSchema = z.object({
-  projectId: z.string().min(1),
-  taskId: z.string().min(1),
-  storyTaskId: z.string().min(1),
-  title: z.string().trim().min(2).max(120),
-  description: z.string().trim().max(600).optional(),
-  referenceUrl: referenceUrlField,
-  priority: z.enum(PRIORITY_VALUES),
-  dueDate: z.string().optional(),
-  ...tagFields,
-});
-
-export const updateStoryTasksBatchSchema = z.object({
-  projectId: z.string().min(1),
-  taskId: z.string().min(1),
-  items: z.array(updateStoryTaskSchema.omit({ projectId: true, taskId: true })).min(1),
-});
-
-export const toggleStoryTaskSchema = z.object({
-  projectId: z.string().min(1),
-  taskId: z.string().min(1),
-  storyTaskId: z.string().min(1),
-  isDone: z.boolean(),
-});
+export {
+  createColumnSchema,
+  createProjectSchema,
+  createSectionSchema,
+  createStoryTaskSchema,
+  createTaskSchema,
+  moveTaskSchema,
+  reorderProjectsSchema,
+  toggleStoryTaskSchema,
+  updateColumnSchema,
+  updateProjectSchema,
+  updateSectionSchema,
+  updateStoryTaskSchema,
+  updateStoryTasksBatchSchema,
+  updateTaskSchema,
+} from "@/lib/schemas/tasks";
 
 // Large offset used to temporarily park positions out of the way so that
 // reordering within a column never trips the (columnId, position) unique
@@ -690,12 +583,17 @@ export async function createTaskCore(
     .orderBy(desc(tasks.position))
     .limit(1);
 
+  const sealedText = sealTaskText(await spaceCipher(space), TASK, {
+    title: values.title,
+    description: values.description || null,
+  });
   const [created] = await db
     .insert(tasks)
     .values({
       title: values.title,
       shortDescription: values.shortDescription || null,
       description: values.description || null,
+      ...sealedText,
       notes: values.notes || null,
       referenceUrl: values.referenceUrl || null,
       priority: values.priority,
@@ -723,6 +621,10 @@ export async function updateTaskCore(
   const tagId = await resolveTagId(values, space);
   const movedColumn = existingTask.columnId !== values.columnId;
 
+  const sealedText = sealTaskText(await spaceCipher(space), TASK, {
+    title: values.title,
+    description: values.description || null,
+  });
   await db.transaction(async (tx) => {
     let positionUpdate: number | undefined;
 
@@ -743,6 +645,7 @@ export async function updateTaskCore(
         title: values.title,
         shortDescription: values.shortDescription || null,
         description: values.description || null,
+        ...sealedText,
         notes: values.notes || null,
         referenceUrl: values.referenceUrl || null,
         priority: values.priority,
@@ -1087,6 +990,7 @@ export async function createStoryTaskCore(
     .insert(storyTasks)
     .values({
       title: values.title,
+      ...sealTaskText(await spaceCipher(space), STORY, { title: values.title }),
       description: values.description || null,
       referenceUrl: values.referenceUrl || null,
       priority: values.priority,
@@ -1116,6 +1020,7 @@ export async function updateStoryTaskCore(
     .update(storyTasks)
     .set({
       title: values.title,
+      ...sealTaskText(await spaceCipher(space), STORY, { title: values.title }),
       description: values.description || null,
       referenceUrl: values.referenceUrl || null,
       priority: values.priority,
@@ -1139,12 +1044,14 @@ export async function updateStoryTasksBatchCore(
     values.items.map(async (item) => ({ item, tagId: await resolveTagId(item, space) })),
   );
 
+  const storyCipher = await spaceCipher(space);
   await db.transaction(async (tx) => {
     for (const { item, tagId } of resolved) {
       await tx
         .update(storyTasks)
         .set({
           title: item.title,
+          ...sealTaskText(storyCipher, STORY, { title: item.title }),
           description: item.description || null,
           referenceUrl: item.referenceUrl || null,
           priority: item.priority,

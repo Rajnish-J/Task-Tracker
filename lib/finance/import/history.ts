@@ -9,6 +9,7 @@ import { FinanceValidationError } from "@/lib/finance/errors";
 import { undoBlockedBy } from "@/lib/finance/import/undo-rules";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { lockUserLedger } from "@/lib/finance/mutations";
+import { userCipher } from "@/lib/security/cipher";
 
 export type ImportHistoryItem = {
   id: string;
@@ -30,11 +31,14 @@ export type ImportHistoryItem = {
 };
 
 export async function getImportHistory(executor: LedgerExecutor, userId: string): Promise<ImportHistoryItem[]> {
-  const batches = await executor
-    .select()
-    .from(financeImportBatches)
-    .where(eq(financeImportBatches.userId, userId))
-    .orderBy(desc(financeImportBatches.createdAt));
+  const cipher = await userCipher(userId);
+  const batches = (
+    await executor
+      .select()
+      .from(financeImportBatches)
+      .where(eq(financeImportBatches.userId, userId))
+      .orderBy(desc(financeImportBatches.createdAt))
+  ).map((b) => ({ ...b, fileName: cipher.openText("FinanceImportBatch", "fileName", b.fileNameEnc, b.fileName) ?? b.fileName }));
   if (batches.length === 0) return [];
 
   // An edit clears the fingerprint (FT-TXN-05); an adjustment never has one.
@@ -43,7 +47,7 @@ export async function getImportHistory(executor: LedgerExecutor, userId: string)
     .select({
       batchId: t.importBatchId,
       total: sql<number>`count(*)::int`,
-      edited: sql<number>`count(*) filter (where ${t.importFingerprint} is null and ${t.kind} <> 'adjustment')::int`,
+      edited: sql<number>`count(*) filter (where ${t.importFingerprint} is null and ${t.importFingerprintBlind} is null and ${t.kind} <> 'adjustment')::int`,
     })
     .from(t)
     .where(and(eq(t.userId, userId), sql`${t.importBatchId} is not null`))
@@ -108,6 +112,7 @@ export async function undoImportCore(userId: string, batchId: string): Promise<U
         adjustmentRows: financeImportBatches.adjustmentRows,
         options: financeImportBatches.options,
         fileName: financeImportBatches.fileName,
+        fileNameEnc: financeImportBatches.fileNameEnc,
       })
       .from(financeImportBatches)
       .where(eq(financeImportBatches.userId, userId));
@@ -121,7 +126,11 @@ export async function undoImportCore(userId: string, batchId: string): Promise<U
       batchId,
     );
     if (blocker) {
-      const name = all.find((b) => b.id === blocker.id)?.fileName ?? "a later import";
+      const found = all.find((b) => b.id === blocker.id);
+      const cipher = await userCipher(userId);
+      const name = found
+        ? (cipher.openText("FinanceImportBatch", "fileName", found.fileNameEnc, found.fileName) ?? found.fileName)
+        : "a later import";
       throw new FinanceValidationError(
         "invalid",
         `${name} was imported after this one and its balance checks depend on it. Undo that import first.`,
@@ -134,10 +143,15 @@ export async function undoImportCore(userId: string, batchId: string): Promise<U
       .returning({ id: financeTransactions.id });
 
     const changes = openingChangesOf(batch.options);
+    const cipher = await userCipher(userId);
     for (const change of changes) {
       await tx
         .update(financeAccounts)
-        .set({ openingBalanceMinor: change.previousBalanceMinor, openingDate: change.previousDate })
+        .set({
+          openingBalanceMinor: change.previousBalanceMinor,
+          openingBalanceMinorEnc: cipher.number("FinanceAccount", "openingBalanceMinor", change.previousBalanceMinor),
+          openingDate: change.previousDate,
+        })
         .where(and(eq(financeAccounts.id, change.accountId), eq(financeAccounts.userId, userId)));
     }
 
@@ -147,4 +161,9 @@ export async function undoImportCore(userId: string, batchId: string): Promise<U
       .where(and(eq(financeImportBatches.id, batchId), eq(financeImportBatches.userId, userId)));
     return { deleted: deleted.length, restoredOpenings: changes.length };
   });
+}
+
+// The same list for a route that already knows the user.
+export function getImportHistoryForUser(userId: string): Promise<ImportHistoryItem[]> {
+  return getImportHistory(db, userId);
 }

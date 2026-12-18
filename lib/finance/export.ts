@@ -21,6 +21,7 @@ import { getLedgerForUser, type LedgerExecutor } from "@/lib/finance/ledger-quer
 import { monthRange, type LedgerMonth } from "@/lib/finance/ledger";
 import { monthBounds, type MonthKey } from "@/lib/finance/month";
 import { TRANSACTION_KIND_VALUES, type TransactionKind } from "@/lib/finance/constants";
+import { userCipher } from "@/lib/security/cipher";
 
 export type ExportRange = {
   from: MonthKey;
@@ -48,11 +49,15 @@ export async function getExportRows(executor: LedgerExecutor, userId: string, ra
       date: t.occurredOn,
       kind: t.kind,
       account: financeAccounts.name,
+      accountEnc: financeAccounts.nameEnc,
       toAccount: toAccount.name,
+      toAccountEnc: toAccount.nameEnc,
       category: financeCategories.name,
       subcategory: subcategory.name,
       description: t.description,
+      descriptionEnc: t.descriptionEnc,
       amountMinor: t.amountMinor,
+      amountMinorEnc: t.amountMinorEnc,
     })
     .from(t)
     .innerJoin(financeAccounts, eq(financeAccounts.id, t.accountId))
@@ -61,10 +66,14 @@ export async function getExportRows(executor: LedgerExecutor, userId: string, ra
     .leftJoin(subcategory, eq(subcategory.id, t.subcategoryId))
     .where(and(...conditions))
     .orderBy(asc(t.occurredOn), sql`${t.occurredAt} asc nulls last`, asc(t.createdAt), asc(t.id));
-  return rows.map((row) => ({
+  const cipher = await userCipher(userId);
+  return rows.map(({ amountMinorEnc, descriptionEnc, accountEnc, toAccountEnc, ...row }) => ({
     ...row,
+    account: cipher.openText("FinanceAccount", "name", accountEnc, row.account) ?? row.account,
+    toAccount: row.toAccount === null ? null : (cipher.openText("FinanceAccount", "name", toAccountEnc, row.toAccount) ?? row.toAccount),
+    description: cipher.openText("FinanceTransaction", "description", descriptionEnc, row.description),
     kind: TRANSACTION_KIND_VALUES.includes(row.kind as TransactionKind) ? (row.kind as TransactionKind) : "expense",
-    amountMinor: Number(row.amountMinor),
+    amountMinor: Number(cipher.openNumber("FinanceTransaction", "amountMinor", amountMinorEnc, row.amountMinor)),
   }));
 }
 

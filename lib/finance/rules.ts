@@ -6,7 +6,7 @@
 // each one is unit tested without a database. A failure throws a
 // FinanceValidationError, the same as a schema failure.
 
-import type { CategoryKind } from "@/lib/finance/constants";
+import { FINANCE_LIMITS, type CategoryKind } from "@/lib/finance/constants";
 import { financeFieldError } from "@/lib/finance/errors";
 import { mergeRefusal, type MergeSide } from "@/lib/finance/category-merge";
 import { openingDateError } from "@/lib/finance/accounts";
@@ -116,4 +116,26 @@ export function assertOpeningDateBeforeFirstTxn(
 export function assertMergeCompatible(from: MergeSide, into: MergeSide): void {
   const refusal = mergeRefusal(from, into);
   if (refusal) throw financeFieldError("invalid", "intoId", refusal);
+}
+
+// The amount checks the database used to make (AND-SEC-03). Amounts are stored
+// encrypted, so the CHECK constraints can't see them: the cores run these
+// before every write. Amounts are integer paise.
+export type AmountSubject = "transaction" | "adjustment" | "recurring" | "budget" | "opening";
+
+export function assertAmountInRange(subject: AmountSubject, amountMinor: number, field = "amountMinor"): void {
+  const max = FINANCE_LIMITS.maxAmountMinor;
+  if (!Number.isSafeInteger(amountMinor)) {
+    throw financeFieldError("invalid", field, "Enter a whole number of paise.");
+  }
+  if (subject === "adjustment") {
+    if (amountMinor === 0) throw financeFieldError("invalid", field, "An adjustment can't be zero.");
+  } else if (subject === "opening") {
+    // May be negative (an overdrawn card) or zero.
+  } else if (amountMinor <= 0) {
+    throw financeFieldError("invalid", field, "The amount must be more than zero.");
+  }
+  if (Math.abs(amountMinor) > max) {
+    throw financeFieldError("limit", field, "The amount is above ₹1 crore.");
+  }
 }

@@ -138,9 +138,12 @@ export const financeAccounts = pgTable(
     userId: ownerUserId(),
     name: text("name").notNull(),
     nameNormalized: text("nameNormalized").notNull(),
+    nameEnc: text("nameEnc"),
+    nameBlind: text("nameBlind"),
     type: text("type").notNull().default(DEFAULT_ACCOUNT_TYPE),
     // May be negative (an overdrawn card).
     openingBalanceMinor: bigint("openingBalanceMinor", { mode: "number" }).notNull().default(0),
+    openingBalanceMinorEnc: text("openingBalanceMinorEnc"),
     // Null = from the account's first transaction.
     openingDate: date("openingDate", { mode: "string" }),
     icon: text("icon"),
@@ -152,6 +155,8 @@ export const financeAccounts = pgTable(
   },
   (table) => [
     unique("FinanceAccount_userId_nameNormalized_key").on(table.userId, table.nameNormalized),
+    // Replaces the plaintext name uniqueness once names are encrypted (AND-SEC-04).
+    unique("FinanceAccount_userId_nameBlind_key").on(table.userId, table.nameBlind),
     check("FinanceAccount_type_check", inValues(table.type, ACCOUNT_TYPE_VALUES)),
     check(
       "FinanceAccount_openingBalanceMinor_check",
@@ -235,6 +240,7 @@ export const financeImportBatches = pgTable(
     id: id(),
     userId: ownerUserId(),
     fileName: text("fileName").notNull(),
+    fileNameEnc: text("fileNameEnc"),
     format: text("format").notNull(),
     // Default account, sheets, date range.
     options: jsonb("options").$type<Record<string, unknown>>().notNull().default({}),
@@ -247,6 +253,7 @@ export const financeImportBatches = pgTable(
     errorRows: integer("errorRows").notNull().default(0),
     status: text("status").notNull().default("completed"),
     errors: jsonb("errors").$type<unknown[]>().notNull().default([]),
+    errorsEnc: text("errorsEnc"),
     createdAt: createdAt(),
     undoneAt: timestamp("undoneAt", { mode: "date" }),
   },
@@ -283,7 +290,9 @@ export const financeRecurringRules = pgTable(
       onDelete: "restrict",
     }),
     amountMinor: amountMinor(),
+    amountMinorEnc: text("amountMinorEnc"),
     description: text("description"),
+    descriptionEnc: text("descriptionEnc"),
     // 29–31 clamp to the month's last day (spec 9).
     dayOfMonth: smallint("dayOfMonth").notNull(),
     startMonth: date("startMonth", { mode: "string" }).notNull(),
@@ -352,11 +361,13 @@ export const financeTransactions = pgTable(
       onDelete: "restrict",
     }),
     amountMinor: amountMinor(),
+    amountMinorEnc: text("amountMinorEnc"),
     // The user's local calendar date.
     occurredOn: date("occurredOn", { mode: "string" }).notNull(),
     // Optional time of day (e.g. from Money Manager); only orders rows within a day.
     occurredAt: timestamp("occurredAt", { mode: "date", withTimezone: true }),
     description: text("description"),
+    descriptionEnc: text("descriptionEnc"),
     recurringRuleId: text("recurringRuleId").references(() => financeRecurringRules.id, {
       onDelete: "set null",
     }),
@@ -364,6 +375,7 @@ export const financeTransactions = pgTable(
       onDelete: "set null",
     }),
     importFingerprint: text("importFingerprint"),
+    importFingerprintBlind: text("importFingerprintBlind"),
     ...timestamps(),
   },
   (table) => [
@@ -392,6 +404,9 @@ export const financeTransactions = pgTable(
     // Undo import.
     index("FinanceTransaction_importBatchId_idx").on(table.importBatchId),
     // Re-import detection.
+    index("FinanceTransaction_userId_importFingerprintBlind_idx")
+      .on(table.userId, table.importFingerprintBlind)
+      .where(sql`${table.importFingerprintBlind} is not null`),
     index("FinanceTransaction_userId_importFingerprint_idx")
       .on(table.userId, table.importFingerprint)
       .where(sql`${table.importFingerprint} is not null`),
@@ -476,6 +491,7 @@ export const financeBudgets = pgTable(
       .references(() => financeCategories.id, { onDelete: "cascade" }),
     month: date("month", { mode: "string" }),
     amountMinor: amountMinor(),
+    amountMinorEnc: text("amountMinorEnc"),
     ...timestamps(),
   },
   (table) => [

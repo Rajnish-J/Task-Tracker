@@ -1,4 +1,5 @@
 import type { JSONSchema7 } from "@ai-sdk/provider";
+import { openTaskTree } from "@/lib/security/task-tree";
 import { asc } from "drizzle-orm";
 import { z } from "zod";
 
@@ -530,6 +531,7 @@ export async function executeTool(
                   columns: {
                     id: true,
                     title: true,
+                    titleEnc: true,
                     shortDescription: true,
                     priority: true,
                     dueDate: true,
@@ -542,6 +544,7 @@ export async function executeTool(
           },
         });
         if (!project) return fail(`Project ${projectId} not found`);
+        await openTaskTree(project, space);
         return ok({
           id: project.id,
           name: project.name,
@@ -584,6 +587,7 @@ export async function executeTool(
               columns: {
                 id: true,
                 title: true,
+                titleEnc: true,
                 description: true,
                 priority: true,
                 dueDate: true,
@@ -593,6 +597,7 @@ export async function executeTool(
           },
         });
         if (!task) return fail(`Task ${taskId} not found in project ${projectId}`);
+        await openTaskTree(task, space);
         return ok({
           id: task.id,
           title: task.title,
@@ -778,6 +783,7 @@ export async function executeTool(
             and(eq(tasks.id, taskId), eq(tasks.projectId, projectId)),
         });
         if (!current) return fail(`Task ${taskId} not found in project ${projectId}`);
+        await openTaskTree(current, space);
         await updateTaskCore(
           {
             projectId,
@@ -916,6 +922,7 @@ export async function executeTool(
             and(eq(storyTasks.id, storyTaskId), eq(storyTasks.taskId, taskId)),
         });
         if (!current) return fail(`Checklist item ${storyTaskId} not found`);
+        await openTaskTree({ storyTasks: [current] }, space);
         await updateStoryTaskCore(
           {
             projectId,

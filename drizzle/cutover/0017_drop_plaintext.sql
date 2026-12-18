@@ -1,0 +1,31 @@
+-- AND-SEC-08: NOT in the migration journal and never applied automatically.
+-- Apply with: npm run db:encrypt:cutover -- --confirm (see spec/security-key-runbook.md).
+ALTER TABLE "FinanceTransaction" DROP COLUMN IF EXISTS "amountMinor";
+ALTER TABLE "FinanceTransaction" DROP COLUMN IF EXISTS "description";
+ALTER TABLE "FinanceAccount" DROP COLUMN IF EXISTS "openingBalanceMinor";
+ALTER TABLE "FinanceAccount" DROP COLUMN IF EXISTS "name";
+ALTER TABLE "FinanceBudget" DROP COLUMN IF EXISTS "amountMinor";
+ALTER TABLE "FinanceRecurringRule" DROP COLUMN IF EXISTS "amountMinor";
+ALTER TABLE "FinanceRecurringRule" DROP COLUMN IF EXISTS "description";
+ALTER TABLE "FinanceImportBatch" DROP COLUMN IF EXISTS "fileName";
+ALTER TABLE "FinanceImportBatch" DROP COLUMN IF EXISTS "errors";
+ALTER TABLE "HealthProfile" DROP COLUMN IF EXISTS "dateOfBirth";
+ALTER TABLE "HealthProfile" DROP COLUMN IF EXISTS "heightCm";
+ALTER TABLE "HealthProfile" DROP COLUMN IF EXISTS "currentWeightKg";
+ALTER TABLE "HealthProfile" DROP COLUMN IF EXISTS "targetWeightKg";
+ALTER TABLE "BodyMetric" DROP COLUMN IF EXISTS "weightKg";
+ALTER TABLE "BodyMetric" DROP COLUMN IF EXISTS "bodyFatPct";
+ALTER TABLE "BodyMetric" DROP COLUMN IF EXISTS "waistCm";
+ALTER TABLE "BodyMetric" DROP COLUMN IF EXISTS "chestCm";
+ALTER TABLE "BodyMetric" DROP COLUMN IF EXISTS "hipCm";
+ALTER TABLE "BodyMetric" DROP COLUMN IF EXISTS "notes";
+ALTER TABLE "MealLog" DROP COLUMN IF EXISTS "notes";
+ALTER TABLE "ActivityLog" DROP COLUMN IF EXISTS "notes";
+ALTER TABLE "Task" DROP COLUMN IF EXISTS "title";
+ALTER TABLE "Task" DROP COLUMN IF EXISTS "description";
+ALTER TABLE "StoryTask" DROP COLUMN IF EXISTS "title";
+ALTER TABLE "Conversation" DROP COLUMN IF EXISTS "title";
+ALTER TABLE "ChatMessage" DROP COLUMN IF EXISTS "content";
+ALTER TABLE "ChatMessage" DROP COLUMN IF EXISTS "text";
+ALTER TABLE "FinanceAccount" DROP COLUMN IF EXISTS "nameNormalized";
+ALTER TABLE "FinanceTransaction" DROP COLUMN IF EXISTS "importFingerprint";

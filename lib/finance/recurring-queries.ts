@@ -1,7 +1,7 @@
 // SQL for recurring rules and their due items (spec 9 FT-RECUR-02, read
 // side). User-scoped and explicit about the user id, like ledger-queries.
 
-import { and, eq, gte, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, gte, inArray, isNotNull, or } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
 import {
@@ -14,6 +14,7 @@ import {
 import type { RecurringKind } from "@/lib/finance/constants";
 import type { LedgerExecutor } from "@/lib/finance/ledger-queries";
 import { toMinor } from "@/lib/finance/money";
+import { userCipher } from "@/lib/security/cipher";
 import { addMonths, currentMonth, type MonthKey } from "@/lib/finance/month";
 import { normalizeFinanceName } from "@/lib/finance/text";
 import {
@@ -62,16 +63,20 @@ export async function getRecurringRules(executor: LedgerExecutor, userId: string
       mode: r.mode,
       pausedAt: r.pausedAt,
       amountMinor: r.amountMinor,
+      amountMinorEnc: r.amountMinorEnc,
       description: r.description,
+      descriptionEnc: r.descriptionEnc,
       dayOfMonth: r.dayOfMonth,
       startMonth: r.startMonth,
       endMonth: r.endMonth,
       accountId: r.accountId,
       accountName: financeAccounts.name,
+      accountNameEnc: financeAccounts.nameEnc,
       accountArchivedAt: financeAccounts.archivedAt,
       toAccountArchivedAt: toAccount.archivedAt,
       toAccountId: r.toAccountId,
       toAccountName: toAccount.name,
+      toAccountNameEnc: toAccount.nameEnc,
       categoryId: r.categoryId,
       subcategoryId: r.subcategoryId,
       categoryName: financeCategories.name,
@@ -82,13 +87,22 @@ export async function getRecurringRules(executor: LedgerExecutor, userId: string
     .leftJoin(toAccount, eq(toAccount.id, r.toAccountId))
     .leftJoin(financeCategories, eq(financeCategories.id, r.categoryId))
     .where(eq(r.userId, userId));
-  return rows.map(({ pausedAt, accountArchivedAt, toAccountArchivedAt, ...row }) => ({
+  const cipher = await userCipher(userId);
+  return rows.map(
+    ({ pausedAt, accountArchivedAt, toAccountArchivedAt, amountMinorEnc, descriptionEnc, accountNameEnc, toAccountNameEnc, ...row }) => ({
     ...row,
+    description: cipher.openText("FinanceRecurringRule", "description", descriptionEnc, row.description),
+    accountName: cipher.openText("FinanceAccount", "name", accountNameEnc, row.accountName) ?? row.accountName,
+    toAccountName:
+      row.toAccountName === null
+        ? null
+        : (cipher.openText("FinanceAccount", "name", toAccountNameEnc, row.toAccountName) ?? row.toAccountName),
     accountArchived: accountArchivedAt !== null || toAccountArchivedAt !== null,
     kind: row.kind as RecurringKind,
     paused: pausedAt !== null,
-    amountMinor: toMinor(row.amountMinor),
-  }));
+    amountMinor: toMinor(cipher.openNumber("FinanceRecurringRule", "amountMinor", amountMinorEnc, row.amountMinor)),
+  }),
+  );
 }
 
 export async function getRecurringOccurrences(
@@ -131,7 +145,13 @@ export async function getRecurringRule(executor: LedgerExecutor, userId: string,
     .select()
     .from(r)
     .where(and(eq(r.id, ruleId), eq(r.userId, userId)));
-  return rule;
+  if (!rule) return rule;
+  const cipher = await userCipher(userId);
+  return {
+    ...rule,
+    amountMinor: toMinor(cipher.openNumber("FinanceRecurringRule", "amountMinor", rule.amountMinorEnc, rule.amountMinor)),
+    description: cipher.openText("FinanceRecurringRule", "description", rule.descriptionEnc, rule.description),
+  };
 }
 
 // A rule as the Recurring page lists it.
@@ -160,17 +180,30 @@ async function getSuggestionHistory(executor: LedgerExecutor, userId: string, si
     .select({
       kind: t.kind,
       amountMinor: t.amountMinor,
+      amountMinorEnc: t.amountMinorEnc,
       occurredOn: t.occurredOn,
       description: t.description,
+      descriptionEnc: t.descriptionEnc,
       accountId: t.accountId,
       categoryId: t.categoryId,
       subcategoryId: t.subcategoryId,
     })
     .from(t)
     .where(
-      and(eq(t.userId, userId), inArray(t.kind, ["income", "expense"]), gte(t.occurredOn, since), isNotNull(t.description)),
+      and(eq(t.userId, userId), inArray(t.kind, ["income", "expense"]), gte(t.occurredOn, since), or(isNotNull(t.description), isNotNull(t.descriptionEnc))),
     );
-  return rows.map((row) => ({ ...row, amountMinor: toMinor(row.amountMinor) }));
+  const cipher = await userCipher(userId);
+  return rows.flatMap(({ amountMinorEnc, descriptionEnc, ...row }) => {
+    const description = cipher.openText("FinanceTransaction", "description", descriptionEnc, row.description);
+    if (description === null) return [];
+    return [
+      {
+        ...row,
+        description,
+        amountMinor: toMinor(cipher.openNumber("FinanceTransaction", "amountMinor", amountMinorEnc, row.amountMinor)),
+      },
+    ];
+  });
 }
 
 // Everything the Recurring page shows, from one read of the rules and their

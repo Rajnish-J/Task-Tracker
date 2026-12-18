@@ -4,6 +4,7 @@
 // in `finally` even when a check fails.
 //
 // Run with:  npm run db:finance:import   (after npm run db:finance)
+import "./use-admin-db";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 

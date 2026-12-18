@@ -9,7 +9,20 @@ import { getSessionCookie } from "better-auth/cookies";
 // stale/expired), and pairing that with the layout's authoritative check caused
 // an infinite /login <-> / redirect loop. /login must always be reachable so the
 // authoritative server-side check in the workspace layout can take over.
+// Routes the Android app (and fetch callers) hit with `Authorization: Bearer`
+// instead of a cookie. They authenticate themselves and answer 401 JSON, so
+// the proxy must never redirect them to /login.
+const API_PATHS = [/^\/api\/v1(\/|$)/, /^\/api\/chat(\/|$)/, /^\/api\/health\/foods\/search(\/|$)/];
+
+export function isApiPath(pathname: string): boolean {
+  return API_PATHS.some((re) => re.test(pathname));
+}
+
 export function proxy(request: NextRequest) {
+  if (isApiPath(request.nextUrl.pathname)) {
+    return NextResponse.next();
+  }
+
   const sessionCookie = getSessionCookie(request);
   const { pathname } = request.nextUrl;
   const isLogin = pathname === "/login";

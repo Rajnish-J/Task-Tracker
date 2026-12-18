@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
+import { getScopedSession } from "@/lib/auth-scope";
+import { userCipher } from "@/lib/security/cipher";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import { storedToolCalls, storedToolResults } from "@/lib/ai/history";
 import { clipArgs } from "@/lib/ai/tool-catalog";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { chatMessages, conversations } from "@/lib/db/schema";
 
@@ -15,7 +16,7 @@ type RouteContext = { params: Promise<{ conversationId: string }> };
 async function findOwnedConversation(conversationId: string, uid: string) {
   return db.query.conversations.findFirst({
     where: and(eq(conversations.id, conversationId), eq(conversations.userId, uid)),
-    columns: { id: true, title: true, updatedAt: true },
+    columns: { id: true, title: true, titleEnc: true, updatedAt: true },
   });
 }
 
@@ -23,7 +24,7 @@ async function findOwnedConversation(conversationId: string, uid: string) {
 // tool results are folded away — their tool activity is derived from the
 // preceding assistant row’s tool calls instead.
 export async function GET(req: Request, context: RouteContext) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -34,16 +35,25 @@ export async function GET(req: Request, context: RouteContext) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
   }
 
-  const rows = await db
+  const stored = await db
     .select({
       id: chatMessages.id,
       role: chatMessages.role,
       content: chatMessages.content,
+      contentEnc: chatMessages.contentEnc,
       text: chatMessages.text,
+      textEnc: chatMessages.textEnc,
     })
     .from(chatMessages)
     .where(eq(chatMessages.conversationId, conversationId))
     .orderBy(asc(chatMessages.idx));
+  const cipher = await userCipher(session.user.id);
+  const rows = stored.map((row) => ({
+    id: row.id,
+    role: row.role,
+    content: cipher.openJson("ChatMessage", "content", row.contentEnc, row.content) ?? row.content,
+    text: cipher.openText("ChatMessage", "text", row.textEnc, row.text),
+  }));
 
   // Mirrors MAX_TOOL_RESULT_UI_CHARS in app/api/chat/route.ts, so a replayed
   // row shows the same amount of result text a live one did.
@@ -139,7 +149,10 @@ ${text}` : text;
   }
 
   return NextResponse.json({
-    conversation: { id: conversation.id, title: conversation.title },
+    conversation: {
+      id: conversation.id,
+      title: cipher.openText("Conversation", "title", conversation.titleEnc, conversation.title) ?? conversation.title,
+    },
     messages,
   });
 }
@@ -148,7 +161,7 @@ ${text}` : text;
 // ChatMessage_conversationId_Conversation_id_fk (ON DELETE cascade) — restored
 // by scripts/apply-chat-fks.mjs, which the live database was missing.
 export async function DELETE(req: Request, context: RouteContext) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -168,7 +181,7 @@ const renameSchema = z.object({ title: z.string().trim().min(1).max(120) });
 // Rename a conversation. Titles are auto-derived from the first message
 // (lib/ai/title.ts); this is the manual override from the sidebar row menu.
 export async function PATCH(req: Request, context: RouteContext) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -190,7 +203,11 @@ export async function PATCH(req: Request, context: RouteContext) {
   // list — set it back to what it was ($onUpdate would otherwise bump it).
   await db
     .update(conversations)
-    .set({ title, updatedAt: conversation.updatedAt })
+    .set({
+      title,
+      titleEnc: (await userCipher(session.user.id)).text("Conversation", "title", title),
+      updatedAt: conversation.updatedAt,
+    })
     .where(eq(conversations.id, conversationId));
 
   return NextResponse.json({ ok: true, title });

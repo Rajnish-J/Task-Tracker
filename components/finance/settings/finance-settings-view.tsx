@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SecuritySettings } from "@/components/settings/security-settings";
 import { usePathname, useRouter } from "next/navigation";
 import * as React from "react";
 import { ChevronRight, FileSpreadsheet, Landmark, Tags, Trash2 } from "lucide-react";
@@ -102,6 +103,10 @@ export function FinanceSettingsView({
       </TabsContent>
 
       <TabsContent value="notifications">{notificationsSlot}</TabsContent>
+
+        <TabsContent value="security">
+          <SecuritySettings />
+        </TabsContent>
 
       <TabsContent value="finance" className="space-y-6">
         <Card className="bg-card/80 backdrop-blur">

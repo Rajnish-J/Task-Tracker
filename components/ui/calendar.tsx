@@ -1,7 +1,7 @@
 "use client"
 
 import * as React from "react"
-import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from "lucide-react"
 import {
   DayPicker,
   getDefaultClassNames,
@@ -10,6 +10,7 @@ import {
 } from "react-day-picker"
 
 import { cn } from "@/lib/utils"
+import { usePickerSheet } from "@/hooks/use-picker-sheet"
 import { Button, buttonVariants } from "@/components/ui/button"
 import {
   Select,
@@ -160,9 +161,11 @@ function Calendar({
   )
 }
 
-// Month/year pickers for captionLayout="dropdown", drawn with the app's
-// Select instead of a bare native <select>. react-day-picker reads
-// event.target.value, so the change is forwarded in that shape.
+// Month/year pickers for captionLayout="dropdown". On desktop they're drawn
+// with the app's Select, and react-day-picker reads event.target.value, so the
+// change is forwarded in that shape. On phones and touch screens they're a
+// styled native <select>: the phone opens its own option list, so there's no
+// third portalled popup stacked on the picker sheet (see picker-surface.tsx).
 function CalendarDropdown({
   options = [],
   value,
@@ -170,6 +173,32 @@ function CalendarDropdown({
   disabled,
   "aria-label": ariaLabel,
 }: DropdownProps) {
+  const native = usePickerSheet()
+
+  if (native) {
+    return (
+      <span className="relative inline-flex">
+        <select
+          aria-label={ariaLabel}
+          value={value}
+          disabled={disabled}
+          onChange={onChange}
+          className="h-9 appearance-none rounded-lg border border-input bg-transparent py-1 pr-8 pl-2.5 text-sm font-medium outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-input/30 [&>option]:bg-popover [&>option]:text-popover-foreground"
+        >
+          {options.map((option) => (
+            <option key={option.value} value={option.value} disabled={option.disabled}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+        <ChevronDownIcon
+          aria-hidden
+          className="pointer-events-none absolute top-1/2 right-2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+      </span>
+    )
+  }
+
   const items = options.map((option) => ({
     label: option.label,
     value: String(option.value),

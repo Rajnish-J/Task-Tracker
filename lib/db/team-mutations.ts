@@ -18,6 +18,7 @@ import {
   teams,
   user,
 } from "@/lib/db/schema";
+import { shredOwnerKey } from "@/lib/security/shred";
 
 // ---------------------------------------------------------------------------
 // Team mutation core. Same contract as lib/db/mutations.ts: no next/cache or
@@ -26,21 +27,8 @@ import {
 // wrappers, never the security boundary.
 // ---------------------------------------------------------------------------
 
-export const createTeamSchema = z.object({
-  name: z.string().trim().min(2).max(80),
-  description: z.string().trim().max(240).optional(),
-  color: z.string().optional(),
-  icon: z.string().optional(),
-  inviteeIds: z.array(z.string().min(1)).max(50).optional(),
-});
-
-export const updateTeamSchema = z.object({
-  teamId: z.string().min(1),
-  name: z.string().trim().min(2).max(80),
-  description: z.string().trim().max(240).optional(),
-  color: z.string().optional(),
-  icon: z.string().optional(),
-});
+export { createTeamSchema, updateTeamSchema } from "@/lib/schemas/teams";
+import { createTeamSchema, updateTeamSchema } from "@/lib/schemas/teams";
 
 type Actor = { id: string; email: string; name: string };
 
@@ -204,6 +192,8 @@ export async function deleteTeamCore(teamId: string, actor: Actor) {
       actorEmail: actor.email,
     });
     await tx.delete(teams).where(eq(teams.id, teamId));
+    // Crypto-shred: the team's data key goes with it (AND-SEC-07).
+    await shredOwnerKey({ type: "team", id: teamId }, tx);
   });
 }
 

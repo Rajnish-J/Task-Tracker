@@ -145,8 +145,9 @@ describe("export route and pages", () => {
     const session = source.indexOf("getFinanceApiUserId()");
     expect(session).toBeGreaterThan(-1);
     expect(source).toMatch(/if \(!userId\) return fail\([^)]*401\)/);
-    expect(session).toBeLessThan(source.indexOf("await getLedgerAccounts("));
-    expect(session).toBeLessThan(source.indexOf("await buildFinance"));
+    // The reads live in the shared helper, which only the route's signed-in
+    // user reaches.
+    expect(session).toBeLessThan(source.indexOf("await financeExportResponse("));
   });
 
   it("the account page 404s for an unknown or foreign id, the month page for a bad month", () => {

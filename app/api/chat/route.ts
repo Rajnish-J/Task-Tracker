@@ -1,4 +1,7 @@
 import { NextResponse } from "next/server";
+import { getScopedSession } from "@/lib/auth-scope";
+import { userCipher } from "@/lib/security/cipher";
+import { CONVERSATION, MESSAGE } from "@/lib/security/task-tree";
 import { APICallError, LoadAPIKeyError } from "@ai-sdk/provider";
 import {
   RetryError,
@@ -25,7 +28,6 @@ import { deriveConversationTitle } from "@/lib/ai/title";
 import { ALL_TOOL_NAMES, clipArgs } from "@/lib/ai/tool-catalog";
 import { selectTools } from "@/lib/ai/tool-select";
 import { createToolRuntime } from "@/lib/ai/tool-set";
-import { auth } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { chatMessages, conversations } from "@/lib/db/schema";
 
@@ -91,18 +93,24 @@ async function nextIdx(conversationId: string) {
   return (last?.idx ?? -1) + 1;
 }
 
+// Messages are stored encrypted beside the plaintext columns (AND-SEC-06),
+// under the signed-in user's key.
 async function persistRow(
+  uid: string,
   conversationId: string,
   role: string,
   content: unknown,
   text: string | null,
 ) {
+  const cipher = await userCipher(uid);
   await db.insert(chatMessages).values({
     conversationId,
     idx: await nextIdx(conversationId),
     role,
     content,
+    contentEnc: cipher.json(MESSAGE, "content", content),
     text,
+    textEnc: cipher.text(MESSAGE, "text", text),
   });
 }
 
@@ -110,13 +118,18 @@ async function persistRow(
 // a user text message (a history starting with an orphaned tool result is
 // rejected), and tail-trimmed so it never ends with an assistant tool call
 // missing its result (possible if a previous stream aborted mid-loop).
-async function loadHistory(conversationId: string): Promise<ModelMessage[]> {
-  const rows = await db
-    .select({ role: chatMessages.role, content: chatMessages.content })
+async function loadHistory(uid: string, conversationId: string): Promise<ModelMessage[]> {
+  const stored = await db
+    .select({ role: chatMessages.role, content: chatMessages.content, contentEnc: chatMessages.contentEnc })
     .from(chatMessages)
     .where(eq(chatMessages.conversationId, conversationId))
     .orderBy(desc(chatMessages.idx))
     .limit(HISTORY_ROWS);
+  const cipher = await userCipher(uid);
+  const rows = stored.map((row) => ({
+    role: row.role,
+    content: cipher.openJson(MESSAGE, "content", row.contentEnc, row.content) ?? row.content,
+  }));
   rows.reverse();
 
   const messages = normalizeStoredMessages(rows);
@@ -178,7 +191,7 @@ function describeStreamError(error: unknown): string {
 }
 
 export async function POST(req: Request) {
-  const session = await auth.api.getSession({ headers: req.headers });
+  const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -223,12 +236,17 @@ export async function POST(req: Request) {
   } else {
     const [created] = await db
       .insert(conversations)
-      .values({ title: deriveConversationTitle(body.message), userId: uid })
+      .values({
+        title: deriveConversationTitle(body.message),
+        titleEnc: (await userCipher(uid)).text(CONVERSATION, "title", deriveConversationTitle(body.message)),
+        userId: uid,
+      })
       .returning({ id: conversations.id });
     conversationId = created.id;
   }
 
   await persistRow(
+    uid,
     conversationId,
     "user",
     [{ type: "text", text: body.message }],
@@ -240,7 +258,7 @@ export async function POST(req: Request) {
     .where(eq(conversations.id, conversationId));
 
   const [history, snapshot] = await Promise.all([
-    loadHistory(conversationId),
+    loadHistory(uid, conversationId),
     buildWorkspaceContext(uid),
   ]);
 
@@ -340,6 +358,7 @@ export async function POST(req: Request) {
         for (const step of steps) {
           for (const message of step.response.messages) {
             await persistRow(
+              uid,
               convId,
               message.role,
               stampDurations(message.content, toolRuntime),

@@ -5,13 +5,10 @@ import { format } from "date-fns"
 import { CalendarIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { usePickerSheet } from "@/hooks/use-picker-sheet"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
-import {
-  Popover,
-  PopoverContent,
-  PopoverTrigger,
-} from "@/components/ui/popover"
+import { PickerSurface } from "@/components/ui/picker-surface"
 
 function parseDateValue(value?: string) {
   if (!value) return undefined
@@ -72,6 +69,7 @@ function DatePicker({
     onValueChange?.(toFieldValue(next))
   }
   const [open, setOpen] = React.useState(false)
+  const asSheet = usePickerSheet()
   const minDate = parseDateValue(min)
   const maxDate = parseDateValue(max)
   const disabledDays = [
@@ -80,10 +78,13 @@ function DatePicker({
   ]
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <>
       <input type="hidden" name={name} value={toFieldValue(date)} />
-      <PopoverTrigger
-        render={
+      <PickerSurface
+        open={open}
+        onOpenChange={setOpen}
+        title={placeholder}
+        trigger={
           <Button
             id={id}
             type="button"
@@ -98,11 +99,13 @@ function DatePicker({
             )}
           />
         }
+        triggerContent={
+          <>
+            <CalendarIcon className="size-4" />
+            {date ? format(date, "PPP") : placeholder}
+          </>
+        }
       >
-        <CalendarIcon className="size-4" />
-        {date ? format(date, "PPP") : placeholder}
-      </PopoverTrigger>
-      <PopoverContent className="w-auto p-0">
         <Calendar
           mode="single"
           selected={date}
@@ -115,10 +118,12 @@ function DatePicker({
             setDate(selected)
             setOpen(false)
           }}
+          // Phones: bigger day cells, centred in the sheet.
+          className={cn(asSheet && "mx-auto [--cell-size:--spacing(10)]")}
           autoFocus
         />
-      </PopoverContent>
-    </Popover>
+      </PickerSurface>
+    </>
   )
 }
 

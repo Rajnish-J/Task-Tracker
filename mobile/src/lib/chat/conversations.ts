@@ -1,0 +1,47 @@
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+
+import type { ChatMessageView, ConversationSummary } from "@/lib/ai/chat-types";
+import { chatApi } from "~/lib/api/client";
+import { useApiMutation } from "~/lib/data/use-api-mutation";
+
+export const CONVERSATIONS_KEY = ["conversations"] as const;
+export const conversationKey = (id: string) => ["conversation", id] as const;
+
+export type Conversation = { conversation: { id: string; title: string }; messages: ChatMessageView[] };
+
+// As many as the web's /chats page shows.
+export const useConversations = () =>
+  useQuery({
+    queryKey: CONVERSATIONS_KEY,
+    queryFn: async () => (await chatApi<{ conversations: ConversationSummary[] }>("/conversations?limit=500")).conversations,
+    staleTime: 0,
+  });
+
+export const useConversation = (id: string | null) =>
+  useQuery({
+    queryKey: conversationKey(id ?? "new"),
+    queryFn: () => chatApi<Conversation>(`/conversations/${id}`),
+    enabled: !!id,
+    staleTime: 0,
+  });
+
+export function useConversationActions() {
+  const queryClient = useQueryClient();
+  const refresh = () => queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
+  const rename = useApiMutation(
+    ({ id, title }: { id: string; title: string }) => chatApi(`/conversations/${id}`, { method: "PATCH", body: { title } }),
+    {
+      onSuccess: (_, { id }) => {
+        void queryClient.invalidateQueries({ queryKey: conversationKey(id) });
+        return refresh();
+      },
+    },
+  );
+  const remove = useApiMutation((id: string) => chatApi(`/conversations/${id}`, { method: "DELETE" }), {
+    onSuccess: (_, id) => {
+      queryClient.removeQueries({ queryKey: conversationKey(id) });
+      return refresh();
+    },
+  });
+  return { rename, remove };
+}

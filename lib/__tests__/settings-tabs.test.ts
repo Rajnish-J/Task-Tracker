@@ -16,6 +16,11 @@ describe("settings tabs", () => {
     expect(parseHealthSettingsTab("nope")).toBe("general");
   });
 
+  it("both trackers have a Security tab after Notifications", () => {
+    expect(parseHealthSettingsTab("security")).toBe("security");
+    expect(parseFinanceSettingsTab("security")).toBe("security");
+  });
+
   it("Finance parses its tabs and falls back to General", () => {
     expect(parseFinanceSettingsTab("finance")).toBe("finance");
     expect(parseFinanceSettingsTab("appearance")).toBe("appearance");

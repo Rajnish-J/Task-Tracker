@@ -1,8 +1,10 @@
 import { Pool, neonConfig } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
+import { sql } from "drizzle-orm";
 import ws from "ws";
 
 import * as schema from "@/lib/db/schema";
+import { currentUserId, runAsUser, scopeStatement } from "@/lib/db/user-context";
 
 // The neon-serverless driver talks over WebSocket, which enables interactive
 // transactions (db.transaction with awaits inside). In a Node runtime there is
@@ -18,13 +20,97 @@ neonConfig.poolQueryViaFetch = true;
 
 declare global {
   var __dbPool: Pool | undefined;
+  var __dbAdminPool: Pool | undefined;
 }
 
+/* eslint-disable @typescript-eslint/no-explicit-any */
+// Pool for the restricted app role. When the request is scoped to a user
+// (lib/db/user-context.ts), every statement runs in a transaction that first
+// sets `app.user_id`, which the row-level security policies read:
+// - a plain query gets its own short transaction;
+// - an interactive transaction (db.transaction) is scoped right after BEGIN.
+// Outside any user context it behaves as a plain pool, and the policies then
+// match no rows.
+class ScopedPool extends Pool {
+  async query(...args: any[]): Promise<any> {
+    const uid = currentUserId();
+    if (!uid) return (super.query as any)(...args);
+    const client = await super.connect();
+    try {
+      await client.query(`begin; ${scopeStatement(uid)}`);
+      const result = await (client.query as any)(...args);
+      await client.query("commit");
+      return result;
+    } catch (error) {
+      try {
+        await client.query("rollback");
+      } catch {
+        // connection already gone
+      }
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async connect(...args: any[]): Promise<any> {
+    const client: any = await (super.connect as any)(...args);
+    const original = client.query.bind(client);
+    client.query = async (...qargs: any[]) => {
+      const first = qargs[0];
+      const text: string = typeof first === "string" ? first : (first?.text ?? "");
+      const result = await original(...qargs);
+      const uid = currentUserId();
+      if (uid && /^\s*begin\b/i.test(text)) {
+        await original(scopeStatement(uid));
+      }
+      return result;
+    };
+    return client;
+  }
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
 const pool =
-  global.__dbPool ?? new Pool({ connectionString: process.env.DATABASE_URL });
+  global.__dbPool ??
+  new ScopedPool({ connectionString: process.env.DATABASE_URL });
 
 if (process.env.NODE_ENV !== "production") {
   global.__dbPool = pool;
 }
 
 export const db = drizzle(pool, { schema });
+
+// Admin connection: owns the tables, bypasses row-level security. Used only
+// for better-auth's own tables (no per-user policy) and migrations/scripts.
+// Falls back to DATABASE_URL until a separate admin URL is configured.
+const adminPool =
+  global.__dbAdminPool ??
+  new Pool({
+    connectionString:
+      process.env.DATABASE_URL_ADMIN ?? process.env.DATABASE_URL,
+  });
+
+if (process.env.NODE_ENV !== "production") {
+  global.__dbAdminPool = adminPool;
+}
+
+export const adminDb = drizzle(adminPool, { schema });
+
+export type UserTx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+// Runs `fn` in a transaction with `app.user_id` set, which the row-level
+// security policies read. The setting is transaction-local (is_local = true),
+// so it never leaks across pooled connections.
+export async function withUserDb<T>(
+  uid: string,
+  fn: (tx: UserTx) => Promise<T>,
+): Promise<T> {
+  if (!uid) throw new Error("withUserDb requires a user id");
+  return runAsUser(uid, () =>
+    db.transaction(async (tx) => {
+      await tx.execute(sql.raw(scopeStatement(uid)));
+      return fn(tx);
+    }),
+  );
+}
