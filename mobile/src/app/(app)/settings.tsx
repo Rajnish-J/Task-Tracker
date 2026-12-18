@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Alert, ScrollView, Text } from "react-native";
 
 import { ChatSettings } from "~/components/chat/settings";
+import { ReminderSettingsSection } from "~/components/reminders/settings";
 import { ScreenHeader } from "~/components/screen-header";
 import { Choice, Section } from "~/components/ui/choice";
 import { Button, ErrorText, Field } from "~/components/ui/form";
@@ -79,6 +80,8 @@ export default function Settings() {
         </Section>
 
         <ChatSettings />
+
+        <ReminderSettingsSection />
 
         <Section title="Notifications">
           <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>

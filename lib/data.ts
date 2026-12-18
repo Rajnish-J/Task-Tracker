@@ -1,3 +1,4 @@
+import { statusKeyFromColumnName } from "@/lib/task-status";
 import { notFound } from "next/navigation";
 import { userCipher } from "@/lib/security/cipher";
 import { openTaskTree } from "@/lib/security/task-tree";
@@ -168,16 +169,7 @@ export async function getTaggedItems(tagId: string, space: MutationSpace) {
 
 export type TaggedItems = Awaited<ReturnType<typeof getTaggedItems>>;
 
-// Map a column name to a normalized status key. Column names are user-editable,
-// so we match the default lane names case-insensitively and fall back to "other".
-export function statusKeyFromColumnName(name: string): "todo" | "inProgress" | "review" | "done" | "other" {
-  const normalized = name.trim().toLowerCase();
-  if (normalized === "to do" || normalized === "todo" || normalized === "backlog") return "todo";
-  if (normalized === "in progress" || normalized === "doing") return "inProgress";
-  if (normalized === "review" || normalized === "in review") return "review";
-  if (normalized === "done" || normalized === "completed") return "done";
-  return "other";
-}
+export { statusKeyFromColumnName };
 
 // Tailwind classes used to color status chips/cells, keyed by normalized status.
 export const STATUS_COLORS: Record<string, string> = {

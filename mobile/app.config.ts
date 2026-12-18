@@ -29,6 +29,7 @@ const config: ExpoConfig = {
     "expo-secure-store",
     "expo-web-browser",
     "expo-sharing",
+    ["expo-notifications", { icon: "./assets/images/android-icon-monochrome.png" }],
     "@react-native-community/datetimepicker",
     ["expo-splash-screen", { backgroundColor: "#208AEF", image: "./assets/images/splash-icon.png", imageWidth: 76 }],
   ],

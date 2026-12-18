@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import type { MeResponse } from "@/lib/api/contracts";
 import { setUnauthorizedHandler } from "~/lib/api/client";
 import { wipeCache } from "~/lib/data/query-client";
+import { cancelReminders } from "~/lib/reminders/sync";
 
 import { restoreSession, signOutEverywhere } from "./actions";
 import { hydrateAuthStorage } from "./storage";
@@ -34,6 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUnauthorizedHandler(() => {
       setState({ status: "signedOut" });
       void wipeCache();
+      void cancelReminders();
     });
     void hydrateAuthStorage().then(refresh);
   }, [refresh]);
