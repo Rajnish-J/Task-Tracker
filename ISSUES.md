@@ -1513,17 +1513,17 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - Stopping a reply may not save the partial text, on the web and in the app: the server saves the assistant's messages only after the stream finishes.
 - Not yet tried on a device or against a live server.
 
-### Android Spec 14 · Local Reminders · not on GitHub yet
+### Android Spec 14 · Local Reminders · [#265](https://github.com/Rajnish-J/Task-Tracker/issues/265) · in review
 
 **Branch:** `feat/android-reminders` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** on-device reminders for due tasks, due payments and water, with no server push.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-REM-01 · Reminder engine | P0 | AND-APP-04 | ⬜ |
-| – | AND-REM-02 · Task due reminders | P0 | Reminder set for v1, AND-REM-01 | ⬜ |
-| – | AND-REM-03 · Recurring payment reminders | P0 | Reminder set for v1, AND-REM-01 | ⬜ |
-| – | AND-REM-04 · Water reminders | P1 | Reminder set for v1, AND-REM-01 | ⬜ |
-| – | AND-REM-05 · Reminder settings | P0 | Reminder set for v1, AND-TAPI-06 | ⬜ |
+| [#359](https://github.com/Rajnish-J/Task-Tracker/issues/359) | AND-REM-01 · Reminder engine | P0 | AND-APP-04 | ✅ |
+| [#360](https://github.com/Rajnish-J/Task-Tracker/issues/360) | AND-REM-02 · Task due reminders | P0 | Reminder set for v1, AND-REM-01 | ✅ |
+| [#361](https://github.com/Rajnish-J/Task-Tracker/issues/361) | AND-REM-03 · Recurring payment reminders | P0 | Reminder set for v1, AND-REM-01 | ✅ |
+| [#362](https://github.com/Rajnish-J/Task-Tracker/issues/362) | AND-REM-04 · Water reminders | P1 | Reminder set for v1, AND-REM-01 | ✅ |
+| [#363](https://github.com/Rajnish-J/Task-Tracker/issues/363) | AND-REM-05 · Reminder settings | P0 | Reminder set for v1, AND-TAPI-06 | ✅ |
 
 **Details:**
 
@@ -1547,6 +1547,13 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - **AND-REM-05**
   - **Scope:** on/off and times per reminder type, and quiet hours, stored in `UserPreference` so they follow the user to a new phone.
   - **Done when:** the settings survive a reinstall after sign-in.
+
+**Notes:**
+- Settings live under `reminders` in the preferences (no migration). The server must be deployed with this spec before they save.
+- The next 14 days are scheduled (water: 3), the soonest 100. They are rebuilt at app open, on return to the app and after each saved change, so a change made on the web or by the chat assistant applies the next time the app is opened.
+- Alarms are inexact: a reminder can arrive a few minutes late.
+- Story tasks have no reminders. Payment notifications leave out the amount (lock screen).
+- Needs a new EAS build (`expo-notifications`). Firing with the app closed, surviving a reboot and tap routing are not yet tried on a device.
 
 ### Android Spec 15 · Release & Quality · not on GitHub yet
 

@@ -62,7 +62,12 @@ export function ReminderSettingsSection() {
       {r.water.enabled ? (
         <>
           <TimeField label="Water from" value={r.water.start} onChange={(start) => set("water", { start })} />
-          <TimeField label="Water until" value={r.water.end} onChange={(end) => set("water", { end })} />
+          <TimeField
+            label="Water until"
+            value={r.water.end}
+            error={r.water.end < r.water.start ? "Pick a time after \"Water from\", or no reminder will show." : undefined}
+            onChange={(end) => set("water", { end })}
+          />
           <Choice
             label="Every"
             value={r.water.everyHours}
