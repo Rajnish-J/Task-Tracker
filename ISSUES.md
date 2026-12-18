@@ -815,6 +815,12 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - recurring payment due: 09:00 on its day, on;
   - water: every 2 hours from 09:00 to 21:00, off (opt-in);
   - no daily nudge.
+- **Decided (Spec 14):**
+  - task due: 09:00 on the due day, on. Personal and every team space (tasks have no assignee);
+  - recurring payment due: 09:00 on its day, on;
+  - water: every 2 hours from 09:00 to 21:00, off (opt-in);
+  - no daily nudge;
+  - quiet hours: off by default, 22:00 to 07:00 when turned on.
 
 ##### Android look and feel
 
