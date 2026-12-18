@@ -48,7 +48,7 @@ To undo a raise, lower or remove `MIN_APP_VERSION` and redeploy.
 curl -s https://task-tracker-gray-mu.vercel.app/api/v1/meta
 ```
 
-To try it without touching production, start the web app with both variables and point a development build at it:
+To try it without touching production, start the web app from the repository root with both variables and point a development build at it:
 
 ```bash
 MIN_APP_VERSION=99.0.0 LATEST_APK_URL=https://example.com/app.apk npm run dev
