@@ -1,6 +1,7 @@
 import { DEFAULT_REMINDERS, type Preferences, type ReminderSettings } from "@/lib/preferences";
 import { apiGet } from "~/lib/api/client";
 
+import { loadPaymentReminders } from "./payments";
 import type { QuietHours, Reminder, ReminderKind } from "./plan";
 import { loadTaskReminders } from "./tasks";
 
@@ -11,8 +12,9 @@ export type Source = { kind: ReminderKind; load: (now: Date) => Promise<Reminder
 export type Plan = { quiet: QuietHours; sources: Source[] };
 
 // Each kind's source, built from the user's settings.
-const sourcesFor = ({ tasks }: ReminderSettings): Source[] => [
+const sourcesFor = ({ tasks, payments }: ReminderSettings): Source[] => [
   { kind: "tasks", load: async () => (tasks.enabled ? loadTaskReminders(tasks.time) : []) },
+  { kind: "payments", load: async () => (payments.enabled ? loadPaymentReminders(payments.time) : []) },
 ];
 
 export async function loadPlan(): Promise<Plan> {
