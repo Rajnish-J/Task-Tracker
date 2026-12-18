@@ -1555,17 +1555,17 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - Story tasks have no reminders. Payment notifications leave out the amount (lock screen).
 - Needs a new EAS build (`expo-notifications`). Firing with the app closed, surviving a reboot and tap routing are not yet tried on a device.
 
-### Android Spec 15 · Release & Quality · not on GitHub yet
+### Android Spec 15 · Release & Quality · [#266](https://github.com/Rajnish-J/Task-Tracker/issues/266) · in review
 
 **Branch:** `feat/android-release-and-quality` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** an installable, signed APK, a tested app, and the steps to repeat both.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-REL-01 · App identity | P0 | Google OAuth client and EAS project | ⬜ |
-| – | AND-REL-02 · APK builds and signing | P0 | Google OAuth client and EAS project | ⬜ |
-| – | AND-REL-03 · Version and update process | P0 | API versioning for sideloaded APKs, AND-APP-07 | ⬜ |
-| – | AND-REL-04 · Android QA matrix | P0 | Specs 10–14 | ⬜ |
-| – | AND-REL-05 · README for the app | P0 | AND-REL-02 | ⬜ |
+| [#364](https://github.com/Rajnish-J/Task-Tracker/issues/364) | AND-REL-01 · App identity | P0 | Google OAuth client and EAS project | 🟡 Code done; not seen on a device |
+| [#365](https://github.com/Rajnish-J/Task-Tracker/issues/365) | AND-REL-02 · APK builds and signing | P0 | Google OAuth client and EAS project | 🟡 Profiles done; no APK built yet |
+| [#366](https://github.com/Rajnish-J/Task-Tracker/issues/366) | AND-REL-03 · Version and update process | P0 | API versioning for sideloaded APKs, AND-APP-07 | 🟡 Written; full release not tried |
+| [#367](https://github.com/Rajnish-J/Task-Tracker/issues/367) | AND-REL-04 · Android QA matrix | P0 | Specs 10–14 | 🟡 Matrix written; no row run |
+| [#368](https://github.com/Rajnish-J/Task-Tracker/issues/368) | AND-REL-05 · README for the app | P0 | AND-REL-02 | 🟡 Written; not followed by a new person |
 
 **Details:**
 
