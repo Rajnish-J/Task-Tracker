@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
-import type { Preferences, PreferencesPatch } from "@/lib/preferences";
+import { applyPatch, type Preferences, type PreferencesPatch } from "@/lib/preferences";
 import { apiGet, apiPatch } from "~/lib/api/client";
 import { useApiMutation } from "~/lib/data/use-api-mutation";
 import { useTheme } from "~/theme/theme";
@@ -27,11 +27,21 @@ export function useUpdatePreferences() {
   const queryClient = useQueryClient();
   const { setPreference, setFontName } = useTheme();
   return useApiMutation((patch: PreferencesPatch) => apiPatch<Preferences>("/preferences", patch), {
-    onMutate: (patch) => {
-      // Show the change at once; the server's answer replaces it.
+    // One save at a time, in the order they were made.
+    mutationKey: PREFS_KEY,
+    scope: { id: "preferences" },
+    onMutate: async (patch) => {
+      // Show the change at once, so the next one builds on it (two quick tool
+      // switches must not undo each other).
       if (patch.theme) setPreference(patch.theme);
       if (patch.font === "ubuntu" || patch.font === "poppins") setFontName(patch.font);
+      await queryClient.cancelQueries({ queryKey: PREFS_KEY });
+      queryClient.setQueryData<Preferences>(PREFS_KEY, (current) => current && applyPatch(current, patch));
     },
-    onSuccess: (prefs) => queryClient.setQueryData(PREFS_KEY, prefs),
+    // Only the last save's answer is complete; an earlier one would hide later changes.
+    onSuccess: (prefs) => {
+      if (queryClient.isMutating({ mutationKey: PREFS_KEY }) === 1) queryClient.setQueryData(PREFS_KEY, prefs);
+    },
+    onError: () => queryClient.invalidateQueries({ queryKey: PREFS_KEY }),
   });
 }

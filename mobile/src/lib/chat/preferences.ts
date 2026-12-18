@@ -6,7 +6,11 @@ export function useChatPreferences() {
   const prefs = usePreferences();
   const update = useUpdatePreferences();
   const chat = prefs.data?.chat ?? DEFAULT_PREFERENCES.chat;
-  const save = (patch: Partial<Preferences["chat"]>) => update.mutate({ chat: patch });
+  // Not before the saved settings arrive: a change built on the defaults would
+  // overwrite them.
+  const save = (patch: Partial<Preferences["chat"]>) => {
+    if (prefs.data) update.mutate({ chat: patch });
+  };
   const toggleTools = (names: string[], enabled: boolean) => {
     const off = new Set(chat.disabledTools);
     for (const name of names) {

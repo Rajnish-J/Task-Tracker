@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert, ScrollView, Text } from "react-native";
 
+import { ChatSettings } from "~/components/chat/settings";
 import { ScreenHeader } from "~/components/screen-header";
 import { Choice, Section } from "~/components/ui/choice";
 import { Button, ErrorText, Field } from "~/components/ui/form";
@@ -76,6 +77,8 @@ export default function Settings() {
             onChange={(f) => update.mutate({ font: f as "ubuntu" | "poppins" })}
           />
         </Section>
+
+        <ChatSettings />
 
         <Section title="Notifications">
           <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>
