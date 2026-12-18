@@ -3,12 +3,13 @@ import type { LucideIcon } from "lucide-react-native";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
 import { useAuth } from "~/lib/auth/auth-context";
-import { Bell, Info, Settings, Smartphone } from "~/theme/icons";
+import { Bell, Info, Settings, Smartphone, Sparkles } from "~/theme/icons";
 import { useTheme } from "~/theme/theme";
 
 export type Row = { label: string; href: Href; icon: LucideIcon };
 
 const ROWS: Row[] = [
+  { label: "AI Chat", href: "/chat", icon: Sparkles },
   { label: "Notifications", href: "/notifications", icon: Bell },
   { label: "Settings", href: "/settings", icon: Settings },
   { label: "Signed-in devices", href: "/sessions", icon: Smartphone },

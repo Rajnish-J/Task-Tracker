@@ -1479,15 +1479,15 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - Types for the finance responses are declared in `mobile/src/lib/finance/types.ts` (not imported from the server's query modules, which reach the database and `node:crypto`).
 
 
-### Android Spec 13 · AI Chat · not on GitHub yet
+### Android Spec 13 · AI Chat · [#264](https://github.com/Rajnish-J/Task-Tracker/issues/264) · in review
 
 **Branch:** `feat/android-chat` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the Groq chat assistant, with saved conversations, on a phone.
 
 | # | Sub-issue | Priority | Blocked by | Status |
 | - | --- | --- | --- | --- |
-| – | AND-CHAT-01 · Conversations | P0 | AND-TAPI-07 | ⬜ |
-| – | AND-CHAT-02 · Streaming chat | P0 | Streaming chat on React Native, AND-TAPI-07 | ⬜ |
-| – | AND-CHAT-03 · Chat settings | P1 | AND-SHELL-05 | ⬜ |
+| [#356](https://github.com/Rajnish-J/Task-Tracker/issues/356) | AND-CHAT-01 · Conversations | P0 | AND-TAPI-07 | ✅ |
+| [#357](https://github.com/Rajnish-J/Task-Tracker/issues/357) | AND-CHAT-02 · Streaming chat | P0 | Streaming chat on React Native, AND-TAPI-07 | ✅ |
+| [#358](https://github.com/Rajnish-J/Task-Tracker/issues/358) | AND-CHAT-03 · Chat settings | P1 | AND-SHELL-05 | ✅ |
 
 **Details:**
 
@@ -1500,6 +1500,12 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - **AND-CHAT-03**
   - **Scope:** the chat settings, synced through preferences.
   - **Done when:** a change made in the app shows on the web.
+
+**Notes:**
+- The stream is read with `expo/fetch` (the default of "Streaming chat on React Native").
+- `GET /api/chat/conversations` takes an optional `?limit` (up to 500) so the app's list matches the web's.
+- Stopping a reply may not save the partial text, on the web and in the app: the server saves the assistant's messages only after the stream finishes.
+- Not yet tried on a device or against a live server.
 
 ### Android Spec 14 · Local Reminders · not on GitHub yet
 

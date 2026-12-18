@@ -103,3 +103,35 @@ export async function apiText(path: string, query?: Options["query"]): Promise<s
   }
   throw new ApiError(fail?.code ?? "server_error", fail?.message ?? "Something went wrong. Try again.", fail?.fieldErrors ?? {}, res.status);
 }
+
+// The chat routes (/api/chat*) predate /api/v1: they answer with plain JSON or a
+// stream, and errors are `{ error }`. This sends the token and checks the status;
+// the caller reads the body. `fetchImpl` lets the stream use expo/fetch.
+type ChatInit = { method?: string; body?: unknown; signal?: AbortSignal };
+
+export async function chatFetch(path: string, { method = "GET", body, signal }: ChatInit = {}, fetchImpl: typeof fetch = fetch): Promise<Response> {
+  const token = await getToken();
+  const headers: Record<string, string> = { "X-Timezone": timezone() };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+
+  let res: Response;
+  try {
+    res = await fetchImpl(new URL(`/api/chat${path}`, API_URL).toString(), {
+      method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal,
+    });
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    throw new ApiError("network", "Can't reach the server. Check your connection and try again.");
+  }
+  if (res.ok) return res;
+
+  if (res.status === 401) {
+    await clearToken();
+    onUnauthorized();
+  }
+  const fail = (await res.json().catch(() => null)) as { error?: string } | null;
+  throw new ApiError("chat_error", fail?.error ?? "Something went wrong. Try again.", {}, res.status);
+}
+
+export const chatApi = async <T>(path: string, init?: ChatInit) => (await chatFetch(path, init)).json() as Promise<T>;
