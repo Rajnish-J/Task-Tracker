@@ -4,7 +4,6 @@ import * as React from "react";
 import { ArrowLeft, ArrowRight, Info, Plus, Users } from "lucide-react";
 
 import { createTeam } from "@/app/team-actions";
-import type { UserSearchResult } from "@/app/team-actions";
 import { ActionForm } from "@/components/action-form";
 import { AccentSelect } from "@/components/accent-select";
 import { IconSelect } from "@/components/icon-select";
@@ -22,6 +21,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { TEAM_COLOR_OPTIONS, TEAM_ICON_OPTIONS } from "@/lib/constants";
+import type { UserSearchResult } from "@/lib/team-data";
 
 // Two-step team creation: (1) name/description/color, (2) invite members via
 // email search — skippable, with a gentle nudge that inviting is appreciated.

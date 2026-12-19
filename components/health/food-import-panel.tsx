@@ -7,7 +7,6 @@ import { toast } from "sonner";
 import {
   commitFoodImport,
   previewFoodImport,
-  type FoodImportPreview,
   type HealthActionResult,
 } from "@/app/health-actions";
 import { HealthSection, HealthWarning } from "@/components/health/health-section";
@@ -19,6 +18,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { FOOD_CATEGORY_LABELS, HEALTH_LIMITS, type FoodCategory } from "@/lib/health/constants";
 import type { ImportIssue } from "@/lib/health/food-import";
+import type { FoodImportPreview } from "@/lib/health/food-import-form";
 import type { FoodImportReport } from "@/lib/health/food-import-service";
 import { formatGrams, formatKcal } from "@/lib/health/food-format";
 import { MASS_UNIT_VALUES, NUTRIENTS, type MassUnit, type NutrientKey } from "@/lib/health/nutrients";

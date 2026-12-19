@@ -3,10 +3,11 @@
 import * as React from "react";
 import { Search, X } from "lucide-react";
 
-import { searchUsersByEmail, type UserSearchResult } from "@/app/team-actions";
+import { searchUsersByEmail } from "@/app/team-actions";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import type { UserSearchResult } from "@/lib/team-data";
 import { cn } from "@/lib/utils";
 
 function initials(name?: string | null, email?: string | null) {
