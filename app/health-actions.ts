@@ -333,8 +333,6 @@ export async function deleteCustomFood(foodItemId: string): Promise<HealthAction
 // and checks it against the preview's hash, so it writes exactly the rows
 // that were previewed. In-app imports update the shared global catalog.
 
-export type { FoodImportPreview, FoodImportPreviewRow } from "@/lib/health/food-import-form";
-
 // Reads the import form; a bad form becomes a failure result like any other.
 function readImportForm(formData: FormData): ImportInput | HealthActionFailure {
   try {

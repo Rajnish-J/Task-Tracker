@@ -175,8 +175,6 @@ export async function getNotificationsAction() {
 // exposes registered emails to signed-in users — accepted product decision.
 // ---------------------------------------------------------------------------
 
-export type { UserSearchResult };
-
 export async function searchUsersByEmail(
   query: string,
   excludeTeamId?: string,
