@@ -15,8 +15,8 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Health Tracker fixes | 1 of 1 closed | 6 of 6 | Merged to `main` in [#225](https://github.com/Rajnish-J/Task-Tracker/pull/225); Google Fit ruled out of scope |
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
-| Android App | 7 of 15 (Specs 1–7 merged, Specs 8–9 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
-| Chat Assistant | 0 of 9 · map [#387](https://github.com/Rajnish-J/Task-Tracker/issues/387), specs #397–#405 | 0 of 48 (#406–#453) | Specs posted, nothing built; base branch `develop`. See [Chat Assistant](#chat-assistant) |
+| Android App | 12 of 15 closed (#252–#266) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229) | 95 of 102 (#267–#368) | Merged to `main` in [#384](https://github.com/Rajnish-J/Task-Tracker/pull/384). Specs 2, 3 and 15 are open; see [Android App](#android-app) |
+| Chat Assistant | 0 of 5 · map [#387](https://github.com/Rajnish-J/Task-Tracker/issues/387), specs #397, #399, #401, #403, #405 | 0 of 48 (#406–#453) | Specs posted, nothing built; base branch `develop`. See [Chat Assistant](#chat-assistant) |
 
 The Android App and Chat Assistant issues are open on GitHub. The Health and Finance issues are closed, but closing them did not finish the items below.
 
@@ -675,9 +675,9 @@ Map document: [`spec/chat/wayfinder-map.md`](spec/chat/wayfinder-map.md)
 | [#395](https://github.com/Rajnish-J/Task-Tracker/issues/395) | One-trip queries with row-level security | research | ⬜ Open |
 | [#396](https://github.com/Rajnish-J/Task-Tracker/issues/396) | Look of action rows and task cards | prototype | ⬜ Open |
 
-### [Chat Spec 1 · Chat Test Foundation](https://github.com/Rajnish-J/Task-Tracker/issues/397) · #397 · ⬜ Open
+### [Chat Spec 1 · Sending Messages & Tests](https://github.com/Rajnish-J/Task-Tracker/issues/397) · #397 · ⬜ Open
 
-Spec document: [`spec/chat/spec 1 - chat-test-foundation.md`](spec/chat/spec%201%20-%20chat-test-foundation.md) · Branch: `feat/chat-tests`
+Spec document: [`spec/chat/spec 1 - sending-and-tests.md`](spec/chat/spec%201%20-%20sending-and-tests.md) · Branch: `feat/chat-sending`
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
@@ -685,22 +685,15 @@ Spec document: [`spec/chat/spec 1 - chat-test-foundation.md`](spec/chat/spec%201
 | [#407](https://github.com/Rajnish-J/Task-Tracker/issues/407) | CHAT-TEST-02 · Browser tests for the main chat flows | P0 | ⬜ Open |
 | [#408](https://github.com/Rajnish-J/Task-Tracker/issues/408) | CHAT-TEST-03 · Unit tests for history, tools and the stream | P0 | ⬜ Open |
 | [#409](https://github.com/Rajnish-J/Task-Tracker/issues/409) | CHAT-TEST-04 · Run chat tests on every pull request | P0 | ⬜ Open |
-
-### [Chat Spec 2 · New Chat & Sending Messages](https://github.com/Rajnish-J/Task-Tracker/issues/398) · #398 · ⬜ Open
-
-Spec document: [`spec/chat/spec 2 - new-chat-and-sending.md`](spec/chat/spec%202%20-%20new-chat-and-sending.md) · Branch: `fix/chat-sending`
-
-| # | Sub-issue | Priority | Status |
-| - | --- | --- | --- |
 | [#410](https://github.com/Rajnish-J/Task-Tracker/issues/410) | CHAT-SEND-01 · The first message in a new chat gets its reply | P0 | ⬜ Open |
 | [#411](https://github.com/Rajnish-J/Task-Tracker/issues/411) | CHAT-SEND-02 · Block sending while a chat is loading | P0 | ⬜ Open |
 | [#412](https://github.com/Rajnish-J/Task-Tracker/issues/412) | CHAT-SEND-03 · Do not run unanswered messages later | P0 | ⬜ Open |
 | [#413](https://github.com/Rajnish-J/Task-Tracker/issues/413) | CHAT-SEND-04 · Keep the typed text when sending fails | P1 | ⬜ Open |
 | [#414](https://github.com/Rajnish-J/Task-Tracker/issues/414) | CHAT-SEND-05 · “Chat not found” page | P1 | ⬜ Open |
 
-### [Chat Spec 3 · Reliable Replies](https://github.com/Rajnish-J/Task-Tracker/issues/399) · #399 · ⬜ Open
+### [Chat Spec 2 · Reliable Replies](https://github.com/Rajnish-J/Task-Tracker/issues/399) · #399 · ⬜ Open
 
-Spec document: [`spec/chat/spec 3 - reliable-replies.md`](spec/chat/spec%203%20-%20reliable-replies.md) · Branch: `feat/chat-turns`
+Spec document: [`spec/chat/spec 2 - reliable-replies.md`](spec/chat/spec%202%20-%20reliable-replies.md) · Branch: `feat/chat-replies`
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
@@ -710,22 +703,15 @@ Spec document: [`spec/chat/spec 3 - reliable-replies.md`](spec/chat/spec%203%20-
 | [#418](https://github.com/Rajnish-J/Task-Tracker/issues/418) | CHAT-TURN-04 · Remember whether each action worked | P1 | ⬜ Open |
 | [#419](https://github.com/Rajnish-J/Task-Tracker/issues/419) | CHAT-TURN-05 · Finish the reply when the page closes | P1 | ⬜ Open |
 | [#420](https://github.com/Rajnish-J/Task-Tracker/issues/420) | CHAT-TURN-06 · The same message can never run twice | P1 | ⬜ Open |
-
-### [Chat Spec 4 · Shared Chat Client](https://github.com/Rajnish-J/Task-Tracker/issues/400) · #400 · ⬜ Open
-
-Spec document: [`spec/chat/spec 4 - shared-chat-client.md`](spec/chat/spec%204%20-%20shared-chat-client.md) · Branch: `feat/chat-client`
-
-| # | Sub-issue | Priority | Status |
-| - | --- | --- | --- |
 | [#421](https://github.com/Rajnish-J/Task-Tracker/issues/421) | CHAT-CLIENT-01 · One stream reader and message updater | P0 | ⬜ Open |
 | [#422](https://github.com/Rajnish-J/Task-Tracker/issues/422) | CHAT-CLIENT-02 · Show text and actions in the order they happened | P0 | ⬜ Open |
 | [#423](https://github.com/Rajnish-J/Task-Tracker/issues/423) | CHAT-CLIENT-03 · One chat store for the page and the widget | P0 | ⬜ Open |
 | [#424](https://github.com/Rajnish-J/Task-Tracker/issues/424) | CHAT-CLIENT-04 · Notice a dropped connection and offer Retry | P0 | ⬜ Open |
 | [#425](https://github.com/Rajnish-J/Task-Tracker/issues/425) | CHAT-CLIENT-05 · Refresh boards after Stop and errors | P1 | ⬜ Open |
 
-### [Chat Spec 5 · Assistant Tools](https://github.com/Rajnish-J/Task-Tracker/issues/401) · #401 · ⬜ Open
+### [Chat Spec 3 · Assistant Tools & Safe Deletes](https://github.com/Rajnish-J/Task-Tracker/issues/401) · #401 · ⬜ Open
 
-Spec document: [`spec/chat/spec 5 - assistant-tools.md`](spec/chat/spec%205%20-%20assistant-tools.md) · Branch: `feat/chat-tools`
+Spec document: [`spec/chat/spec 3 - assistant-tools.md`](spec/chat/spec%203%20-%20assistant-tools.md) · Branch: `feat/chat-tools`
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
@@ -737,21 +723,14 @@ Spec document: [`spec/chat/spec 5 - assistant-tools.md`](spec/chat/spec%205%20-%
 | [#431](https://github.com/Rajnish-J/Task-Tracker/issues/431) | CHAT-TOOL-06 · Shorter descriptions and fewer tools | P1 | ⬜ Open |
 | [#432](https://github.com/Rajnish-J/Task-Tracker/issues/432) | CHAT-TOOL-07 · Prompt order, today’s date and time zone | P1 | ⬜ Open |
 | [#433](https://github.com/Rajnish-J/Task-Tracker/issues/433) | CHAT-TOOL-08 · Phrase set to measure the assistant | P1 | ⬜ Open |
-
-### [Chat Spec 6 · Safe Deletes](https://github.com/Rajnish-J/Task-Tracker/issues/402) · #402 · ⬜ Open
-
-Spec document: [`spec/chat/spec 6 - safe-deletes.md`](spec/chat/spec%206%20-%20safe-deletes.md) · Branch: `feat/chat-safe-deletes`
-
-| # | Sub-issue | Priority | Status |
-| - | --- | --- | --- |
 | [#434](https://github.com/Rajnish-J/Task-Tracker/issues/434) | CHAT-SAFE-01 · The server waits for approval before deleting | P0 | ⬜ Open |
 | [#435](https://github.com/Rajnish-J/Task-Tracker/issues/435) | CHAT-SAFE-02 · Delete and Cancel card on the web | P0 | ⬜ Open |
 | [#436](https://github.com/Rajnish-J/Task-Tracker/issues/436) | CHAT-SAFE-03 · Approvals on Android, and older apps | P1 | ⬜ Open |
 | [#437](https://github.com/Rajnish-J/Task-Tracker/issues/437) | CHAT-SAFE-04 · Open approvals after a refresh | P1 | ⬜ Open |
 
-### [Chat Spec 7 · Speed](https://github.com/Rajnish-J/Task-Tracker/issues/403) · #403 · ⬜ Open
+### [Chat Spec 4 · Speed & AI Limits](https://github.com/Rajnish-J/Task-Tracker/issues/403) · #403 · ⬜ Open
 
-Spec document: [`spec/chat/spec 7 - chat-speed.md`](spec/chat/spec%207%20-%20chat-speed.md) · Branch: `feat/chat-speed`
+Spec document: [`spec/chat/spec 4 - speed-and-limits.md`](spec/chat/spec%204%20-%20speed-and-limits.md) · Branch: `feat/chat-speed`
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
@@ -759,22 +738,15 @@ Spec document: [`spec/chat/spec 7 - chat-speed.md`](spec/chat/spec%207%20-%20cha
 | [#439](https://github.com/Rajnish-J/Task-Tracker/issues/439) | CHAT-SPEED-02 · Fewer and grouped queries per message | P1 | ⬜ Open |
 | [#440](https://github.com/Rajnish-J/Task-Tracker/issues/440) | CHAT-SPEED-03 · Add checklist items in one go | P1 | ⬜ Open |
 | [#441](https://github.com/Rajnish-J/Task-Tracker/issues/441) | CHAT-SPEED-04 · One database trip per query, app-wide | P1 | ⬜ Open |
-
-### [Chat Spec 8 · AI Limits & Models](https://github.com/Rajnish-J/Task-Tracker/issues/404) · #404 · ⬜ Open
-
-Spec document: [`spec/chat/spec 8 - ai-limits-and-models.md`](spec/chat/spec%208%20-%20ai-limits-and-models.md) · Branch: `feat/chat-limits`
-
-| # | Sub-issue | Priority | Status |
-| - | --- | --- | --- |
 | [#442](https://github.com/Rajnish-J/Task-Tracker/issues/442) | CHAT-LIMIT-01 · Remove the Compound model | P0 | ⬜ Open |
 | [#443](https://github.com/Rajnish-J/Task-Tracker/issues/443) | CHAT-LIMIT-02 · Show when the AI is busy | P0 | ⬜ Open |
 | [#444](https://github.com/Rajnish-J/Task-Tracker/issues/444) | CHAT-LIMIT-03 · Record tokens for each reply | P1 | ⬜ Open |
 | [#445](https://github.com/Rajnish-J/Task-Tracker/issues/445) | CHAT-LIMIT-04 · Fair use per user | P1 | ⬜ Open |
 | [#446](https://github.com/Rajnish-J/Task-Tracker/issues/446) | CHAT-LIMIT-05 · Backup model | P1 | ⬜ Open |
 
-### [Chat Spec 9 · Chat Interface](https://github.com/Rajnish-J/Task-Tracker/issues/405) · #405 · ⬜ Open
+### [Chat Spec 5 · Chat Interface](https://github.com/Rajnish-J/Task-Tracker/issues/405) · #405 · ⬜ Open
 
-Spec document: [`spec/chat/spec 9 - chat-interface.md`](spec/chat/spec%209%20-%20chat-interface.md) · Branch: `feat/chat-interface`
+Spec document: [`spec/chat/spec 5 - chat-interface.md`](spec/chat/spec%205%20-%20chat-interface.md) · Branch: `feat/chat-interface`
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
@@ -819,6 +791,13 @@ Spec 7 can start once Spec 1 is merged, alongside steps 2 and 3.
 | 13 · AI Chat | `feat/android-chat` | 3 |
 | 14 · Local Reminders | `feat/android-reminders` | 5 |
 | 15 · Release & Quality | `feat/android-release-and-quality` | 5 |
+
+**Still open:** checked on 2026-12-24. The other sub-issues are merged and closed.
+
+- [ ] AND-SEC-08 ([#280](https://github.com/Rajnish-J/Task-Tracker/issues/280)): the plaintext columns still exist beside all 27 encrypted ones in the development database.
+- [ ] AND-ACL-01, 03 and 04 ([#282](https://github.com/Rajnish-J/Task-Tracker/issues/282), [#284](https://github.com/Rajnish-J/Task-Tracker/issues/284), [#285](https://github.com/Rajnish-J/Task-Tracker/issues/285)): row-level security is not switched on in the development database.
+- [ ] AND-REL-02 and 03 ([#365](https://github.com/Rajnish-J/Task-Tracker/issues/365), [#366](https://github.com/Rajnish-J/Task-Tracker/issues/366)): no APK is published, and the release steps have not been tried.
+- [ ] AND-REL-04 ([#367](https://github.com/Rajnish-J/Task-Tracker/issues/367)): the device tests in `mobile/docs/qa-matrix.md` are recorded as not run.
 
 ### Android App: wayfinder map · not on GitHub yet
 
@@ -1005,7 +984,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - An Android app lock, and encrypting the on-device cache (see "Extra protections").
 - Encrypting category, project, section and column names, the food catalog, or nutrition, water and activity numbers (see "What is encrypted").
 
-### Android Spec 1 · Mobile API Foundation · not on GitHub yet
+### Android Spec 1 · Mobile API Foundation · [#252](https://github.com/Rajnish-J/Task-Tracker/issues/252) · ✅ Closed
 
 **Branch:** `feat/android-api-foundation` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the backend accepts the app, with token sign-in, a versioned JSON API with one response shape, and CI that runs on this branch.
 
@@ -1055,7 +1034,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
     - `/meta`.
   - **Done when:** the tests run in `npm test` and in CI.
 
-### Android Spec 2 · Data Encryption at Rest · [#253](https://github.com/Rajnish-J/Task-Tracker/issues/253) · in review
+### Android Spec 2 · Data Encryption at Rest · [#253](https://github.com/Rajnish-J/Task-Tracker/issues/253) · ⬜ Open
 
 **Branch:** `feat/data-encryption` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** sensitive data is stored encrypted under a key per user (or per team).
 - A database dump, a backup or the Neon console shows only ciphertext.
@@ -1136,7 +1115,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
     - a benchmark for decrypting 20,000 transactions.
   - **Done when:** the tests run in CI, and the scan and benchmark run as scripts.
 
-### Android Spec 3 · Access Control: Row-Level Security & Sessions · [#254](https://github.com/Rajnish-J/Task-Tracker/issues/254) · in review
+### Android Spec 3 · Access Control: Row-Level Security & Sessions · [#254](https://github.com/Rajnish-J/Task-Tracker/issues/254) · ⬜ Open
 
 **Branch:** `feat/access-control` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the database itself refuses another user's rows, and each user can see and sign out the devices on their account.
 
@@ -1183,7 +1162,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** a Security tab in the shared settings (`components/settings/`) lists sessions, with Revoke and "Sign out other devices" behind a confirm.
   - **Done when:** it works in all three trackers' settings, at desktop and phone widths.
 
-### Android Spec 4 · Task Tracker API · [#255](https://github.com/Rajnish-J/Task-Tracker/issues/255) · in review
+### Android Spec 4 · Task Tracker API · [#255](https://github.com/Rajnish-J/Task-Tracker/issues/255) · ✅ Closed
 
 **Branch:** `feat/android-tasks-api` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** everything the Task Tracker does can be reached through `/api/v1`, in personal and team spaces.
 
@@ -1234,7 +1213,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
     - personal-only tools refuse team spaces.
   - **Done when:** they run in `npm test`.
 
-### Android Spec 5 · Health API · [#256](https://github.com/Rajnish-J/Task-Tracker/issues/256) · in review
+### Android Spec 5 · Health API · [#256](https://github.com/Rajnish-J/Task-Tracker/issues/256) · ✅ Closed
 
 **Branch:** `feat/android-health-api` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** everything the Health Tracker does can be reached through `/api/v1`.
 
@@ -1278,7 +1257,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 
 **Notes:** routes live under `/api/v1/health/*`; "today" and the no-future-time rule come from the `X-Timezone` header (`healthClock` in `lib/api/health.ts`), where the web uses its `health-tz` cookie. Every `lib/health/data.ts` loader has a `*ForUser(userId, …)` version, the web loaders wrap them. The food import (preview then commit, multipart) and the data export moved into `lib/health/food-import-form.ts` and `lib/health/export.ts` so the web and the API share them. The seven detail pages are one endpoint, `GET /health/detail/:metric`. Quick add is `GET /health/foods/recent` plus `POST /health/meals`. Delete and merge answer with an `undoToken`, restored through `POST /health/{entries,water,activity}/restore`.
 
-### Android Spec 6 · Finance API · [#257](https://github.com/Rajnish-J/Task-Tracker/issues/257) · in review
+### Android Spec 6 · Finance API · [#257](https://github.com/Rajnish-J/Task-Tracker/issues/257) · ✅ Closed
 
 **Branch:** `feat/android-finance-api` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** everything the Finance Tracker does can be reached through `/api/v1`.
 
@@ -1333,7 +1312,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** ownership, kind rules, paging, undo and import, all through the API.
   - **Done when:** the tests run in `npm test`.
 
-### Android Spec 7 · Expo App Foundation · [#258](https://github.com/Rajnish-J/Task-Tracker/issues/258) · merged
+### Android Spec 7 · Expo App Foundation · [#258](https://github.com/Rajnish-J/Task-Tracker/issues/258) · ✅ Closed
 
 **Branch:** `feat/android-app-foundation` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** an Expo app in `mobile/` that builds, talks to the API, caches reads and looks like the web.
 
@@ -1384,7 +1363,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** read `/api/v1/meta` at launch. Below `minAppVersion`, show an Update screen that links the latest APK.
   - **Done when:** raising `minAppVersion` on the server blocks an older build.
 
-### Android Spec 8 · Sign-in & App Shell · not on GitHub yet · in review
+### Android Spec 8 · Sign-in & App Shell · [#259](https://github.com/Rajnish-J/Task-Tracker/issues/259) · ✅ Closed
 
 **Branch:** `feat/android-auth-and-shell` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:**
 - sign in with email or Google;
@@ -1429,7 +1408,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** list the account's sessions, revoke one, and sign out other devices. A revoked device lands on sign-in.
   - **Done when:** revoking the phone from the web signs the app out on its next request.
 
-### Android Spec 9 · Mobile UI Kit · not on GitHub yet · in review
+### Android Spec 9 · Mobile UI Kit · [#260](https://github.com/Rajnish-J/Task-Tracker/issues/260) · ✅ Closed
 
 **Branch:** `feat/android-ui-kit` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the shared building blocks every screen uses. Dates and times always use Android's own pickers.
 
@@ -1469,7 +1448,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** TalkBack labels, 48dp touch targets, font scaling to 200%, and haptics on save and delete.
   - **Done when:** a TalkBack pass over the main flows finds no unlabelled control.
 
-### Android Spec 10 · Tasks Screens · [#261](https://github.com/Rajnish-J/Task-Tracker/issues/261) · in review
+### Android Spec 10 · Tasks Screens · [#261](https://github.com/Rajnish-J/Task-Tracker/issues/261) · ✅ Closed
 
 **Branch:** `feat/android-tasks-screens` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the whole Task Tracker on a phone, in personal and team spaces.
 
@@ -1508,7 +1487,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
   - **Scope:** teams: list, create, team detail, invite, respond to invites, and members and permissions.
   - **Done when:** a team created in the app works on the web.
 
-### Android Spec 11 · Health Screens · not on GitHub yet · in review
+### Android Spec 11 · Health Screens · [#262](https://github.com/Rajnish-J/Task-Tracker/issues/262) · ✅ Closed
 
 **Branch:** `feat/android-health-screens` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the whole Health Tracker on a phone.
 
@@ -1555,7 +1534,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - The export fetches the file from `/health/export` and hands it to Android's share sheet as text, so it can be saved or sent. Units show metric only, as on the web.
 
 
-### Android Spec 12 · Finance Screens · not on GitHub yet · in review
+### Android Spec 12 · Finance Screens · [#263](https://github.com/Rajnish-J/Task-Tracker/issues/263) · ✅ Closed
 
 **Branch:** `feat/android-finance-screens` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the whole Finance Tracker on a phone, carry-forward included.
 
@@ -1621,7 +1600,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - Types for the finance responses are declared in `mobile/src/lib/finance/types.ts` (not imported from the server's query modules, which reach the database and `node:crypto`).
 
 
-### Android Spec 13 · AI Chat · [#264](https://github.com/Rajnish-J/Task-Tracker/issues/264) · in review
+### Android Spec 13 · AI Chat · [#264](https://github.com/Rajnish-J/Task-Tracker/issues/264) · ✅ Closed
 
 **Branch:** `feat/android-chat` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** the Groq chat assistant, with saved conversations, on a phone.
 
@@ -1649,7 +1628,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - Stopping a reply may not save the partial text, on the web and in the app: the server saves the assistant's messages only after the stream finishes.
 - Not yet tried on a device or against a live server.
 
-### Android Spec 14 · Local Reminders · [#265](https://github.com/Rajnish-J/Task-Tracker/issues/265) · in review
+### Android Spec 14 · Local Reminders · [#265](https://github.com/Rajnish-J/Task-Tracker/issues/265) · ✅ Closed
 
 **Branch:** `feat/android-reminders` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** on-device reminders for due tasks, due payments and water, with no server push.
 
@@ -1691,7 +1670,7 @@ All ten are open and unclaimed, and all but the last are unblocked. Each has a r
 - Story tasks have no reminders. Payment notifications leave out the amount (lock screen).
 - Needs a new EAS build (`expo-notifications`). Firing with the app closed, surviving a reboot and tap routing are not yet tried on a device.
 
-### Android Spec 15 · Release & Quality · [#266](https://github.com/Rajnish-J/Task-Tracker/issues/266) · in review
+### Android Spec 15 · Release & Quality · [#266](https://github.com/Rajnish-J/Task-Tracker/issues/266) · ⬜ Open
 
 **Branch:** `feat/android-release-and-quality` from `feat/android-app`, with a PR into `feat/android-app`. **Goal:** an installable, signed APK, a tested app, and the steps to repeat both.
 
