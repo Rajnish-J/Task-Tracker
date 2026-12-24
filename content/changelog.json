@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.22.2",
+    "date": "2026-12-24",
+    "badge": "Fixed",
+    "title": "Indian foods import no longer erases existing nutrition data (#386)",
+    "commit": "0ac20e7"
+  },
+  {
     "version": "0.22.1",
     "date": "2026-12-19",
     "badge": "Fixed",
