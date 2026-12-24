@@ -20,6 +20,7 @@ vi.mock("@/lib/security/cipher", () => ({
 }));
 
 import { GET as listConversations } from "@/app/api/chat/conversations/route";
+import { POST as sendMessage } from "@/app/api/chat/route";
 import { GET as chatStatus } from "@/app/api/chat/status/route";
 
 const USER = { user: { id: "u1", email: "a@b.c", name: "A", image: null } };
@@ -37,6 +38,37 @@ describe("chat on the app token (AND-TAPI-07)", () => {
     const res = await chatStatus(new Request("http://x/api/chat/status", bearer));
     expect(res.status).toBe(200);
     expect(getSession.mock.calls[0][0].headers.get("authorization")).toBe("Bearer app-token");
+  });
+
+  it("reports each provider's key as yes/no, keeping the older fields", async () => {
+    vi.stubEnv("GROQ_API_KEY", "groq-secret");
+    vi.stubEnv("GEMINI_API_KEY", "");
+    vi.stubEnv("GROQ_MODEL", "");
+    getSession.mockResolvedValue(USER);
+    const res = await chatStatus(new Request("http://x/api/chat/status", bearer));
+    expect(await res.json()).toEqual({
+      configured: true,
+      defaultModel: "openai/gpt-oss-120b",
+      providers: { groq: true, gemini: false },
+    });
+    vi.unstubAllEnvs();
+  });
+
+  // The db mock has no insert, so reaching a write would throw instead of 503.
+  it("refuses a Gemini model without its key before saving anything", async () => {
+    vi.stubEnv("GROQ_API_KEY", "groq-secret");
+    vi.stubEnv("GEMINI_API_KEY", "");
+    getSession.mockResolvedValue(USER);
+    const res = await sendMessage(
+      new Request("http://x/api/chat", {
+        method: "POST",
+        ...bearer,
+        body: JSON.stringify({ message: "hi", model: "gemini-4-hydrogen" }),
+      }),
+    );
+    expect(res.status).toBe(503);
+    expect((await res.json()).error).toContain("GEMINI_API_KEY");
+    vi.unstubAllEnvs();
   });
 
   it("lists conversations for a bearer token, unchanged shape", async () => {

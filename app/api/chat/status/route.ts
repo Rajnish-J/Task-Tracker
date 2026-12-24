@@ -5,7 +5,7 @@ import { isChatConfigured, resolveModelId } from "@/lib/ai/client";
 
 export const runtime = "nodejs";
 
-// Whether chat is usable, for the model picker's key-status line. Advisory
+// Which providers are usable, for the model picker's key-status line. Advisory
 // only — POST /api/chat still returns its own 503 when the key is missing.
 //
 // Auth-gated so an anonymous caller cannot probe whether this deployment has a
@@ -17,7 +17,12 @@ export async function GET(req: Request) {
   }
 
   return NextResponse.json(
-    { configured: isChatConfigured(), defaultModel: resolveModelId() },
+    {
+      // Groq's status, under the name installed Android apps already read.
+      configured: isChatConfigured(),
+      defaultModel: resolveModelId(),
+      providers: { groq: isChatConfigured("groq"), gemini: isChatConfigured("gemini") },
+    },
     { headers: { "Cache-Control": "private, no-store" } },
   );
 }

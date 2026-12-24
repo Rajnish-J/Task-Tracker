@@ -1,13 +1,24 @@
+import { createGoogle, type GoogleLanguageModelOptions } from "@ai-sdk/google";
 import { createGroq } from "@ai-sdk/groq";
+import type { LanguageModel } from "ai";
 
-import { DEFAULT_MODEL_ID, isKnownModelId } from "@/lib/ai/model-catalog";
+import {
+  CHAT_PROVIDERS,
+  DEFAULT_MODEL_ID,
+  isKnownModelId,
+  modelMetaFor,
+  type ChatProviderId,
+} from "@/lib/ai/model-catalog";
 
-// Lazy singleton so importing this module never throws when the API key is
+// Lazy singletons so importing this module never throws when an API key is
 // absent — routes check isChatConfigured() first and return a clean 503.
-let provider: ReturnType<typeof createGroq> | null = null;
+let groq: ReturnType<typeof createGroq> | null = null;
+let gemini: ReturnType<typeof createGoogle> | null = null;
 
-export function isChatConfigured() {
-  return Boolean(process.env.GROQ_API_KEY);
+// Each provider needs only its own key: a deployment without a Gemini key keeps
+// chatting on Groq, and the other way round.
+export function isChatConfigured(provider: ChatProviderId = "groq") {
+  return Boolean(process.env[CHAT_PROVIDERS[provider].envKey]);
 }
 
 // Which model a request actually runs on. Validating the client's choice
@@ -23,9 +34,32 @@ export function resolveModelId(requested?: string): string {
   return process.env.GROQ_MODEL || DEFAULT_MODEL_ID;
 }
 
-export function getChatModel(modelId?: string) {
+// An id outside the catalog can only have come from GROQ_MODEL, so it is Groq's.
+export function providerForModel(modelId: string): ChatProviderId {
+  return modelMetaFor(modelId)?.provider ?? "groq";
+}
+
+export function getChatModel(requested?: string): LanguageModel {
+  const modelId = resolveModelId(requested);
+  if (providerForModel(modelId) === "gemini") {
+    // Passed explicitly: the SDK would otherwise look for
+    // GOOGLE_GENERATIVE_AI_API_KEY.
+    gemini ??= createGoogle({ apiKey: process.env.GEMINI_API_KEY });
+    // Same LanguageModelV4 interface, but the package brings a newer nested copy
+    // of its type definitions than `ai` uses, which TypeScript treats as distinct.
+    return gemini(modelId) as LanguageModel;
+  }
   // createGroq() reads GROQ_API_KEY from the environment itself. The singleton
   // is per-key, not per-model, so it stays correct across models.
-  provider ??= createGroq();
-  return provider(resolveModelId(modelId));
+  groq ??= createGroq();
+  return groq(modelId);
+}
+
+// Extra request options for a model; undefined for Groq, whose requests are
+// sent exactly as they were before Gemini was added.
+export function chatProviderOptions(modelId: string) {
+  const thinkingLevel = modelMetaFor(modelId)?.thinkingLevel;
+  if (!thinkingLevel) return undefined;
+  const google: GoogleLanguageModelOptions = { thinkingConfig: { thinkingLevel } };
+  return { google };
 }

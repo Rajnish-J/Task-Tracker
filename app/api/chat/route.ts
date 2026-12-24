@@ -2,9 +2,7 @@ import { NextResponse } from "next/server";
 import { getScopedSession } from "@/lib/auth-scope";
 import { userCipher } from "@/lib/security/cipher";
 import { CONVERSATION, MESSAGE } from "@/lib/security/task-tree";
-import { APICallError, LoadAPIKeyError } from "@ai-sdk/provider";
 import {
-  RetryError,
   smoothStream,
   stepCountIs,
   streamText,
@@ -15,7 +13,13 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { getChatModel, isChatConfigured, resolveModelId } from "@/lib/ai/client";
+import {
+  chatProviderOptions,
+  getChatModel,
+  isChatConfigured,
+  providerForModel,
+  resolveModelId,
+} from "@/lib/ai/client";
 import { buildWorkspaceContext } from "@/lib/ai/context";
 import {
   hasText,
@@ -23,6 +27,8 @@ import {
   messageText,
   normalizeStoredMessages,
 } from "@/lib/ai/history";
+import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
+import { describeStreamError } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { deriveConversationTitle } from "@/lib/ai/title";
 import { ALL_TOOL_NAMES, clipArgs } from "@/lib/ai/tool-catalog";
@@ -167,42 +173,12 @@ function sse(controller: ReadableStreamDefaultController, event: string, data: u
   );
 }
 
-// Turns a provider failure into something a user can act on. Retryable errors
-// arrive wrapped in a RetryError once the SDK gives up, so the underlying
-// APICallError has to be unwrapped or every rate limit reads as "went wrong".
-function describeStreamError(error: unknown): string {
-  const cause = RetryError.isInstance(error) ? error.lastError : error;
-
-  if (LoadAPIKeyError.isInstance(cause)) {
-    return "The Groq API key is missing or invalid — check GROQ_API_KEY.";
-  }
-  if (APICallError.isInstance(cause)) {
-    if (cause.statusCode === 401 || cause.statusCode === 403) {
-      return "The Groq API key was rejected — check GROQ_API_KEY.";
-    }
-    if (cause.statusCode === 429) {
-      // Groq meters tokens per minute, and a tool-heavy turn resends the whole
-      // history on every step, so this is the limit users actually hit.
-      return "Groq rate-limited this request (tokens per minute). Wait a few seconds and try again, or start a new chat so less history is resent.";
-    }
-    return `The AI service returned an error (${cause.statusCode ?? "unknown"}).`;
-  }
-  return "Something went wrong while generating a reply.";
-}
-
 export async function POST(req: Request) {
   const session = await getScopedSession(req.headers);
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const uid = session.user.id;
-
-  if (!isChatConfigured()) {
-    return NextResponse.json(
-      { error: "Chat is not configured. Set GROQ_API_KEY in the environment." },
-      { status: 503 },
-    );
-  }
 
   let body: z.infer<typeof bodySchema>;
   try {
@@ -220,6 +196,22 @@ export async function POST(req: Request) {
           : "Invalid request body",
       },
       { status: 400 },
+    );
+  }
+
+  // Checked for the chosen model's own provider, before anything is saved.
+  const modelId = resolveModelId(body.model);
+  const provider = providerForModel(modelId);
+  if (!isChatConfigured(provider)) {
+    const { name, envKey } = CHAT_PROVIDERS[provider];
+    return NextResponse.json(
+      {
+        error:
+          provider === "groq"
+            ? "Chat is not configured. Set GROQ_API_KEY in the environment."
+            : `${name} is not configured. Set ${envKey} in the environment, or pick another model.`,
+      },
+      { status: 503 },
     );
   }
 
@@ -268,7 +260,6 @@ export async function POST(req: Request) {
   const selection = body.autoSelect ? selectTools(body.message, pool) : null;
   const toolRuntime = createToolRuntime(uid, selection?.names ?? body.enabledTools);
   const system = buildSystemPrompt(snapshot);
-  const modelId = resolveModelId(body.model);
   const model = getChatModel(body.model);
 
   const convId = conversationId;
@@ -289,6 +280,7 @@ export async function POST(req: Request) {
           system,
           messages: history,
           tools: toolRuntime.tools,
+          providerOptions: chatProviderOptions(modelId),
           // Zero temperature is load-bearing, not cosmetic: at the default the
           // model rewrites pasted titles (it turned "Checkout revamp" into
           // "Checkout revivamp"). Verbatim fidelity is the point of this flow.
@@ -376,7 +368,7 @@ export async function POST(req: Request) {
         sse(controller, "done", { mutated: toolRuntime.didMutate() });
       } catch (error) {
         console.error("Chat stream failed:", error);
-        const message = describeStreamError(error);
+        const message = describeStreamError(error, provider);
         try {
           sse(controller, "error", { message });
           sse(controller, "done", { mutated: toolRuntime.didMutate() });
