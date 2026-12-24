@@ -69,7 +69,10 @@ async function fetchPage(offset: number): Promise<ApiPage> {
       if (error instanceof Error && error.message.startsWith("The dataset API answered")) throw error;
       problem = error instanceof Error ? error.message : String(error);
     }
-    if (attempt === MAX_ATTEMPTS) throw new Error(`Couldn't read rows from ${offset}: ${problem}.`);
+    if (attempt === MAX_ATTEMPTS) {
+      const hint = problem === "HTTP 429" ? " Hugging Face limits how often it can be read: wait a few minutes, or use --local." : "";
+      throw new Error(`Couldn't read rows from ${offset}: ${problem}.${hint}`);
+    }
     await new Promise((done) => setTimeout(done, waitMs));
   }
 }
