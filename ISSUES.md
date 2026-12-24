@@ -4,7 +4,7 @@ Every spec issue and its sub-issues on GitHub, grouped by module.
 Each spec's sub-issues are linked on GitHub, so the spec issue shows their progress.
 
 - **Repository issues:** https://github.com/Rajnish-J/Task-Tracker/issues
-- **Last updated:** 2026-12-17. ✅ means closed. ⬜ means not started.
+- **Last updated:** 2026-12-24. ✅ means closed. ⬜ means not started.
 
 ## Summary
 
@@ -16,8 +16,9 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
 | Android App | 7 of 15 (Specs 1–7 merged, Specs 8–9 in review) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229), specs #252–#266 | 0 of 102 (#267–#368) | Charted in this file; base branch `feat/android-app`. See [Android App](#android-app) |
+| Chat Assistant | 0 of 9 · map [#387](https://github.com/Rajnish-J/Task-Tracker/issues/387), specs #397–#405 | 0 of 48 (#406–#453) | Specs posted, nothing built; base branch `develop`. See [Chat Assistant](#chat-assistant) |
 
-No issues are open on GitHub. Closing them did not finish the items below.
+The Android App and Chat Assistant issues are open on GitHub. The Health and Finance issues are closed, but closing them did not finish the items below.
 
 ## Outstanding after close
 
@@ -41,6 +42,8 @@ No spec issues on GitHub yet. The module was built before the spec process and s
 | [#4](https://github.com/Rajnish-J/Task-Tracker/pull/4) | Chat assistant on Groq, with saved conversations |
 
 Phone use of the Task Tracker (and of Health and Finance) is now charted as the [Android App](#android-app) effort. It replaces the earlier **Task Tracker mobile experience** map, which was never saved or posted.
+
+Improving the chat assistant from #4 is charted as the [Chat Assistant](#chat-assistant) effort.
 
 ## Health Tracker
 
@@ -649,6 +652,139 @@ No spec or GitHub issue. Built on `feat/android-app` and not committed yet; it r
   - the sheet's close button and backdrop;
   - popovers still at desktop width.
 - [ ] The `ownership.test.ts` failure above: check it on CI, and if it's line endings, make the test's regex accept `\r\n`.
+
+## Chat Assistant
+
+Label: `chat`. The plan is in [`spec/chat/README.md`](spec/chat/README.md). It covers the chat page, the floating widget and the Android chat.
+
+Each spec is built on its own branch from `develop`.
+
+### [Chat Assistant: wayfinder map](https://github.com/Rajnish-J/Task-Tracker/issues/387) · #387 · ⬜ Open
+
+Map document: [`spec/chat/wayfinder-map.md`](spec/chat/wayfinder-map.md)
+
+| # | Ticket | Type | Status |
+| - | --- | --- | --- |
+| [#388](https://github.com/Rajnish-J/Task-Tracker/issues/388) | Rewrite the chat or rebuild the middle | grilling | ✅ Closed |
+| [#389](https://github.com/Rajnish-J/Task-Tracker/issues/389) | Who owns a reply | grilling | ✅ Closed |
+| [#390](https://github.com/Rajnish-J/Task-Tracker/issues/390) | How tools are offered and deletes confirmed | grilling | ✅ Closed |
+| [#391](https://github.com/Rajnish-J/Task-Tracker/issues/391) | AI provider plan and allowance | grilling | ⬜ Open |
+| [#392](https://github.com/Rajnish-J/Task-Tracker/issues/392) | Backup model | grilling | ⬜ Open |
+| [#393](https://github.com/Rajnish-J/Task-Tracker/issues/393) | Reply when the page closes | grilling | ⬜ Open |
+| [#394](https://github.com/Rajnish-J/Task-Tracker/issues/394) | Live site timing | task | ⬜ Open |
+| [#395](https://github.com/Rajnish-J/Task-Tracker/issues/395) | One-trip queries with row-level security | research | ⬜ Open |
+| [#396](https://github.com/Rajnish-J/Task-Tracker/issues/396) | Look of action rows and task cards | prototype | ⬜ Open |
+
+### [Chat Spec 1 · Chat Test Foundation](https://github.com/Rajnish-J/Task-Tracker/issues/397) · #397 · ⬜ Open
+
+Spec document: [`spec/chat/spec 1 - chat-test-foundation.md`](spec/chat/spec%201%20-%20chat-test-foundation.md) · Branch: `feat/chat-tests`
+
+| # | Sub-issue | Priority | Status |
+| - | --- | --- | --- |
+| [#406](https://github.com/Rajnish-J/Task-Tracker/issues/406) | CHAT-TEST-01 · Scripted AI for tests | P0 | ⬜ Open |
+| [#407](https://github.com/Rajnish-J/Task-Tracker/issues/407) | CHAT-TEST-02 · Browser tests for the main chat flows | P0 | ⬜ Open |
+| [#408](https://github.com/Rajnish-J/Task-Tracker/issues/408) | CHAT-TEST-03 · Unit tests for history, tools and the stream | P0 | ⬜ Open |
+| [#409](https://github.com/Rajnish-J/Task-Tracker/issues/409) | CHAT-TEST-04 · Run chat tests on every pull request | P0 | ⬜ Open |
+
+### [Chat Spec 2 · New Chat & Sending Messages](https://github.com/Rajnish-J/Task-Tracker/issues/398) · #398 · ⬜ Open
+
+Spec document: [`spec/chat/spec 2 - new-chat-and-sending.md`](spec/chat/spec%202%20-%20new-chat-and-sending.md) · Branch: `fix/chat-sending`
+
+| # | Sub-issue | Priority | Status |
+| - | --- | --- | --- |
+| [#410](https://github.com/Rajnish-J/Task-Tracker/issues/410) | CHAT-SEND-01 · The first message in a new chat gets its reply | P0 | ⬜ Open |
+| [#411](https://github.com/Rajnish-J/Task-Tracker/issues/411) | CHAT-SEND-02 · Block sending while a chat is loading | P0 | ⬜ Open |
+| [#412](https://github.com/Rajnish-J/Task-Tracker/issues/412) | CHAT-SEND-03 · Do not run unanswered messages later | P0 | ⬜ Open |
+| [#413](https://github.com/Rajnish-J/Task-Tracker/issues/413) | CHAT-SEND-04 · Keep the typed text when sending fails | P1 | ⬜ Open |
+| [#414](https://github.com/Rajnish-J/Task-Tracker/issues/414) | CHAT-SEND-05 · “Chat not found” page | P1 | ⬜ Open |
+
+### [Chat Spec 3 · Reliable Replies](https://github.com/Rajnish-J/Task-Tracker/issues/399) · #399 · ⬜ Open
+
+Spec document: [`spec/chat/spec 3 - reliable-replies.md`](spec/chat/spec%203%20-%20reliable-replies.md) · Branch: `feat/chat-turns`
+
+| # | Sub-issue | Priority | Status |
+| - | --- | --- | --- |
+| [#415](https://github.com/Rajnish-J/Task-Tracker/issues/415) | CHAT-TURN-01 · Turn table and message link | P0 | ⬜ Open |
+| [#416](https://github.com/Rajnish-J/Task-Tracker/issues/416) | CHAT-TURN-02 · Save each step when it finishes | P0 | ⬜ Open |
+| [#417](https://github.com/Rajnish-J/Task-Tracker/issues/417) | CHAT-TURN-03 · Save and show stopped and failed replies | P0 | ⬜ Open |
+| [#418](https://github.com/Rajnish-J/Task-Tracker/issues/418) | CHAT-TURN-04 · Remember whether each action worked | P1 | ⬜ Open |
+| [#419](https://github.com/Rajnish-J/Task-Tracker/issues/419) | CHAT-TURN-05 · Finish the reply when the page closes | P1 | ⬜ Open |
+| [#420](https://github.com/Rajnish-J/Task-Tracker/issues/420) | CHAT-TURN-06 · The same message can never run twice | P1 | ⬜ Open |
+
+### [Chat Spec 4 · Shared Chat Client](https://github.com/Rajnish-J/Task-Tracker/issues/400) · #400 · ⬜ Open
+
+Spec document: [`spec/chat/spec 4 - shared-chat-client.md`](spec/chat/spec%204%20-%20shared-chat-client.md) · Branch: `feat/chat-client`
+
+| # | Sub-issue | Priority | Status |
+| - | --- | --- | --- |
+| [#421](https://github.com/Rajnish-J/Task-Tracker/issues/421) | CHAT-CLIENT-01 · One stream reader and message updater | P0 | ⬜ Open |
+| [#422](https://github.com/Rajnish-J/Task-Tracker/issues/422) | CHAT-CLIENT-02 · Show text and actions in the order they happened | P0 | ⬜ Open |
+| [#423](https://github.com/Rajnish-J/Task-Tracker/issues/423) | CHAT-CLIENT-03 · One chat store for the page and the widget | P0 | ⬜ Open |
+| [#424](https://github.com/Rajnish-J/Task-Tracker/issues/424) | CHAT-CLIENT-04 · Notice a dropped connection and offer Retry | P0 | ⬜ Open |
+| [#425](https://github.com/Rajnish-J/Task-Tracker/issues/425) | CHAT-CLIENT-05 · Refresh boards after Stop and errors | P1 | ⬜ Open |
+
+### [Chat Spec 5 · Assistant Tools](https://github.com/Rajnish-J/Task-Tracker/issues/401) · #401 · ⬜ Open
+
+Spec document: [`spec/chat/spec 5 - assistant-tools.md`](spec/chat/spec%205%20-%20assistant-tools.md) · Branch: `feat/chat-tools`
+
+| # | Sub-issue | Priority | Status |
+| - | --- | --- | --- |
+| [#426](https://github.com/Rajnish-J/Task-Tracker/issues/426) | CHAT-TOOL-01 · Stop guessing tools from the last message | P0 | ⬜ Open |
+| [#427](https://github.com/Rajnish-J/Task-Tracker/issues/427) | CHAT-TOOL-02 · Turning off all tools means no tools | P0 | ⬜ Open |
+| [#428](https://github.com/Rajnish-J/Task-Tracker/issues/428) | CHAT-TOOL-03 · Refuse impossible dates | P1 | ⬜ Open |
+| [#429](https://github.com/Rajnish-J/Task-Tracker/issues/429) | CHAT-TOOL-04 · Clear a field only when asked | P1 | ⬜ Open |
+| [#430](https://github.com/Rajnish-J/Task-Tracker/issues/430) | CHAT-TOOL-05 · Find tasks across all boards | P0 | ⬜ Open |
+| [#431](https://github.com/Rajnish-J/Task-Tracker/issues/431) | CHAT-TOOL-06 · Shorter descriptions and fewer tools | P1 | ⬜ Open |
+| [#432](https://github.com/Rajnish-J/Task-Tracker/issues/432) | CHAT-TOOL-07 · Prompt order, today’s date and time zone | P1 | ⬜ Open |
+| [#433](https://github.com/Rajnish-J/Task-Tracker/issues/433) | CHAT-TOOL-08 · Phrase set to measure the assistant | P1 | ⬜ Open |
+
+### [Chat Spec 6 · Safe Deletes](https://github.com/Rajnish-J/Task-Tracker/issues/402) · #402 · ⬜ Open
+
+Spec document: [`spec/chat/spec 6 - safe-deletes.md`](spec/chat/spec%206%20-%20safe-deletes.md) · Branch: `feat/chat-safe-deletes`
+
+| # | Sub-issue | Priority | Status |
+| - | --- | --- | --- |
+| [#434](https://github.com/Rajnish-J/Task-Tracker/issues/434) | CHAT-SAFE-01 · The server waits for approval before deleting | P0 | ⬜ Open |
+| [#435](https://github.com/Rajnish-J/Task-Tracker/issues/435) | CHAT-SAFE-02 · Delete and Cancel card on the web | P0 | ⬜ Open |
+| [#436](https://github.com/Rajnish-J/Task-Tracker/issues/436) | CHAT-SAFE-03 · Approvals on Android, and older apps | P1 | ⬜ Open |
+| [#437](https://github.com/Rajnish-J/Task-Tracker/issues/437) | CHAT-SAFE-04 · Open approvals after a refresh | P1 | ⬜ Open |
+
+### [Chat Spec 7 · Speed](https://github.com/Rajnish-J/Task-Tracker/issues/403) · #403 · ⬜ Open
+
+Spec document: [`spec/chat/spec 7 - chat-speed.md`](spec/chat/spec%207%20-%20chat-speed.md) · Branch: `feat/chat-speed`
+
+| # | Sub-issue | Priority | Status |
+| - | --- | --- | --- |
+| [#438](https://github.com/Rajnish-J/Task-Tracker/issues/438) | CHAT-SPEED-01 · Record where the time goes | P0 | ⬜ Open |
+| [#439](https://github.com/Rajnish-J/Task-Tracker/issues/439) | CHAT-SPEED-02 · Fewer and grouped queries per message | P1 | ⬜ Open |
+| [#440](https://github.com/Rajnish-J/Task-Tracker/issues/440) | CHAT-SPEED-03 · Add checklist items in one go | P1 | ⬜ Open |
+| [#441](https://github.com/Rajnish-J/Task-Tracker/issues/441) | CHAT-SPEED-04 · One database trip per query, app-wide | P1 | ⬜ Open |
+
+### [Chat Spec 8 · AI Limits & Models](https://github.com/Rajnish-J/Task-Tracker/issues/404) · #404 · ⬜ Open
+
+Spec document: [`spec/chat/spec 8 - ai-limits-and-models.md`](spec/chat/spec%208%20-%20ai-limits-and-models.md) · Branch: `feat/chat-limits`
+
+| # | Sub-issue | Priority | Status |
+| - | --- | --- | --- |
+| [#442](https://github.com/Rajnish-J/Task-Tracker/issues/442) | CHAT-LIMIT-01 · Remove the Compound model | P0 | ⬜ Open |
+| [#443](https://github.com/Rajnish-J/Task-Tracker/issues/443) | CHAT-LIMIT-02 · Show when the AI is busy | P0 | ⬜ Open |
+| [#444](https://github.com/Rajnish-J/Task-Tracker/issues/444) | CHAT-LIMIT-03 · Record tokens for each reply | P1 | ⬜ Open |
+| [#445](https://github.com/Rajnish-J/Task-Tracker/issues/445) | CHAT-LIMIT-04 · Fair use per user | P1 | ⬜ Open |
+| [#446](https://github.com/Rajnish-J/Task-Tracker/issues/446) | CHAT-LIMIT-05 · Backup model | P1 | ⬜ Open |
+
+### [Chat Spec 9 · Chat Interface](https://github.com/Rajnish-J/Task-Tracker/issues/405) · #405 · ⬜ Open
+
+Spec document: [`spec/chat/spec 9 - chat-interface.md`](spec/chat/spec%209%20-%20chat-interface.md) · Branch: `feat/chat-interface`
+
+| # | Sub-issue | Priority | Status |
+| - | --- | --- | --- |
+| [#447](https://github.com/Rajnish-J/Task-Tracker/issues/447) | CHAT-UI-01 · Actions in plain words | P0 | ⬜ Open |
+| [#448](https://github.com/Rajnish-J/Task-Tracker/issues/448) | CHAT-UI-02 · Task cards in replies | P1 | ⬜ Open |
+| [#449](https://github.com/Rajnish-J/Task-Tracker/issues/449) | CHAT-UI-03 · Complete formatting | P1 | ⬜ Open |
+| [#450](https://github.com/Rajnish-J/Task-Tracker/issues/450) | CHAT-UI-04 · Phone and widget layout | P0 | ⬜ Open |
+| [#451](https://github.com/Rajnish-J/Task-Tracker/issues/451) | CHAT-UI-05 · Keyboard, touch and screen readers | P1 | ⬜ Open |
+| [#452](https://github.com/Rajnish-J/Task-Tracker/issues/452) | CHAT-UI-06 · Use the shared ScrollArea | P1 | ⬜ Open |
+| [#453](https://github.com/Rajnish-J/Task-Tracker/issues/453) | CHAT-UI-07 · Copy and Retry on replies | P1 | ⬜ Open |
 
 ## Android App
 
