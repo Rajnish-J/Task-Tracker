@@ -68,6 +68,8 @@ export function ChatPage() {
     onAutoSelectChange: preferences.setAutoSelect,
     model: preferences.model,
     onModelChange: preferences.setModel,
+    draft: chat.draft,
+    onDraftChange: chat.setDraft,
     // Until the chat in the address has loaded, a message could go elsewhere.
     sendBlocked:
       chat.isLoading || Boolean(conversationId && conversationId !== chat.conversationId),

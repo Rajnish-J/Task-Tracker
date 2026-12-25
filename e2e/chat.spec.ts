@@ -95,6 +95,8 @@ test("an AI error is explained", async ({ page, request }) => {
   await openChat(page, await createChat(request, first), first);
   await send(page, scripted("limit", [{ error: 429 }]));
   await expect(page.getByText(/Groq rate-limited/).first()).toBeVisible();
+  // Nothing came back, so the text is handed back to try again.
+  await expect(composer(page)).toHaveValue(/^limit /);
 });
 
 // Open bugs. Each is unmarked by the sub-issue that fixes it.
@@ -139,7 +141,6 @@ test("a cancelled message is not sent to the AI later", async ({ page, request }
 });
 
 test("a failed send keeps the typed text", async ({ page }) => {
-  test.fail(true, "CHAT-SEND-04 (#413)");
   await page.route("**/api/chat", (route) =>
     route.fulfill({ status: 500, json: { error: "Server is down" } }),
   );
@@ -147,6 +148,21 @@ test("a failed send keeps the typed text", async ({ page }) => {
   await send(page, "keep me");
   await expect(page.getByText("Server is down").first()).toBeVisible();
   await expect(composer(page)).toHaveValue("keep me");
+});
+
+test("offline and over-long messages stay in the box", async ({ page }) => {
+  await page.route("**/api/chat", (route) => route.abort("internetdisconnected"));
+  await page.goto("/chat");
+  await send(page, "offline text");
+  await expect(page.getByRole("heading", { name: "Ask anything" })).toBeVisible();
+  await expect(composer(page)).toHaveValue("offline text");
+
+  const long = "x".repeat(20_001);
+  await composer(page).fill(long);
+  await expect(page.getByText("20,001 / 20,000")).toBeVisible();
+  await composer(page).press("Enter");
+  await expect(page.getByText(/too long/).first()).toBeVisible();
+  await expect(composer(page)).toHaveValue(long);
 });
 
 test("a missing chat says so", async ({ page }) => {

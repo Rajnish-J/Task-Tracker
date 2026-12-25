@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
 import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/components/chat/types";
+import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 
 // What the composer's settings contribute to one request.
 export type SendOptions = {
@@ -21,11 +22,11 @@ type UseChatOptions = {
   onConversationCreated?: (conversationId: string) => void;
 };
 
+// Abort reason for switching or clearing the chat, as opposed to pressing Stop.
+const LEFT_CHAT = "left-chat";
+
 let clientMessageId = 0;
 const nextId = () => `local-${++clientMessageId}`;
-
-// Mirrors MAX_MESSAGE_CHARS in app/api/chat/route.ts.
-const MAX_MESSAGE_CHARS = 20_000;
 
 // Client state machine for one chat surface. Streams POST /api/chat (SSE over
 // fetch), appends text deltas and tool chips to the in-flight assistant
@@ -38,6 +39,14 @@ export function useChat(options: UseChatOptions = {}) {
   const [isStreaming, setIsStreaming] = React.useState(false);
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // The composer's text. It lives here because the composer is remounted when
+  // the start screen gives way to the conversation, and a failed send must still
+  // have it.
+  const [draft, setDraft] = React.useState("");
+  const chatIdRef = React.useRef(conversationId);
+  React.useEffect(() => {
+    chatIdRef.current = conversationId;
+  });
   const abortRef = React.useRef<AbortController | null>(null);
   const onCreatedRef = React.useRef(options.onConversationCreated);
   onCreatedRef.current = options.onConversationCreated;
@@ -58,12 +67,16 @@ export function useChat(options: UseChatOptions = {}) {
       const trimmed = text.trim();
       if (!trimmed || isStreaming) return;
 
+      // Text that did not get through goes back into an empty box.
+      const keepText = () => setDraft((current) => current || trimmed);
+
       // Caught here so a long paste fails instantly with a useful message
-      // instead of a round trip. Must match MAX_MESSAGE_CHARS in the route.
+      // instead of a round trip.
       if (trimmed.length > MAX_MESSAGE_CHARS) {
         const message = `That message is too long (${trimmed.length.toLocaleString()} characters) — trim it to ${MAX_MESSAGE_CHARS.toLocaleString()}, or split it across two messages.`;
         setError(message);
         toast.error(message);
+        keepText();
         return;
       }
 
@@ -71,7 +84,11 @@ export function useChat(options: UseChatOptions = {}) {
       setError(null);
       const userId = nextId();
       const assistantId = nextId();
-      // Set once the server says the reply is stored.
+      // accepted: the server has the message. replied: something came back.
+      // saved: the reply is stored.
+      let accepted = false;
+      let replied = false;
+      let failed = false;
       let saved = false;
       setMessages((current) => [
         ...current,
@@ -102,6 +119,10 @@ export function useChat(options: UseChatOptions = {}) {
           throw new Error(payload?.error ?? `Request failed (${response.status})`);
         }
 
+        // Only now is the box cleared, and only if nothing else was typed.
+        accepted = true;
+        setDraft((current) => (current.trim() === trimmed ? "" : current));
+
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = "";
@@ -123,6 +144,7 @@ export function useChat(options: UseChatOptions = {}) {
               break;
             }
             case "text":
+              replied = true;
               updateAssistant(assistantId, (message) => ({
                 ...message,
                 text: message.text + ((data.delta as string) ?? ""),
@@ -139,6 +161,7 @@ export function useChat(options: UseChatOptions = {}) {
               }));
               break;
             case "tool":
+              replied = true;
               if (data.state === "start") {
                 updateAssistant(assistantId, (message) => ({
                   ...message,
@@ -177,6 +200,7 @@ export function useChat(options: UseChatOptions = {}) {
               break;
             case "error": {
               const message = (data.message as string) ?? "Something went wrong.";
+              failed = true;
               setError(message);
               toast.error(message);
               break;
@@ -218,19 +242,25 @@ export function useChat(options: UseChatOptions = {}) {
           }
         }
       } catch (cause) {
-        if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+        if (!controller.signal.aborted) {
+          failed = true;
           const message = cause instanceof Error ? cause.message : "Something went wrong.";
           setError(message);
           toast.error(message);
         }
       } finally {
         setIsStreaming(false);
-        // Drop an assistant bubble that ended up completely empty.
+        // Leaving for another chat is not a failure to hand the text back for.
+        const left = controller.signal.reason === LEFT_CHAT;
+        if (!left && (!accepted || (failed && !replied))) keepText();
         setMessages((current) =>
           current
-            .filter(
-              (message) =>
-                message.id !== assistantId || message.text || message.toolCalls.length > 0,
+            // A message the server never accepted is only in the box. An
+            // assistant bubble that ended up completely empty is dropped.
+            .filter((message) =>
+              message.id === userId
+                ? accepted
+                : message.id !== assistantId || message.text || message.toolCalls.length > 0,
             )
             .map((message) =>
               message.id === userId && !saved ? { ...message, unanswered: true } : message,
@@ -246,8 +276,10 @@ export function useChat(options: UseChatOptions = {}) {
   const loadRef = React.useRef<string | null>(null);
 
   const loadConversation = React.useCallback(async (id: string) => {
-    abortRef.current?.abort();
+    abortRef.current?.abort(LEFT_CHAT);
     loadRef.current = id;
+    // Text typed for another chat does not follow into this one.
+    if (chatIdRef.current && chatIdRef.current !== id) setDraft("");
     setIsLoading(true);
     setError(null);
     try {
@@ -277,8 +309,9 @@ export function useChat(options: UseChatOptions = {}) {
   }, []);
 
   const reset = React.useCallback(() => {
-    abortRef.current?.abort();
+    abortRef.current?.abort(LEFT_CHAT);
     loadRef.current = null;
+    setDraft("");
     setIsLoading(false);
     setMessages([]);
     setConversationId(null);
@@ -287,6 +320,8 @@ export function useChat(options: UseChatOptions = {}) {
   }, []);
 
   return {
+    draft,
+    setDraft,
     messages,
     conversationId,
     isStreaming,

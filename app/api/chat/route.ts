@@ -28,6 +28,7 @@ import {
   messageText,
   normalizeStoredMessages,
 } from "@/lib/ai/history";
+import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
 import { describeStreamError } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
@@ -42,10 +43,6 @@ import { chatMessages, conversations } from "@/lib/db/schema";
 // agentic loop can stream for a while.
 export const runtime = "nodejs";
 export const maxDuration = 120;
-
-// Room for a pasted block of notes (a spec, a list of tickets) rather than a
-// single typed sentence — the model has a 131K context window.
-const MAX_MESSAGE_CHARS = 20_000;
 
 const bodySchema = z.object({
   conversationId: z.string().min(1).optional(),

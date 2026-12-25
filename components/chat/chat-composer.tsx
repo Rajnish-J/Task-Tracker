@@ -8,6 +8,7 @@ import { ToolsDialog } from "@/components/chat/tools-dialog";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { MAX_MESSAGE_CHARS, MESSAGE_COUNT_FROM } from "@/lib/ai/limits";
 import { cn } from "@/lib/utils";
 
 export type ComposerSettings = {
@@ -18,6 +19,9 @@ export type ComposerSettings = {
   onAutoSelectChange: (next: boolean) => void;
   model: string;
   onModelChange: (id: string) => void;
+  // The typed text, held by useChat so it outlives this component.
+  draft: string;
+  onDraftChange: (text: string) => void;
   // True while a saved chat is still loading: typing works, sending does not.
   sendBlocked?: boolean;
 };
@@ -52,10 +56,11 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
       model,
       onModelChange,
       sendBlocked = false,
+      draft,
+      onDraftChange,
     },
     ref,
   ) {
-    const [draft, setDraft] = React.useState("");
     const [toolsOpen, setToolsOpen] = React.useState(false);
     const [modelOpen, setModelOpen] = React.useState(false);
     const textareaRef = React.useRef<HTMLTextAreaElement>(null);
@@ -63,7 +68,7 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
 
     React.useImperativeHandle(ref, () => ({
       setDraft: (text: string) => {
-        setDraft(text);
+        onDraftChange(text);
         textareaRef.current?.focus();
       },
     }));
@@ -71,7 +76,7 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
     const submit = () => {
       const text = draft.trim();
       if (!text || isStreaming || sendBlocked) return;
-      setDraft("");
+      // Not cleared here: useChat does that once the server accepts the message.
       onSubmit(text);
     };
 
@@ -86,7 +91,7 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
         <Textarea
           ref={textareaRef}
           value={draft}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
@@ -100,6 +105,17 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
             hero ? "p-2 text-base" : "max-h-48 min-h-9 p-1.5",
           )}
         />
+
+        {draft.length >= MESSAGE_COUNT_FROM ? (
+          <p
+            className={cn(
+              "px-1.5 text-right text-xs",
+              draft.trim().length > MAX_MESSAGE_CHARS ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {draft.length.toLocaleString()} / {MAX_MESSAGE_CHARS.toLocaleString()}
+          </p>
+        ) : null}
 
         {/* min-w-0 lets the model chip's label truncate rather than pushing the
             send button off the edge in the narrow floating widget. */}
