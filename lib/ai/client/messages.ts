@@ -133,8 +133,11 @@ export function markInterrupted(message: ChatMessageView): ChatMessageView {
 
 // Whether a reply changed the workspace, however it ended: the boards behind the
 // chat are then read again.
-export const changedData = (message: ChatMessageView | undefined) =>
-  !!message?.toolCalls.some((call) => call.state === "ok" && MUTATION_TOOL_NAMES.has(call.name));
+export const countChanges = (message: ChatMessageView | undefined) =>
+  message?.toolCalls.filter((call) => call.state === "ok" && MUTATION_TOOL_NAMES.has(call.name))
+    .length ?? 0;
+
+export const changedData = (message: ChatMessageView | undefined) => countChanges(message) > 0;
 
 // Once the stream is over. A reply with nothing in it is removed, and how it
 // ended moves to the question, which is where a reloaded chat shows it.

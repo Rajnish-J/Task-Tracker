@@ -53,15 +53,15 @@ There is nowhere to save the state of a reply.
 
 **Tasks**
 
-- [ ] New table `ChatTurn`: conversation, status (`running`, `done`, `stopped`, `failed`), model, error code, token counts, start and end time.
-- [ ] Nullable `ChatMessage.turnId`. Old messages stay without one.
-- [ ] Row-level security policies like the other chat tables. Store no message text in the table; error codes only.
-- [ ] Migration, apply script and rollback, following `drizzle/0017_row_level_security.sql`.
+- [x] New table `ChatTurn`: conversation, status (`running`, `done`, `stopped`, `failed`), model, error code, token counts, start and end time.
+- [x] Nullable `ChatMessage.turnId`. Old messages stay without one.
+- [x] Row-level security policies like the other chat tables. Store no message text in the table; error codes only.
+- [x] Migration, apply script and rollback, following `drizzle/0017_row_level_security.sql`.
 
 **Acceptance criteria**
 
-- [ ] Old chats open unchanged.
-- [ ] A user cannot read or change another user’s turns, checked by the RLS script.
+- [x] Old chats open unchanged.
+- [x] A user cannot read or change another user’s turns, checked by the RLS script.
 
 ---
 
@@ -80,14 +80,14 @@ Steps are saved after the whole reply succeeds, so an AI error loses the record 
 
 **Tasks**
 
-- [ ] Save messages when each step ends, using the AI SDK’s step callback.
-- [ ] Save partial text when a reply is stopped or fails.
-- [ ] Keep the encryption of message content and text.
+- [x] Save messages when each step ends, using the AI SDK’s step callback.
+- [x] Save partial text when a reply is stopped or fails.
+- [x] Keep the encryption of message content and text.
 
 **Acceptance criteria**
 
-- [ ] A task created before an AI error is still shown in the chat after a refresh.
-- [ ] The text visible at Stop is still there after a refresh.
+- [x] A task created before an AI error is still shown in the chat after a refresh.
+- [x] The text visible at Stop is still there after a refresh.
 
 ---
 
@@ -106,14 +106,14 @@ An error disappears on refresh, and the AI is not told that an earlier request w
 
 **Tasks**
 
-- [ ] Set the status of every turn, including turns left `running` by a crash.
-- [ ] Tell the AI in the history that a stopped or failed request must not be continued unless the user asks.
-- [ ] Return the status and error when a chat is opened.
+- [x] Set the status of every turn, including turns left `running` by a crash.
+- [x] Tell the AI in the history that a stopped or failed request must not be continued unless the user asks.
+- [x] Return the status and error when a chat is opened.
 
 **Acceptance criteria**
 
-- [ ] After a refresh, a failed reply still shows its error.
-- [ ] A stopped request is not carried out by the next message.
+- [x] After a refresh, a failed reply still shows its error.
+- [x] A stopped request is not carried out by the next message.
 
 ---
 
@@ -132,12 +132,12 @@ A failed action is red while live, but looks successful after a refresh, because
 
 **Tasks**
 
-- [ ] Save a success flag with each action result, and use it on reload.
-- [ ] Never send the flag to the AI provider. Results without a flag keep today’s display.
+- [x] Save a success flag with each action result, and use it on reload.
+- [x] Never send the flag to the AI provider. Results without a flag keep today’s display.
 
 **Acceptance criteria**
 
-- [ ] A failed action is still red after a refresh.
+- [x] A failed action is still red after a refresh.
 
 ---
 
@@ -156,16 +156,16 @@ Leaving the page cancels the reply, and the server cannot tell leaving from pres
 
 **Tasks**
 
-- [ ] Continue the reply on the server when a client that sends a turn id disconnects.
-- [ ] Add a Stop request, checked between steps and while streaming.
-- [ ] Clients that send no turn id (installed Android apps) keep today’s behaviour: disconnecting stops the reply.
-- [ ] Opening a chat with a running turn shows its progress.
+- [x] Continue the reply on the server when a client that sends a turn id disconnects.
+- [x] Add a Stop request, checked between steps and while streaming.
+- [x] Clients that send no turn id (installed Android apps) keep today’s behaviour: disconnecting stops the reply.
+- [x] Opening a chat with a running turn shows its progress.
 
 **Acceptance criteria**
 
-- [ ] Closing the tab mid-reply and opening the chat later shows the finished reply.
-- [ ] Stop ends the reply, and no further action starts.
-- [ ] An older Android build can still stop a reply.
+- [x] Closing the tab mid-reply and opening the chat later shows the finished reply.
+- [x] Stop ends the reply, and no further action starts.
+- [x] An older Android build can still stop a reply.
 
 ---
 
@@ -183,14 +183,14 @@ A repeated request, such as a double tap or a network retry, would run the actio
 
 **Tasks**
 
-- [ ] The client creates the turn id. The server accepts each id once and returns the existing turn on a repeat.
-- [ ] Number messages safely when two arrive together.
-- [ ] One running reply per chat; a second one gets a clear message.
+- [x] The client creates the turn id. The server accepts each id once and returns the existing turn on a repeat.
+- [x] Number messages safely when two arrive together.
+- [x] One running reply per chat; a second one gets a clear message.
 
 **Acceptance criteria**
 
-- [ ] Sending the same request twice creates one task.
-- [ ] Two tabs sending at once both get a valid result or a clear message.
+- [x] Sending the same request twice creates one task.
+- [x] Two tabs sending at once both get a valid result or a clear message.
 
 ---
 
@@ -208,14 +208,14 @@ The same logic is written twice and can drift apart.
 
 **Tasks**
 
-- [ ] Move the Android versions of the reader and updater to `lib/ai/client/`, with their tests.
-- [ ] Use them on the web and in the app.
-- [ ] Keep them free of browser, Next.js and React Native imports.
+- [x] Move the Android versions of the reader and updater to `lib/ai/client/`, with their tests.
+- [x] Use them on the web and in the app.
+- [x] Keep them free of browser, Next.js and React Native imports.
 
 **Acceptance criteria**
 
-- [ ] The web and Android tests both pass on the shared code.
-- [ ] `use-chat.ts` has no stream parsing of its own.
+- [x] The web and Android tests both pass on the shared code.
+- [x] `use-chat.ts` has no stream parsing of its own.
 
 ---
 
@@ -234,12 +234,12 @@ All actions are shown first and all text after. Text from separate steps is join
 
 **Tasks**
 
-- [ ] Add an ordered list of parts to the message format. Keep `text` and `toolCalls` for installed Android apps.
-- [ ] Return the same order when a chat is reloaded.
+- [x] Add an ordered list of parts to the message format. Keep `text` and `toolCalls` for installed Android apps.
+- [x] Return the same order when a chat is reloaded.
 
 **Acceptance criteria**
 
-- [ ] A reply with text, action, text looks the same live and after a refresh.
+- [x] A reply with text, action, text looks the same live and after a refresh.
 
 ---
 
@@ -258,14 +258,14 @@ Moving between the page and the widget, or to another chat, drops the reply in p
 
 **Tasks**
 
-- [ ] A provider in the app layout that holds chats by id and their running replies.
-- [ ] The page and the widget both read from it.
-- [ ] Clear it on sign-out.
+- [x] A provider in the app layout that holds chats by id and their running replies.
+- [x] The page and the widget both read from it.
+- [x] Clear it on sign-out.
 
 **Acceptance criteria**
 
-- [ ] Start a reply in the widget, open the full page: it continues there.
-- [ ] Switch to another chat and back: the reply is still arriving or finished.
+- [x] Start a reply in the widget, open the full page: it continues there.
+- [x] Switch to another chat and back: the reply is still arriving or finished.
 
 ---
 
@@ -284,13 +284,13 @@ If the connection drops, half a sentence stays on screen with “Creating task�
 
 **Tasks**
 
-- [ ] Treat a stream that ends without the `done` event as interrupted.
-- [ ] Show “Connection lost” with Retry. Retry first loads what the server saved, then sends the same turn id.
+- [x] Treat a stream that ends without the `done` event as interrupted.
+- [x] Show “Connection lost” with Retry. Retry first loads what the server saved, then sends the same turn id.
 
 **Acceptance criteria**
 
-- [ ] Cutting the connection mid-reply shows the message, and no action stays on “running”.
-- [ ] Retry never repeats an action that already worked.
+- [x] Cutting the connection mid-reply shows the message, and no action stays on “running”.
+- [x] Retry never repeats an action that already worked.
 
 ---
 
@@ -309,8 +309,8 @@ Boards and sidebar counts refresh only when a reply finishes normally.
 
 **Tasks**
 
-- [ ] Refresh whenever at least one changing action succeeded, however the reply ended.
-- [ ] Refresh once per reply, not once per action.
+- [x] Refresh whenever at least one changing action succeeded, however the reply ended.
+- [x] Refresh once per reply, not once per action.
 
 **Acceptance criteria**
 
@@ -318,6 +318,6 @@ Boards and sidebar counts refresh only when a reply finishes normally.
 
 ## 4. Definition of done
 
-- [ ] All 11 sub-issues merged into `develop`.
-- [ ] Lint, typecheck, build and tests pass, including the browser tests.
+- [x] All 11 sub-issues merged into `develop`.
+- [x] Lint, typecheck, build and tests pass, including the browser tests.
 - [ ] Checked signed in, at desktop and phone widths, and with an installed Android build.

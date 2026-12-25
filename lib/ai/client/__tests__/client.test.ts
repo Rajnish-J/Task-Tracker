@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyEvent,
   changedData,
+  countChanges,
   chatRequest,
   markInterrupted,
   replyPieces,
@@ -82,6 +83,7 @@ describe("message updater", () => {
     expect(changedData(run("create_task", false))).toBe(false);
     expect(changedData(run("list_sections", true))).toBe(false);
     expect(changedData(undefined)).toBe(false);
+    expect(countChanges(run("create_task", true))).toBe(1);
   });
 
   it("records how a reply ended, and leaves it alone otherwise", () => {
