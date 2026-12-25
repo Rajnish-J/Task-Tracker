@@ -22,6 +22,13 @@ if (!process.env.E2E_SKIP_BUILD) execSync("npm run build", { stdio: "inherit", e
 const schema = execSync("npx drizzle-kit export", { encoding: "utf8", env });
 
 neonConfig.webSocketConstructor = ws;
+// CI's database sits behind a local proxy, as in lib/db/index.ts.
+if (new URL(url).hostname === "db.localtest.me") {
+  neonConfig.wsProxy = (host) => `${host}:4444/v2`;
+  neonConfig.useSecureWebSocket = false;
+  neonConfig.pipelineTLS = false;
+  neonConfig.pipelineConnect = false;
+}
 const pool = new Pool({ connectionString: url });
 await pool.query(
   `DROP SCHEMA public CASCADE; CREATE SCHEMA public; CREATE EXTENSION pg_trgm; ${schema}`,

@@ -62,51 +62,57 @@ jobs:
       - name: Build
         run: npm run build
 
-  # Browser tests (chat spec 1). They empty the database named by the
-  # TEST_DATABASE_URL secret on every run, so it must be a separate one whose
-  # name ends in _e2e. Forks have no secrets and skip with a notice.
+  # Browser tests (chat spec 1) against a database that exists only for this run:
+  # Postgres behind a stand-in for Neon's HTTP and WebSocket proxy. No secret and
+  # no shared state, so forks run them too.
   e2e:
     name: Browser tests
     runs-on: ubuntu-latest
 
-    # One database, so runs take turns instead of emptying it under each other.
-    concurrency:
-      group: e2e-database
-      cancel-in-progress: false
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ${{ github.run_id }}
+          POSTGRES_DB: tasktracker_e2e
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tasktracker_e2e"
+          --health-interval 2s
+          --health-retries 30
+      neon-proxy:
+        image: ghcr.io/timowilhelm/local-neon-http-proxy:main
+        env:
+          PG_CONNECTION_STRING: postgres://postgres:${{ github.run_id }}@postgres:5432/tasktracker_e2e
+        ports:
+          - 4444:4444
 
     env:
-      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+      # The password is made up for this run and dies with the database.
+      # db.localtest.me is a public name for this machine; the host is what
+      # switches the Neon driver to the proxy.
+      TEST_DATABASE_URL: postgres://postgres:${{ github.run_id }}@db.localtest.me:5432/tasktracker_e2e
 
     steps:
-      - name: Explain a skipped run
-        if: env.TEST_DATABASE_URL == ''
-        run: echo "::notice title=Browser tests skipped::The TEST_DATABASE_URL secret is not set."
-
       - name: Checkout
-        if: env.TEST_DATABASE_URL != ''
         uses: actions/checkout@v4
 
       - name: Setup Node.js
-        if: env.TEST_DATABASE_URL != ''
         uses: actions/setup-node@v4
         with:
           node-version: 22.x
           cache: npm
 
       - name: Install dependencies
-        if: env.TEST_DATABASE_URL != ''
         run: npm ci
 
       - name: Install the browser
-        if: env.TEST_DATABASE_URL != ''
         run: npx playwright install --with-deps chromium
 
       - name: Browser tests
-        if: env.TEST_DATABASE_URL != ''
         run: npm run test:e2e
 
       - name: Attach the report and screenshots
-        if: failure() && env.TEST_DATABASE_URL != ''
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: browser-test-report
