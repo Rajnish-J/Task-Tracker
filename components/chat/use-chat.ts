@@ -69,10 +69,13 @@ export function useChat(options: UseChatOptions = {}) {
 
       const targetId = options.conversationId ?? conversationId;
       setError(null);
+      const userId = nextId();
       const assistantId = nextId();
+      // Set once the server says the reply is stored.
+      let saved = false;
       setMessages((current) => [
         ...current,
-        { id: nextId(), role: "user", text: trimmed, toolCalls: [] },
+        { id: userId, role: "user", text: trimmed, toolCalls: [] },
         { id: assistantId, role: "assistant", text: "", toolCalls: [] },
       ]);
       setIsStreaming(true);
@@ -179,6 +182,7 @@ export function useChat(options: UseChatOptions = {}) {
               break;
             }
             case "done":
+              saved = Boolean(data.saved);
               if (data.mutated) {
                 // Server actions already revalidated; refresh re-renders the
                 // boards/sidebar from fresh data behind the chat.
@@ -223,10 +227,14 @@ export function useChat(options: UseChatOptions = {}) {
         setIsStreaming(false);
         // Drop an assistant bubble that ended up completely empty.
         setMessages((current) =>
-          current.filter(
-            (message) =>
-              message.id !== assistantId || message.text || message.toolCalls.length > 0,
-          ),
+          current
+            .filter(
+              (message) =>
+                message.id !== assistantId || message.text || message.toolCalls.length > 0,
+            )
+            .map((message) =>
+              message.id === userId && !saved ? { ...message, unanswered: true } : message,
+            ),
         );
       }
     },

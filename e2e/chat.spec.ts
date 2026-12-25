@@ -121,11 +121,13 @@ test("nothing can be sent while a chat is loading", async ({ page, request }) =>
 });
 
 test("a cancelled message is not sent to the AI later", async ({ page, request }) => {
-  test.fail(true, "CHAT-SEND-03 (#412)");
   const first = unique("seed");
   await openChat(page, await createChat(request, first), first);
   const cancelled = unique("cancelled");
+  // Stop only once the server has the message: a response means it is saved.
+  const accepted = page.waitForResponse("**/api/chat");
   await send(page, scripted(cancelled, [{ delayMs: 30_000, text: "too late" }]));
+  await accepted;
   await page.getByRole("button", { name: "Stop generating" }).click();
   await expect(page.getByText("Not answered")).toBeVisible();
   const next = unique("next");

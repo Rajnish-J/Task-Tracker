@@ -141,6 +141,15 @@ export function normalizeStoredMessages(rows: StoredRow[]): ModelMessage[] {
   return messages;
 }
 
+// A user message directly followed by another was never answered: the reply was
+// stopped or failed. Sent again with the next request, the model would carry out
+// the old instruction too, so it is left out.
+export function dropUnanswered(messages: ModelMessage[]): ModelMessage[] {
+  return messages.filter(
+    (message, index) => !(message.role === "user" && messages[index + 1]?.role === "user"),
+  );
+}
+
 export function messageText(message: ModelMessage): string {
   if (typeof message.content === "string") return message.content.trim();
   if (!Array.isArray(message.content)) return "";

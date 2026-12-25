@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  dropUnanswered,
   hasText,
   hasToolCall,
   messageText,
@@ -86,5 +87,15 @@ describe("reading stored messages", () => {
     ]);
     expect(storedToolCalls("text")).toEqual([]);
     expect(storedToolResults(null)).toEqual([]);
+  });
+});
+
+describe("dropUnanswered", () => {
+  it("leaves out a message that got no reply, keeping the newest", () => {
+    const user = (content: string) => ({ role: "user" as const, content });
+    const reply = { role: "assistant" as const, content: "ok" };
+    expect(
+      dropUnanswered([user("a"), reply, user("create task A"), user("create task B")]),
+    ).toEqual([user("a"), reply, user("create task B")]);
   });
 });

@@ -29,6 +29,8 @@ export type ChatMessageView = {
   text: string;
   toolCalls: ToolCallView[];
   selection?: ToolSelectionView;
+  // A user message that never got a reply.
+  unanswered?: boolean;
 };
 
 export type ConversationSummary = {

@@ -74,6 +74,11 @@ describe("GET /api/chat/conversations/[id]", () => {
       { id: "a", name: "create_task", state: "ok", result: "Created" },
       { id: "b", name: "move_task", state: "error", result: "Nope" },
     ]);
+    expect(body.messages.map((m: { unanswered?: boolean }) => Boolean(m.unanswered))).toEqual([
+      false,
+      false,
+      true,
+    ]);
   });
 
   it("answers 401 when signed out and 404 for someone else's chat", async () => {

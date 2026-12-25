@@ -22,6 +22,7 @@ import {
 } from "@/lib/ai/client";
 import { buildWorkspaceContext } from "@/lib/ai/context";
 import {
+  dropUnanswered,
   hasText,
   hasToolCall,
   messageText,
@@ -145,7 +146,7 @@ async function loadHistory(uid: string, conversationId: string): Promise<ModelMe
     const message = messages[start];
     if (message.role === "user" && hasText(message)) break;
   }
-  let trimmed = messages.slice(start);
+  let trimmed = dropUnanswered(messages.slice(start));
 
   const last = trimmed[trimmed.length - 1];
   if (last?.role === "assistant" && hasToolCall(last)) {
@@ -365,7 +366,8 @@ export async function POST(req: Request) {
           });
         }
 
-        sse(controller, "done", { mutated: toolRuntime.didMutate() });
+        // saved: the reply is stored, so the message counts as answered.
+        sse(controller, "done", { mutated: toolRuntime.didMutate(), saved: true });
       } catch (error) {
         console.error("Chat stream failed:", error);
         const message = describeStreamError(error, provider);

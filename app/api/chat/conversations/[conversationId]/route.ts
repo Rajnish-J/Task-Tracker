@@ -75,6 +75,7 @@ export async function GET(req: Request, context: RouteContext) {
     role: "user" | "assistant";
     text: string;
     toolCalls: RenderToolCall[];
+    unanswered?: boolean;
   };
 
   // One assistant turn spans several stored rows (a tool-call row per step, the
@@ -147,6 +148,12 @@ ${text}` : text;
       toolCalls,
     });
   }
+
+  messages.forEach((message, index) => {
+    if (message.role === "user" && messages[index + 1]?.role !== "assistant") {
+      message.unanswered = true;
+    }
+  });
 
   return NextResponse.json({
     conversation: {
