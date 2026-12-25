@@ -18,6 +18,8 @@ export type ComposerSettings = {
   onAutoSelectChange: (next: boolean) => void;
   model: string;
   onModelChange: (id: string) => void;
+  // True while a saved chat is still loading: typing works, sending does not.
+  sendBlocked?: boolean;
 };
 
 type ChatComposerProps = ComposerSettings & {
@@ -49,6 +51,7 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
       onAutoSelectChange,
       model,
       onModelChange,
+      sendBlocked = false,
     },
     ref,
   ) {
@@ -67,7 +70,7 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
 
     const submit = () => {
       const text = draft.trim();
-      if (!text || isStreaming) return;
+      if (!text || isStreaming || sendBlocked) return;
       setDraft("");
       onSubmit(text);
     };
@@ -158,7 +161,7 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
               <Button
                 size="icon-sm"
                 onClick={submit}
-                disabled={!draft.trim() || isStreaming}
+                disabled={!draft.trim() || isStreaming || sendBlocked}
                 aria-label="Send message"
                 className="rounded-full"
               >

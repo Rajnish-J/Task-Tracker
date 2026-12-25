@@ -100,7 +100,6 @@ test("an AI error is explained", async ({ page, request }) => {
 // Open bugs. Each is unmarked by the sub-issue that fixes it.
 
 test("nothing can be sent while a chat is loading", async ({ page, request }) => {
-  test.fail(true, "CHAT-SEND-02 (#411)");
   const first = unique("seed");
   const id = await createChat(request, first);
   let release = () => {};

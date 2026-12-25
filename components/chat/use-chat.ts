@@ -11,6 +11,8 @@ export type SendOptions = {
   enabledTools?: string[];
   autoSelect?: boolean;
   model?: string;
+  // The chat named by the address, which wins over the loaded one.
+  conversationId?: string;
 };
 
 type UseChatOptions = {
@@ -65,6 +67,7 @@ export function useChat(options: UseChatOptions = {}) {
         return;
       }
 
+      const targetId = options.conversationId ?? conversationId;
       setError(null);
       const assistantId = nextId();
       setMessages((current) => [
@@ -82,7 +85,7 @@ export function useChat(options: UseChatOptions = {}) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            conversationId: conversationId ?? undefined,
+            conversationId: targetId ?? undefined,
             message: trimmed,
             enabledTools: options.enabledTools,
             autoSelect: options.autoSelect ?? false,
@@ -104,7 +107,7 @@ export function useChat(options: UseChatOptions = {}) {
           switch (event) {
             case "meta": {
               const id = data.conversationId as string;
-              if (!conversationId && id) {
+              if (!targetId && id) {
                 setConversationId(id);
                 if (onCreatedRef.current) {
                   onCreatedRef.current(id);

@@ -56,8 +56,8 @@ export function ChatPage() {
   const { enabledTools, autoSelect, model } = preferences;
 
   const send = React.useCallback(
-    (text: string) => chat.send(text, { enabledTools, autoSelect, model }),
-    [chat, enabledTools, autoSelect, model],
+    (text: string) => chat.send(text, { enabledTools, autoSelect, model, conversationId }),
+    [chat, enabledTools, autoSelect, model, conversationId],
   );
 
   const composerSettings = {
@@ -68,6 +68,9 @@ export function ChatPage() {
     onAutoSelectChange: preferences.setAutoSelect,
     model: preferences.model,
     onModelChange: preferences.setModel,
+    // Until the chat in the address has loaded, a message could go elsewhere.
+    sendBlocked:
+      chat.isLoading || Boolean(conversationId && conversationId !== chat.conversationId),
   };
 
   // `!conversationId` covers the first render of /chat/[id], before the load
