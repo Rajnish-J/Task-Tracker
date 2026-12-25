@@ -25,7 +25,6 @@ import {
   dropUnanswered,
   hasText,
   hasToolCall,
-  messageText,
   normalizeStoredMessages,
 } from "@/lib/ai/history";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
@@ -36,6 +35,8 @@ import { deriveConversationTitle } from "@/lib/ai/title";
 import { ALL_TOOL_NAMES, clipArgs } from "@/lib/ai/tool-catalog";
 import { selectTools } from "@/lib/ai/tool-select";
 import { createToolRuntime } from "@/lib/ai/tool-set";
+import { createTurnRecorder } from "@/lib/ai/turn-recorder";
+import { finishTurn, saveMessage, startTurn, type TurnEnd } from "@/lib/ai/turn-store";
 import { db } from "@/lib/db";
 import { chatMessages, conversations } from "@/lib/db/schema";
 
@@ -87,37 +88,6 @@ const dropReasoning = () =>
   });
 const HISTORY_ROWS = 24;
 
-async function nextIdx(conversationId: string) {
-  const [last] = await db
-    .select({ idx: chatMessages.idx })
-    .from(chatMessages)
-    .where(eq(chatMessages.conversationId, conversationId))
-    .orderBy(desc(chatMessages.idx))
-    .limit(1);
-  return (last?.idx ?? -1) + 1;
-}
-
-// Messages are stored encrypted beside the plaintext columns (AND-SEC-06),
-// under the signed-in user's key.
-async function persistRow(
-  uid: string,
-  conversationId: string,
-  role: string,
-  content: unknown,
-  text: string | null,
-) {
-  const cipher = await userCipher(uid);
-  await db.insert(chatMessages).values({
-    conversationId,
-    idx: await nextIdx(conversationId),
-    role,
-    content,
-    contentEnc: cipher.json(MESSAGE, "content", content),
-    text,
-    textEnc: cipher.text(MESSAGE, "text", text),
-  });
-}
-
 // Load replayable history: last N rows, head-trimmed so the sequence starts at
 // a user text message (a history starting with an orphaned tool result is
 // rejected), and tail-trimmed so it never ends with an assistant tool call
@@ -151,19 +121,6 @@ async function loadHistory(uid: string, conversationId: string): Promise<ModelMe
   }
 
   return trimmed;
-}
-
-// Tool timings and failures exist only in memory, so a replayed conversation
-// would lose them. Stamped onto each stored tool-result block as _durationMs and
-// _ok — UI-only fields that lib/ai/history.ts strips when it rebuilds messages
-// for the provider.
-function stampResults(content: unknown, runtime: ReturnType<typeof createToolRuntime>) {
-  if (!Array.isArray(content)) return content;
-  return content.map((part) => {
-    if (part?.type !== "tool-result") return part;
-    const record = runtime.calls.get(part.toolCallId);
-    return record ? { ...part, _durationMs: record.durationMs, _ok: record.ok } : part;
-  });
 }
 
 function sse(controller: ReadableStreamDefaultController, event: string, data: unknown) {
@@ -236,9 +193,12 @@ export async function POST(req: Request) {
     conversationId = created.id;
   }
 
-  await persistRow(
+  const convId = conversationId;
+  const turnId = await startTurn(convId, modelId);
+  await saveMessage(
     uid,
-    conversationId,
+    convId,
+    turnId,
     "user",
     [{ type: "text", text: body.message }],
     body.message,
@@ -261,9 +221,13 @@ export async function POST(req: Request) {
   const system = buildSystemPrompt(snapshot);
   const model = getChatModel(body.model);
 
-  const convId = conversationId;
   const stream = new ReadableStream({
     async start(controller) {
+      const recorder = createTurnRecorder(
+        (role, content, text) => saveMessage(uid, convId, turnId, role, content, text),
+        toolRuntime.calls,
+      );
+      let status: TurnEnd["status"] = "failed";
       try {
         sse(controller, "meta", { conversationId: convId, model: modelId });
         if (selection) {
@@ -294,11 +258,13 @@ export async function POST(req: Request) {
             smoothStream({ delayInMs: STREAM_WORD_DELAY_MS, chunking: "word" }),
           ],
           abortSignal: req.signal,
+          onStepEnd: (step) => recorder.stepEnd(step),
         });
 
         for await (const part of result.fullStream) {
           switch (part.type) {
             case "text-delta":
+              recorder.text(part.text);
               sse(controller, "text", { delta: part.text });
               break;
             case "tool-call": {
@@ -334,6 +300,9 @@ export async function POST(req: Request) {
               });
               break;
             }
+            case "finish-step":
+              recorder.stepRead();
+              break;
             case "error":
               throw part.error;
             default:
@@ -341,22 +310,13 @@ export async function POST(req: Request) {
           }
         }
 
-        // Persist every step, not just the last one: result.response carries
-        // only the final step, which would drop the assistant tool-call and
-        // tool-result messages and leave replayed conversations without their
-        // activity chips (and without the context to continue the thread).
+        // Stop, or the client went away: the stream ends without an error.
+        req.signal.throwIfAborted();
+
+        // Every step is saved as it ends; this waits for those writes.
         const steps = await result.steps;
-        for (const step of steps) {
-          for (const message of step.response.messages) {
-            await persistRow(
-              uid,
-              convId,
-              message.role,
-              stampResults(message.content, toolRuntime),
-              messageText(message) || null,
-            );
-          }
-        }
+        await recorder.complete(steps);
+        status = "done";
 
         if (steps.length >= MAX_STEPS) {
           sse(controller, "error", {
@@ -367,7 +327,11 @@ export async function POST(req: Request) {
         // saved: the reply is stored, so the message counts as answered.
         sse(controller, "done", { mutated: toolRuntime.didMutate(), saved: true });
       } catch (error) {
+        status = req.signal.aborted ? "stopped" : "failed";
         console.error("Chat stream failed:", error);
+        // A running action finishes first, so that it is saved with the rest.
+        await toolRuntime.settled();
+        await recorder.interrupt().catch((cause) => console.error("Could not save the reply:", cause));
         const message = describeStreamError(error, provider);
         try {
           sse(controller, "error", { message });
@@ -376,6 +340,9 @@ export async function POST(req: Request) {
           // Controller already closed (client disconnected) — nothing to send.
         }
       } finally {
+        await finishTurn(turnId, { status, ...recorder.usage }).catch((cause) =>
+          console.error("Could not close the chat turn:", cause),
+        );
         try {
           controller.close();
         } catch {

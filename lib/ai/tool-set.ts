@@ -63,6 +63,7 @@ function allowNullForOptionals(schema: JSONSchema7): JSONSchema7 {
 // and its timing to the UI without re-deriving either.
 export type ToolCallRecord = {
   name: string;
+  input: unknown;
   durationMs: number;
   ok: boolean;
   // Exactly the text the model saw (already capped).
@@ -75,6 +76,8 @@ export type ToolRuntime = {
   failed: Set<string>;
   calls: Map<string, ToolCallRecord>;
   didMutate: () => boolean;
+  // Resolves once no tool is still running.
+  settled: () => Promise<void>;
 };
 
 export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime {
@@ -84,6 +87,15 @@ export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime 
   const failed = new Set<string>();
   const calls = new Map<string, ToolCallRecord>();
   let mutated = false;
+  const running = new Set<Promise<unknown>>();
+
+  function track<T>(run: () => Promise<T>): Promise<T> {
+    const call = run();
+    running.add(call);
+    const done = () => running.delete(call);
+    call.then(done, done);
+    return call;
+  }
 
   const entries = CHAT_TOOLS.filter((def) => !allow || allow.has(def.name)).map(
     (def) =>
@@ -92,7 +104,7 @@ export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime 
         tool({
           description: def.description,
           inputSchema: jsonSchema(allowNullForOptionals(def.input_schema)),
-          execute: async (input, { toolCallId }) => {
+          execute: (input, { toolCallId }) => track(async () => {
             // Timed here rather than around the stream parts in the route:
             // smoothStream paces the stream word by word, so a tool-call part
             // queued behind buffered narration is *delivered* late and a
@@ -107,6 +119,7 @@ export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime 
               // record and strand the row on "running".
               calls.set(toolCallId, {
                 name: def.name,
+                input,
                 durationMs: Date.now() - startedAt,
                 ok: false,
                 result: cause instanceof Error ? cause.message : String(cause),
@@ -125,13 +138,14 @@ export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime 
             const content = result.content.slice(0, MAX_TOOL_RESULT_CHARS);
             calls.set(toolCallId, {
               name: def.name,
+              input,
               durationMs: Date.now() - startedAt,
               ok: !result.isError,
               result: content,
               resultTruncated: content.length < result.content.length,
             });
             return content;
-          },
+          }),
         }),
       ] as const,
   );
@@ -141,5 +155,8 @@ export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime 
     failed,
     calls,
     didMutate: () => mutated,
+    settled: async () => {
+      await Promise.allSettled([...running]);
+    },
   };
 }
