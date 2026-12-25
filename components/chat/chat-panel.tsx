@@ -58,7 +58,7 @@ const MessageBubble = React.memo(function MessageBubble({
       <div className="flex flex-col items-end gap-1">
         <div
           data-role="user"
-          className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm whitespace-pre-wrap text-primary-foreground"
+          className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm wrap-anywhere whitespace-pre-wrap text-primary-foreground"
         >
           {message.text}
         </div>
@@ -80,7 +80,7 @@ const MessageBubble = React.memo(function MessageBubble({
       <div className="mt-1 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
         <Sparkles className="size-3.5" />
       </div>
-      <div className="min-w-0 flex-1 space-y-1">
+      <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
         {pieces.map((piece, index) =>
           piece.type === "tool" ? (
             <React.Fragment key={piece.call.id}>

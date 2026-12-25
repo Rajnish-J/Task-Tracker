@@ -97,7 +97,7 @@ export function Markdown({ text, className }: { text: string; className?: string
         if (block.kind === "table") {
           return (
             <div key={index} className="my-2 overflow-x-auto rounded-md border">
-              <table className="w-full border-collapse text-xs">
+              <table className="w-full border-collapse text-xs wrap-normal">
                 <thead>
                   <tr className="border-b bg-muted/40">
                     {block.header.map((cell, cellIndex) => (
