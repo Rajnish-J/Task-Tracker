@@ -46,6 +46,14 @@ const COLOR_CLASS_BY_LABEL = new Map(
 
 const id = (description: string) => ({ type: "string" as const, description });
 
+// Removing a value is its own, named request. Models send null for fields they
+// are not changing, so null must never erase anything.
+const clearList = (fields: string[]) => ({
+  type: "array" as const,
+  items: { type: "string" as const, enum: fields },
+  description: "Fields the user asked to remove",
+});
+
 // Ceiling for one create_story_tasks call — keeps a runaway paste bounded.
 const MAX_BULK_STORY_TASKS = 25;
 
@@ -124,9 +132,10 @@ export const CHAT_TOOLS: ChatToolDef[] = [
         name: { type: "string", description: "New name (2-80 chars)" },
         description: { type: "string", description: "New description (max 240 chars)" },
         parentSectionId: {
-          type: ["string", "null"],
-          description: "New parent section id, or null to move to the top level",
+          type: "string",
+          description: "New parent section id",
         },
+        clear: clearList(["description", "parentSectionId"]),
       },
       required: ["sectionId"],
       additionalProperties: false,
@@ -170,9 +179,10 @@ export const CHAT_TOOLS: ChatToolDef[] = [
         name: { type: "string", description: "New name (2-80 chars)" },
         description: { type: "string", description: "New description (max 240 chars)" },
         sectionId: {
-          type: ["string", "null"],
-          description: "Section id to move the project into, or null to ungroup it",
+          type: "string",
+          description: "Section id to move the project into",
         },
+        clear: clearList(["description", "sectionId"]),
       },
       required: ["projectId"],
       additionalProperties: false,
@@ -280,26 +290,27 @@ export const CHAT_TOOLS: ChatToolDef[] = [
         taskId: id("Task id to update"),
         title: { type: "string", description: "New title (2-120 chars)" },
         shortDescription: {
-          type: ["string", "null"],
-          description: "New one-liner (max 160 chars), or null to clear",
+          type: "string",
+          description: "New one-liner (max 160 chars)",
         },
         description: {
-          type: ["string", "null"],
-          description: "New details (max 600 chars), or null to clear",
+          type: "string",
+          description: "New details (max 600 chars)",
         },
         notes: {
-          type: ["string", "null"],
-          description: "New notes (max 1200 chars), or null to clear",
+          type: "string",
+          description: "New notes (max 1200 chars)",
         },
         referenceUrl: {
-          type: ["string", "null"],
-          description: "New http(s) reference link, or null to clear",
+          type: "string",
+          description: "New http(s) reference link",
         },
         priority: { type: "string", enum: [...PRIORITY_VALUES] },
         dueDate: {
-          type: ["string", "null"],
-          description: "New due date as YYYY-MM-DD, or null to clear",
+          type: "string",
+          description: "New due date as YYYY-MM-DD",
         },
+        clear: clearList(["shortDescription", "description", "notes", "referenceUrl", "dueDate"]),
       },
       required: ["projectId", "taskId"],
       additionalProperties: false,
@@ -414,18 +425,19 @@ export const CHAT_TOOLS: ChatToolDef[] = [
         storyTaskId: id("Checklist item id from get_task"),
         title: { type: "string", description: "New title (2-120 chars)" },
         description: {
-          type: ["string", "null"],
-          description: "New details (max 600 chars), or null to clear",
+          type: "string",
+          description: "New details (max 600 chars)",
         },
         referenceUrl: {
-          type: ["string", "null"],
-          description: "New http(s) reference link, or null to clear",
+          type: "string",
+          description: "New http(s) reference link",
         },
         priority: { type: "string", enum: [...PRIORITY_VALUES] },
         dueDate: {
-          type: ["string", "null"],
-          description: "New due date as YYYY-MM-DD, or null to clear",
+          type: "string",
+          description: "New due date as YYYY-MM-DD",
         },
+        clear: clearList(["description", "referenceUrl", "dueDate"]),
       },
       required: ["projectId", "taskId", "storyTaskId"],
       additionalProperties: false,
@@ -473,6 +485,14 @@ const toDateString = (value: Date | null) =>
 
 // Loose schema for read-merge tools: string | null | undefined.
 const optText = z.string().nullish();
+
+// The value an update keeps for each field: nothing if it is listed in `clear`,
+// else the new one, else (missing or null) what is stored.
+function merger(input: Record<string, unknown>) {
+  const clear = new Set(z.array(z.string()).nullish().parse(input.clear) ?? []);
+  return (field: string, current: string | null | undefined) =>
+    clear.has(field) ? undefined : (optText.parse(input[field]) ?? current ?? undefined);
+}
 
 function colorClassFromLabel(label?: string) {
   if (!label) return undefined;
@@ -637,18 +657,13 @@ export async function executeTool(
           columns: { name: true, description: true, parentId: true, tagId: true },
         });
         if (!current) return fail(`Section ${sectionId} not found`);
+        const keep = merger(input);
         await updateSectionCore(
           {
             sectionId,
             name: optText.parse(input.name) ?? current.name,
-            description:
-              input.description === undefined
-                ? current.description ?? undefined
-                : optText.parse(input.description) ?? undefined,
-            parentId:
-              input.parentSectionId === undefined
-                ? current.parentId ?? undefined
-                : optText.parse(input.parentSectionId) ?? undefined,
+            description: keep("description", current.description),
+            parentId: keep("parentSectionId", current.parentId),
             tagId: current.tagId ?? undefined,
           },
           space,
@@ -684,18 +699,13 @@ export async function executeTool(
           columns: { name: true, description: true, sectionId: true, tagId: true },
         });
         if (!current) return fail(`Project ${projectId} not found`);
+        const keep = merger(input);
         await updateProjectCore(
           {
             projectId,
             name: optText.parse(input.name) ?? current.name,
-            description:
-              input.description === undefined
-                ? current.description ?? undefined
-                : optText.parse(input.description) ?? undefined,
-            sectionId:
-              input.sectionId === undefined
-                ? current.sectionId ?? undefined
-                : optText.parse(input.sectionId) ?? undefined,
+            description: keep("description", current.description),
+            sectionId: keep("sectionId", current.sectionId),
             tagId: current.tagId ?? undefined,
           },
           space,
@@ -784,33 +794,19 @@ export async function executeTool(
         });
         if (!current) return fail(`Task ${taskId} not found in project ${projectId}`);
         await openTaskTree(current, space);
+        const keep = merger(input);
         await updateTaskCore(
           {
             projectId,
             taskId,
             title: optText.parse(input.title) ?? current.title,
-            shortDescription:
-              input.shortDescription === undefined
-                ? current.shortDescription ?? undefined
-                : optText.parse(input.shortDescription) ?? undefined,
-            description:
-              input.description === undefined
-                ? current.description ?? undefined
-                : optText.parse(input.description) ?? undefined,
-            notes:
-              input.notes === undefined
-                ? current.notes ?? undefined
-                : optText.parse(input.notes) ?? undefined,
-            referenceUrl:
-              input.referenceUrl === undefined
-                ? current.referenceUrl ?? undefined
-                : optText.parse(input.referenceUrl) ?? undefined,
+            shortDescription: keep("shortDescription", current.shortDescription),
+            description: keep("description", current.description),
+            notes: keep("notes", current.notes),
+            referenceUrl: keep("referenceUrl", current.referenceUrl),
             priority: (optText.parse(input.priority) ?? current.priority) as never,
             columnId: current.columnId,
-            dueDate:
-              input.dueDate === undefined
-                ? toDateString(current.dueDate)
-                : optText.parse(input.dueDate) ?? undefined,
+            dueDate: keep("dueDate", toDateString(current.dueDate)),
             tagId: current.tagId ?? undefined,
           },
           space,
@@ -923,25 +919,17 @@ export async function executeTool(
         });
         if (!current) return fail(`Checklist item ${storyTaskId} not found`);
         await openTaskTree({ storyTasks: [current] }, space);
+        const keep = merger(input);
         await updateStoryTaskCore(
           {
             projectId,
             taskId,
             storyTaskId,
             title: optText.parse(input.title) ?? current.title,
-            description:
-              input.description === undefined
-                ? current.description ?? undefined
-                : optText.parse(input.description) ?? undefined,
+            description: keep("description", current.description),
             priority: (optText.parse(input.priority) ?? current.priority) as never,
-            referenceUrl:
-              input.referenceUrl === undefined
-                ? current.referenceUrl ?? undefined
-                : optText.parse(input.referenceUrl) ?? undefined,
-            dueDate:
-              input.dueDate === undefined
-                ? toDateString(current.dueDate)
-                : optText.parse(input.dueDate) ?? undefined,
+            referenceUrl: keep("referenceUrl", current.referenceUrl),
+            dueDate: keep("dueDate", toDateString(current.dueDate)),
             tagId: current.tagId ?? undefined,
           },
           space,
