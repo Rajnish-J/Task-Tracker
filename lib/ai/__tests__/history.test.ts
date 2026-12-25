@@ -90,6 +90,20 @@ describe("reading stored messages", () => {
   });
 });
 
+describe("the saved success flag", () => {
+  const plain = { ...result, output: { type: "text", value: "No such task" } };
+  const failed = { ...plain, _ok: false };
+
+  it("marks a failed action when the chat is reloaded", () => {
+    expect(storedToolResults([failed])[0].isError).toBe(true);
+    expect(storedToolResults([{ ...plain, _ok: true }, plain]).map((r) => r.isError)).toEqual([false, false]);
+  });
+
+  it("never reaches the provider", () => {
+    expect(JSON.stringify(normalizeStoredMessages([{ role: "tool", content: [failed] }]))).not.toContain("_ok");
+  });
+});
+
 describe("dropUnanswered", () => {
   it("leaves out a message that got no reply, keeping the newest", () => {
     const user = (content: string) => ({ role: "user" as const, content });

@@ -153,15 +153,16 @@ async function loadHistory(uid: string, conversationId: string): Promise<ModelMe
   return trimmed;
 }
 
-// Tool timings exist only in memory, so a replayed conversation would lose them.
-// Stamped onto each stored tool-result block as _durationMs — a UI-only field
-// that lib/ai/history.ts strips when it rebuilds messages for the provider.
-function stampDurations(content: unknown, runtime: ReturnType<typeof createToolRuntime>) {
+// Tool timings and failures exist only in memory, so a replayed conversation
+// would lose them. Stamped onto each stored tool-result block as _durationMs and
+// _ok — UI-only fields that lib/ai/history.ts strips when it rebuilds messages
+// for the provider.
+function stampResults(content: unknown, runtime: ReturnType<typeof createToolRuntime>) {
   if (!Array.isArray(content)) return content;
   return content.map((part) => {
     if (part?.type !== "tool-result") return part;
     const record = runtime.calls.get(part.toolCallId);
-    return record ? { ...part, _durationMs: record.durationMs } : part;
+    return record ? { ...part, _durationMs: record.durationMs, _ok: record.ok } : part;
   });
 }
 
@@ -351,7 +352,7 @@ export async function POST(req: Request) {
               uid,
               convId,
               message.role,
-              stampDurations(message.content, toolRuntime),
+              stampResults(message.content, toolRuntime),
               messageText(message) || null,
             );
           }

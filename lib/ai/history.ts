@@ -234,7 +234,9 @@ export function storedToolResults(content: unknown): StoredToolResult[] {
       results.push({
         id: String(block.toolCallId ?? ""),
         text: outputText(block.output),
-        isError: isErrorOutput(block.output),
+        // The executor reports failure as ordinary text, so the chat route
+        // records it as _ok. Rows without the flag are read from the output.
+        isError: block._ok === false || isErrorOutput(block.output),
         // Written by the chat route for the UI only; absent on older rows.
         durationMs: typeof block._durationMs === "number" ? block._durationMs : null,
       });
