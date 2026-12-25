@@ -4,7 +4,8 @@ import { userCipher } from "@/lib/security/cipher";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import type { ReplyPart } from "@/lib/ai/chat-types";
+import { listApprovals } from "@/lib/ai/approvals";
+import type { ApprovalView, ReplyPart } from "@/lib/ai/chat-types";
 import { storedParts, storedToolCalls, storedToolResults } from "@/lib/ai/history";
 import { providerForModel } from "@/lib/ai/client";
 import { errorMessage } from "@/lib/ai/stream-error";
@@ -41,6 +42,9 @@ export async function GET(req: Request, context: RouteContext) {
 
   await expireStaleTurns(conversationId);
   const turns = new Map((await listTurns(conversationId)).map((turn) => [turn.id, turn]));
+  const approvals = new Map(
+    (await listApprovals(session.user.id, conversationId)).map((a) => [a.id, a]),
+  );
   const stored = await db
     .select({
       id: chatMessages.id,
@@ -76,6 +80,7 @@ export async function GET(req: Request, context: RouteContext) {
     resultTruncated: boolean;
     state: "running" | "ok" | "error";
     durationMs: number | null;
+    approval?: ApprovalView;
   };
 
   type RenderMessage = {
@@ -114,6 +119,7 @@ export async function GET(req: Request, context: RouteContext) {
       call.resultTruncated = result.text.length > MAX_TOOL_RESULT_UI_CHARS;
       call.state = result.isError ? "error" : "ok";
       call.durationMs = result.durationMs;
+      if (result.approvalId) call.approval = approvals.get(result.approvalId);
       pending.delete(result.id);
     }
 

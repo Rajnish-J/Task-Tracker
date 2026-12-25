@@ -6,7 +6,7 @@ import type { ToolCallRecord } from "@/lib/ai/tool-set";
 // Saves a reply as it happens (CHAT-TURN-02): each step when it ends, and, when
 // the reply is cut short, whatever the unfinished step had produced.
 
-export type SaveMessage = (role: string, content: unknown, text: string | null) => Promise<void>;
+export type SaveMessage = (role: string, content: unknown, text: string | null) => Promise<unknown>;
 
 type FinishedStep = {
   stepNumber: number;
@@ -28,7 +28,7 @@ export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string,
 
   const write = (role: string, content: unknown, text: string | null) => {
     queue = queue
-      .then(() => save(role, content, text))
+      .then(async () => void (await save(role, content, text)))
       .catch((error) => {
         failure ??= error;
       });
@@ -48,7 +48,13 @@ export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string,
     return content.map((part) => {
       if (part?.type !== "tool-result") return part;
       const record = calls.get(part.toolCallId);
-      return record ? { ...part, _durationMs: record.durationMs, _ok: record.ok } : part;
+      if (!record) return part;
+      return {
+        ...part,
+        _durationMs: record.durationMs,
+        _ok: record.ok,
+        ...(record.approval ? { _approval: record.approval.id } : {}),
+      };
     });
   };
 

@@ -1,6 +1,18 @@
 // Shared view-model types for the chat UI (web page, floating widget and the Android app).
 
+// A delete waiting for, or answered by, the user.
+export type ApprovalView = {
+  id: string;
+  title: string;
+  // What goes with it, for example "3 columns, 12 tasks".
+  detail: string;
+  status: "pending" | "approved" | "cancelled" | "expired" | "failed";
+  expiresAt: string;
+};
+
 export type ToolCallView = {
+  // Set when this call did not delete anything itself: the user is asked first.
+  approval?: ApprovalView;
   // The provider's tool call id. Unique per call, so two parallel calls of the
   // same tool resolve independently — matching by name did not.
   id: string;

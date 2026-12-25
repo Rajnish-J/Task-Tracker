@@ -1,7 +1,7 @@
 // What the web page, the widget and the Android app do with one reply. Pure: no
 // browser, Next.js or React Native imports.
 import type { SseEvent } from "@/lib/ai/client/sse";
-import type { ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
+import type { ApprovalView, ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
 import { ALL_TOOL_NAMES, MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
 import type { Preferences } from "@/lib/preferences";
 
@@ -110,6 +110,7 @@ export function applyEvent(message: ChatMessageView, { event, data }: SseEvent):
             result: String(data.result ?? ""),
             resultTruncated: Boolean(data.resultTruncated),
             durationMs: (data.durationMs as number | null) ?? null,
+            ...(data.approval ? { approval: data.approval as ApprovalView } : {}),
           }
         : call,
     ),
@@ -135,8 +136,27 @@ export function markInterrupted(message: ChatMessageView): ChatMessageView {
 // Whether a reply changed the workspace, however it ended: the boards behind the
 // chat are then read again.
 export const countChanges = (message: ChatMessageView | undefined) =>
-  message?.toolCalls.filter((call) => call.state === "ok" && MUTATION_TOOL_NAMES.has(call.name))
-    .length ?? 0;
+  message?.toolCalls.filter(
+    (call) =>
+      call.state === "ok" &&
+      MUTATION_TOOL_NAMES.has(call.name) &&
+      // A held delete has changed nothing until it is approved.
+      (!call.approval || call.approval.status === "approved"),
+  ).length ?? 0;
+
+// Puts an approval's new state on whichever reply asked for it.
+export function applyApproval(messages: ChatMessageView[], approval: ApprovalView) {
+  return messages.map((message) =>
+    message.toolCalls.some((call) => call.approval?.id === approval.id)
+      ? {
+          ...message,
+          toolCalls: message.toolCalls.map((call) =>
+            call.approval?.id === approval.id ? { ...call, approval } : call,
+          ),
+        }
+      : message,
+  );
+}
 
 export const changedData = (message: ChatMessageView | undefined) => countChanges(message) > 0;
 

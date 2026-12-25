@@ -510,6 +510,31 @@ export const conversations = pgTable(
 
 // One reply: what the server did with one user message. Holds no message text,
 // only its state.
+export const CHAT_APPROVAL_STATUSES = ["pending", "approved", "cancelled", "failed"] as const;
+
+// A delete waiting for the user's button press (CHAT-SAFE-01). `args` holds ids
+// only; the item's name, shown on the card, is encrypted like other titles.
+export const chatApprovals = pgTable(
+  "ChatApproval",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    conversationId: text("conversationId")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    tool: text("tool").notNull(),
+    args: jsonb("args").notNull(),
+    label: text("label"),
+    labelEnc: text("labelEnc"),
+    status: text("status", { enum: CHAT_APPROVAL_STATUSES }).notNull().default("pending"),
+    createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),
+    expiresAt: timestamp("expiresAt", { mode: "date" }).notNull(),
+    decidedAt: timestamp("decidedAt", { mode: "date" }),
+  },
+  (table) => [index("ChatApproval_conversationId_idx").on(table.conversationId)],
+);
+
 export const CHAT_TURN_STATUSES = ["running", "done", "stopped", "failed"] as const;
 
 export const chatTurns = pgTable(

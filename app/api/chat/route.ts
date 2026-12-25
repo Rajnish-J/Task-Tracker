@@ -14,6 +14,18 @@ import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
 import {
+  cancelPending,
+  createApproval,
+  decideApproval,
+  describeDelete,
+  findApproval,
+  needsApproval,
+  pendingApprovals,
+  typedAnswer,
+  type Decision,
+} from "@/lib/ai/approvals";
+import type { ApprovalView } from "@/lib/ai/chat-types";
+import {
   chatProviderOptions,
   getChatModel,
   isChatConfigured,
@@ -35,7 +47,7 @@ import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { watchStop } from "@/lib/ai/stop-watch";
 import { deriveConversationTitle } from "@/lib/ai/title";
 import { clipArgs } from "@/lib/ai/tool-catalog";
-import { createToolRuntime } from "@/lib/ai/tool-set";
+import { createToolRuntime, type Gate } from "@/lib/ai/tool-set";
 import { createTurnRecorder } from "@/lib/ai/turn-recorder";
 import {
   expireStaleTurns,
@@ -67,6 +79,8 @@ const bodySchema = z.object({
   // Made by the client, so that sending the same request again runs nothing.
   // Installed apps send none.
   turnId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
+  // Sent by clients that can show a Delete button. Others are asked in words.
+  approvals: z.boolean().optional(),
   // The client's time zone, so "today" is the user's today.
   timeZone: z.string().max(64).optional(),
 });
@@ -198,6 +212,47 @@ function refuse(conflict: "used" | "busy") {
   );
 }
 
+// Runs the user's typed answer and saves it as the reply to their message.
+async function answerApprovals(
+  uid: string,
+  conversationId: string,
+  turnId: string,
+  model: string,
+  waiting: ApprovalView[],
+  decision: Decision,
+  end: () => void,
+) {
+  const outcomes: NonNullable<Awaited<ReturnType<typeof decideApproval>>>[] = [];
+  try {
+    for (const { id } of waiting) {
+      const row = await findApproval(uid, id);
+      const outcome = row && (await decideApproval(uid, row, decision));
+      if (outcome) outcomes.push(outcome);
+    }
+    const reply =
+      outcomes.map((outcome) => outcome.text).join("\n") ||
+      "That request has expired. Ask again to delete it.";
+    await saveMessage(uid, conversationId, turnId, "assistant", [{ type: "text", text: reply }], reply);
+    await finishTurn(turnId, { status: "done" });
+
+    const stream = new ReadableStream({
+      start(controller) {
+        sse(controller, "meta", { conversationId, turnId, model });
+        for (const { approval } of outcomes) sse(controller, "approval", approval);
+        sse(controller, "text", { delta: reply });
+        sse(controller, "done", { mutated: outcomes.some((o) => o.deleted), saved: true });
+        controller.close();
+      },
+    });
+    return new Response(stream, { headers: SSE_HEADERS });
+  } catch (error) {
+    await finishTurn(turnId, { status: "failed", errorCode: "unknown" });
+    throw error;
+  } finally {
+    end();
+  }
+}
+
 export async function POST(req: Request) {
   const session = await getScopedSession(req.headers);
   if (!session) {
@@ -311,12 +366,42 @@ export async function POST(req: Request) {
     await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, convId));
     return Promise.all([loadHistory(uid, convId), buildWorkspaceContext(uid)]);
   };
+  // A plain "yes" or "no" to a delete that is waiting is answered here, without
+  // the model. Any other message drops what was waiting.
+  const answer = typedAnswer(body.message);
+  const waiting = body.conversationId ? await pendingApprovals(uid, convId) : [];
+  const answering = answer !== null && waiting.length > 0;
+  if (!answering && waiting.length) await cancelPending(convId);
+
   const [history, snapshot] = await prepare().catch(async (error) => {
     stopWatch.end();
     finished();
     await finishTurn(turnId, { status: "failed", errorCode: "unknown" });
     throw error;
   });
+
+  if (answering) {
+    return answerApprovals(uid, convId, turnId, modelId, waiting, answer, () => {
+      stopWatch.end();
+      finished();
+    });
+  }
+
+  let taskDeletes = 0;
+  const gate: Gate = async (name, input) => {
+    const earlier = name === "delete_task" ? taskDeletes++ : 0;
+    if (!needsApproval(name, earlier)) return null;
+    const args = input as Record<string, unknown>;
+    const about = await describeDelete(uid, name, args);
+    if (!about) return null;
+    const approval = await createApproval(uid, convId, name, args, about);
+    return {
+      approval,
+      content: body.approvals
+        ? "Not deleted yet. The user is being shown a Delete button for this. Do not call it again; say in one sentence that it is waiting for them."
+        : `Not deleted yet. Ask the user to reply "yes" to confirm: ${about.title} (${about.detail}). Do not call it again.`,
+    };
+  };
 
   // Every tool the user left on, every time: a follow-up such as "yes" needs the
   // same actions as the request before it. Older apps' autoSelect is ignored.
@@ -325,6 +410,7 @@ export async function POST(req: Request) {
     body.enabledTools,
     stopWatch.check,
     localDate(body.timeZone),
+    gate,
   );
   const canAct = Object.keys(toolRuntime.tools).length > 0;
   const system = buildSystemPrompt(canAct);
@@ -413,6 +499,7 @@ export async function POST(req: Request) {
                 durationMs: record?.durationMs ?? null,
                 result,
                 resultTruncated: result.length < raw.length || Boolean(record?.resultTruncated),
+                approval: record?.approval,
               });
               break;
             }

@@ -29,6 +29,8 @@
     "db:rls": "node --env-file=.env scripts/apply-rls.mjs",
     "db:rls:down": "node --env-file=.env scripts/apply-rls.mjs --down",
     "chat:eval": "tsx --env-file=.env scripts/eval-assistant.ts",
+    "db:chat-approvals": "node --env-file=.env scripts/apply-chat-approval-schema.mjs",
+    "db:chat-approvals:down": "node --env-file=.env scripts/apply-chat-approval-schema.mjs --down",
     "db:chat-turns": "node --env-file=.env scripts/apply-chat-turn-schema.mjs",
     "db:chat-turns:down": "node --env-file=.env scripts/apply-chat-turn-schema.mjs --down",
     "db:security:rls": "tsx --env-file=.env scripts/check-rls.ts",

@@ -24,11 +24,12 @@ async function nextIdx(conversationId: string) {
 export async function saveMessage(
   uid: string,
   conversationId: string,
-  turnId: string,
+  // Null for a message that answers no request, such as an approval's outcome.
+  turnId: string | null,
   role: string,
   content: unknown,
   text: string | null,
-) {
+): Promise<string> {
   const cipher = await userCipher(uid);
   const values = {
     conversationId,
@@ -41,8 +42,11 @@ export async function saveMessage(
   };
   for (let attempt = 1; ; attempt += 1) {
     try {
-      await db.insert(chatMessages).values({ ...values, idx: await nextIdx(conversationId) });
-      return;
+      const [row] = await db
+        .insert(chatMessages)
+        .values({ ...values, idx: await nextIdx(conversationId) })
+        .returning({ id: chatMessages.id });
+      return row.id;
     } catch (error) {
       // Another writer took this number first; take the next one.
       if (attempt >= 5 || uniqueViolation(error) !== "ChatMessage_conversationId_idx_key") throw error;

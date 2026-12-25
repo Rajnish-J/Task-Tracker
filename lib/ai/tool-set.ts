@@ -1,6 +1,7 @@
 import type { JSONSchema7, JSONSchema7Definition } from "@ai-sdk/provider";
 import { jsonSchema, tool, type ToolSet } from "ai";
 
+import type { ApprovalView } from "@/lib/ai/chat-types";
 import { MUTATION_TOOL_NAMES, resolveEnabledTools } from "@/lib/ai/tool-catalog";
 import { CHAT_TOOLS, executeTool } from "@/lib/ai/tools";
 
@@ -69,7 +70,15 @@ export type ToolCallRecord = {
   // Exactly the text the model saw (already capped).
   result: string;
   resultTruncated: boolean;
+  approval?: ApprovalView;
 };
+
+// Holds a call back for the user's approval: the model is told so, and nothing
+// runs. Null lets the call through.
+export type Gate = (
+  name: string,
+  input: unknown,
+) => Promise<{ content: string; approval: ApprovalView } | null>;
 
 export type ToolRuntime = {
   tools: ToolSet;
@@ -87,6 +96,7 @@ export function createToolRuntime(
   isStopped?: () => Promise<boolean>,
   // The user's local date.
   today?: string,
+  gate?: Gate,
 ): ToolRuntime {
   // No list means every tool. An empty one means the user turned them all off.
   // Only what is allowed here exists for the reply, so nothing else can run.
@@ -132,6 +142,20 @@ export function createToolRuntime(
             }
             let result;
             try {
+              const held = await gate?.(def.name, input);
+              if (held) {
+                // Not a change yet, so it does not set `mutated`.
+                calls.set(toolCallId, {
+                  name: def.name,
+                  input,
+                  durationMs: Date.now() - startedAt,
+                  ok: true,
+                  result: held.content,
+                  resultTruncated: false,
+                  approval: held.approval,
+                });
+                return held.content;
+              }
               result = await executeTool(def.name, input, uid, today);
             } catch (cause) {
               // executeTool reports failure as { isError } rather than
