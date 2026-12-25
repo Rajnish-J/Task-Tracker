@@ -3,19 +3,17 @@ import { fetch as streamingFetch } from "expo/fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ChatMessageView } from "@/lib/ai/chat-types";
+import { applyEvent, chatRequest, newTurnId, settleReply } from "@/lib/ai/client/messages";
+import { createSseParser } from "@/lib/ai/client/sse";
+import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import type { Preferences } from "@/lib/preferences";
 import { chatApi, chatFetch } from "~/lib/api/client";
 import { isOnline, OFFLINE_MESSAGE } from "~/lib/data/online";
 
 import { conversationKey, CONVERSATIONS_KEY, useConversation } from "./conversations";
-import { applyEvent, chatRequest, MAX_MESSAGE_CHARS } from "./messages";
-import { createSseParser } from "./sse";
 
 let localId = 0;
 const nextId = () => `local-${++localId}`;
-
-// Unique per message, so the server can tell a repeat from a new one.
-const nextTurnId = () => `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
 const requestStop = (turnId: string) =>
   chatApi(`/turns/${turnId}/stop`, { method: "POST" }).catch(() => undefined);
@@ -59,11 +57,12 @@ export function useChat(savedId: string | null) {
       setError(null);
       setIsStreaming(true);
       const replyId = nextId();
-      const turn = { id: nextTurnId(), known: false, stopping: false };
+      const userId = nextId();
+      const turn = { id: newTurnId(), known: false, stopping: false };
       turnRef.current = turn;
       setLive((current) => [
         ...(current ?? history ?? []),
-        { id: nextId(), role: "user", text: trimmed, toolCalls: [] },
+        { id: userId, role: "user", text: trimmed, toolCalls: [] },
         { id: replyId, role: "assistant", text: "", toolCalls: [] },
       ]);
 
@@ -88,17 +87,12 @@ export function useChat(savedId: string | null) {
                 cid = String(event.data.conversationId);
                 setConversationId(cid);
                 void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
-              } else if (event.event === "error") {
-                setError(String(event.data.message ?? "Something went wrong."));
-              } else if (event.event === "done") {
-                // The assistant changed tasks: reload the boards behind the chat.
-                if (event.data.mutated) void queryClient.invalidateQueries({ queryKey: ["space"] });
-                if (event.data.status === "stopped") {
-                  setLive((current) => current && current.map((m) => (m.id === replyId ? { ...m, status: "stopped" } : m)));
-                }
-              } else {
-                setLive((current) => current && current.map((m) => (m.id === replyId ? applyEvent(m, event) : m)));
+                continue;
               }
+              if (event.event === "error") setError(String(event.data.message ?? "Something went wrong."));
+              // The assistant changed tasks: reload the boards behind the chat.
+              if (event.event === "done" && event.data.mutated) void queryClient.invalidateQueries({ queryKey: ["space"] });
+              setLive((current) => current && current.map((m) => (m.id === replyId ? applyEvent(m, event) : m)));
             }
           }
         } catch (e) {
@@ -108,7 +102,7 @@ export function useChat(savedId: string | null) {
           turnRef.current = null;
           setIsStreaming(false);
           // Drop a reply that ended up completely empty.
-          setLive((current) => current && current.filter((m) => m.id !== replyId || m.text || m.toolCalls.length));
+          setLive((current) => current && settleReply(current, userId, replyId));
           if (cid) void queryClient.invalidateQueries({ queryKey: conversationKey(cid) });
           void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
         }

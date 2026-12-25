@@ -167,7 +167,8 @@ export function ChatPanel({
         )}
       </div>
 
-      {error ? (
+      {/* Not repeated when the reply it belongs to already shows it. */}
+      {error && !messages.some((message) => message.error === error) ? (
         <div className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
           <CircleAlert className="size-3.5 shrink-0" />
           <span>{error}</span>

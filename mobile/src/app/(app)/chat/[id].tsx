@@ -85,7 +85,7 @@ export default function Chat() {
           <Button title="Jump to latest" variant="outline" onPress={() => { stuck.current = true; setAtBottom(true); scroll.current?.scrollToEnd(); }} />
         </View>
       ) : null}
-      {error ? <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}><ErrorText>{error}</ErrorText></View> : null}
+      {error && !messages.some((m) => m.error === error) ? <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}><ErrorText>{error}</ErrorText></View> : null}
       <Composer
         draft={draft}
         onDraft={setDraft}

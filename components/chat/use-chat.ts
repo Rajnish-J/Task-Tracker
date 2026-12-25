@@ -4,7 +4,9 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
-import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/components/chat/types";
+import type { ChatMessageView } from "@/components/chat/types";
+import { applyEvent, newTurnId, settleReply } from "@/lib/ai/client/messages";
+import { createSseParser, type SseEvent } from "@/lib/ai/client/sse";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 
 // What the composer's settings contribute to one request.
@@ -118,9 +120,8 @@ export function useChat(options: UseChatOptions = {}) {
       ]);
       setIsStreaming(true);
 
-      const turn = { id: crypto.randomUUID(), known: false, stopping: false };
+      const turn = { id: newTurnId(), known: false, stopping: false };
       turnRef.current = turn;
-      let stopped = false;
 
       const controller = new AbortController();
       abortRef.current = controller;
@@ -151,10 +152,11 @@ export function useChat(options: UseChatOptions = {}) {
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
-        let buffer = "";
+        const parse = createSseParser();
 
-        const handleEvent = (event: string, data: Record<string, unknown>) => {
-          switch (event) {
+        const handleEvent = (event: SseEvent) => {
+          const { data } = event;
+          switch (event.event) {
             case "meta": {
               turn.known = true;
               if (turn.stopping) void requestStop(turn.id);
@@ -169,62 +171,11 @@ export function useChat(options: UseChatOptions = {}) {
                   router.refresh();
                 }
               }
-              break;
+              return;
             }
             case "text":
-              replied = true;
-              updateAssistant(assistantId, (message) => ({
-                ...message,
-                text: message.text + ((data.delta as string) ?? ""),
-              }));
-              break;
-            case "selection":
-              updateAssistant(assistantId, (message) => ({
-                ...message,
-                selection: {
-                  selected: (data.selected as ToolSelectionView["selected"]) ?? [],
-                  total: (data.total as number) ?? 0,
-                  reason: (data.reason as string) ?? "",
-                },
-              }));
-              break;
             case "tool":
               replied = true;
-              if (data.state === "start") {
-                updateAssistant(assistantId, (message) => ({
-                  ...message,
-                  toolCalls: [
-                    ...message.toolCalls,
-                    {
-                      id: data.id as string,
-                      name: data.name as string,
-                      args: (data.args as Record<string, unknown>) ?? {},
-                      argsTruncated: Boolean(data.argsTruncated),
-                      result: null,
-                      resultTruncated: false,
-                      state: "running" as const,
-                      durationMs: null,
-                    },
-                  ],
-                }));
-              } else {
-                // Matched by tool call id: a step can run two calls of the same
-                // tool in parallel, and matching by name resolved the wrong one.
-                updateAssistant(assistantId, (message) => ({
-                  ...message,
-                  toolCalls: message.toolCalls.map((call): ToolCallView =>
-                    call.id === data.id
-                      ? {
-                          ...call,
-                          state: data.ok ? "ok" : "error",
-                          result: (data.result as string) ?? "",
-                          resultTruncated: Boolean(data.resultTruncated),
-                          durationMs: (data.durationMs as number | null) ?? null,
-                        }
-                      : call,
-                  ),
-                }));
-              }
               break;
             case "error": {
               const message = (data.message as string) ?? "Something went wrong.";
@@ -235,43 +186,18 @@ export function useChat(options: UseChatOptions = {}) {
             }
             case "done":
               saved = Boolean(data.saved);
-              stopped = data.status === "stopped";
-              if (stopped) {
-                updateAssistant(assistantId, (message) => ({ ...message, status: "stopped" }));
-              }
-              if (data.mutated) {
-                // Server actions already revalidated; refresh re-renders the
-                // boards/sidebar from fresh data behind the chat.
-                router.refresh();
-              }
+              // Server actions already revalidated; refresh re-renders the
+              // boards/sidebar from fresh data behind the chat.
+              if (data.mutated) router.refresh();
               break;
           }
+          updateAssistant(assistantId, (message) => applyEvent(message, event));
         };
 
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          let boundary = buffer.indexOf("\n\n");
-          while (boundary !== -1) {
-            const frame = buffer.slice(0, boundary);
-            buffer = buffer.slice(boundary + 2);
-            boundary = buffer.indexOf("\n\n");
-
-            let eventName = "message";
-            let dataLine = "";
-            for (const line of frame.split("\n")) {
-              if (line.startsWith("event: ")) eventName = line.slice(7).trim();
-              else if (line.startsWith("data: ")) dataLine += line.slice(6);
-            }
-            if (!dataLine) continue;
-            try {
-              handleEvent(eventName, JSON.parse(dataLine));
-            } catch {
-              // Malformed frame — skip.
-            }
-          }
+          parse(decoder.decode(value, { stream: true })).forEach(handleEvent);
         }
       } catch (cause) {
         if (!controller.signal.aborted) {
@@ -289,20 +215,17 @@ export function useChat(options: UseChatOptions = {}) {
           const answered = current.some(
             (message) => message.id === assistantId && (message.text || message.toolCalls.length > 0),
           );
-          return current
-            // A message the server never accepted is only in the box. An
-            // assistant bubble that ended up completely empty is dropped.
-            .filter((message) =>
-              message.id === userId
-                ? accepted
-                : message.id !== assistantId || message.text || message.toolCalls.length > 0,
-            )
-            .map((message) =>
-              // What was stopped or failed part way still counts as a reply.
-              message.id === userId && !saved && !answered
-                ? { ...message, unanswered: true }
-                : message,
-            );
+          return (
+            settleReply(current, userId, assistantId)
+              // A message the server never accepted is only in the box.
+              .filter((message) => accepted || message.id !== userId)
+              .map((message) =>
+                // What was stopped or failed part way still counts as a reply.
+                message.id === userId && !saved && !answered
+                  ? { ...message, unanswered: true }
+                  : message,
+              )
+          );
         });
       }
     },
