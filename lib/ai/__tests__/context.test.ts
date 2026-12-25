@@ -31,7 +31,7 @@ describe("the start of the prompt", () => {
       { role: "assistant", content: "done" },
       { role: "user", content: [{ type: "text", text: "second" }] },
     ] as never[];
-    const sent = withContext(history, contextBlock("SNAPSHOT", "UTC"));
+    const sent = withContext(history, contextBlock("SNAPSHOT", { timeZone: "UTC" }));
     expect(sent.slice(0, 2)).toEqual(history.slice(0, 2));
     expect(sent[2].content).toEqual([
       { type: "text", text: expect.stringContaining("SNAPSHOT") },

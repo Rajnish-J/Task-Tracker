@@ -43,10 +43,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { PRIORITY_OPTIONS } from "@/lib/constants";
+import { priorityClasses, type Priority } from "@/lib/priority-classes";
 import { cn } from "@/lib/utils";
 import { useTaskDefaults } from "@/hooks/use-task-defaults";
 
-export type Priority = "LOW" | "MEDIUM" | "HIGH" | "URGENT";
 
 export type Tag = { id: string; name: string; color: string };
 
@@ -67,13 +67,6 @@ export type TaskCardData = {
     isDone: boolean;
     tag?: Tag | null;
   }[];
-};
-
-export const priorityClasses: Record<Priority, string> = {
-  LOW: "bg-slate-500/15 text-slate-700 dark:text-slate-200",
-  MEDIUM: "bg-sky-500/15 text-sky-700 dark:text-sky-200",
-  HIGH: "bg-amber-500/15 text-amber-700 dark:text-amber-200",
-  URGENT: "bg-rose-500/15 text-rose-700 dark:text-rose-200",
 };
 
 // Card body shared by the project Kanban board and the aggregated section board.

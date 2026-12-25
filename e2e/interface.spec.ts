@@ -89,3 +89,28 @@ test("an action reads in plain words, and Open shows the task on its board", asy
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?task=`));
   await expect(page.getByRole("dialog")).toContainText(title);
 });
+
+test("tasks found are shown as cards that open the task", async ({ page, request }) => {
+  const name = unique("cards");
+  const chatId = await createChat(request, scripted(name, [{ tool: "save_project", input: { name } }]));
+  const last = async () =>
+    (await (await request.get(`/api/chat/conversations/${chatId}`)).json()).messages.at(-1).toolCalls.at(-1).result as string;
+  const { projectId } = JSON.parse(await last());
+  const act = async (tool: string, input: object) => {
+    await (await post(request, { conversationId: chatId, message: scripted(tool, [{ tool, input }]) })).text();
+    return JSON.parse(await last());
+  };
+  const board = await act("get_project_board", { projectId });
+  const title = unique("Pay rent");
+  await act("save_task", { projectId, columnId: board.columns[0].id, title, priority: "HIGH", dueDate: "2030-01-15" });
+
+  await openChat(page, chatId, name);
+  await send(page, scripted("due", [{ tool: "find_tasks", input: { projectId } }, { text: "One task." }]));
+  const card = replies(page).last().getByRole("list", { name: "Tasks found" }).getByRole("link", { name: title });
+  await expect(card).toContainText("To Do");
+  await expect(card).toContainText("high");
+  await expect(card).toContainText(/Due .*15/);
+  await card.click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?task=`));
+  await expect(page.getByRole("dialog")).toContainText(title);
+});

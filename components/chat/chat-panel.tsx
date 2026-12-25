@@ -10,8 +10,10 @@ import {
   type ComposerSettings,
 } from "@/components/chat/chat-composer";
 import { Markdown } from "@/components/chat/markdown";
+import { TaskCards } from "@/components/chat/task-cards";
+import { foundTasks } from "@/lib/ai/found-tasks";
 import { ToolCallRow } from "@/components/chat/tool-call-row";
-import type { ChatMessageView } from "@/components/chat/types";
+import type { ChatMessageView, ToolCallView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
 import { allowanceText, backupText, busyText, secondsLeft, replyPieces } from "@/lib/ai/client/messages";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -20,6 +22,11 @@ import { cn } from "@/lib/utils";
 // How close to the bottom the user must be for the view to keep following a
 // streaming reply.
 const SNAP_TO_BOTTOM_PX = 80;
+
+function Found({ call }: { call: ToolCallView }) {
+  const found = React.useMemo(() => foundTasks(call), [call]);
+  return found ? <TaskCards {...found} /> : null;
+}
 
 // Counts down a wait for a busy AI, then goes back to "Thinking…".
 function Progress({ until, thinking }: { until?: number; thinking: boolean }) {
@@ -85,6 +92,7 @@ const MessageBubble = React.memo(function MessageBubble({
           piece.type === "tool" ? (
             <React.Fragment key={piece.call.id}>
               <ToolCallRow call={piece.call} />
+              <Found call={piece.call} />
               {piece.call.approval ? (
                 <ApprovalCard approval={piece.call.approval} disabled={busy} onDecide={onDecide} />
               ) : null}

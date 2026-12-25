@@ -42,7 +42,7 @@ import {
   normalizeStoredMessages,
   noteUnfinished,
 } from "@/lib/ai/history";
-import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
+import { MAX_MESSAGE_CHARS, resultLimit } from "@/lib/ai/limits";
 import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
 import { doneSummary } from "@/lib/ai/done-summary";
 import { resilientModel } from "@/lib/ai/resilient-model";
@@ -90,11 +90,6 @@ const bodySchema = z.object({
   // The client's time zone, so "today" is the user's today.
   timeZone: z.string().max(64).optional(),
 });
-
-// The model sees up to MAX_TOOL_RESULT_CHARS (6k) of a tool result; the browser
-// gets less. A 16-step turn would otherwise push ~96KB of SSE for text that is
-// collapsed by default and rarely opened.
-const MAX_TOOL_RESULT_UI_CHARS = 2_000;
 
 // Hard caps keeping cost and latency bounded. One paste-to-story turn costs
 // about three steps: read the board, create the task, bulk-create its items.
@@ -461,7 +456,7 @@ async function reply(req: Request, timing: ReplyTiming) {
   );
   const canAct = Object.keys(toolRuntime.tools).length > 0;
   const system = buildSystemPrompt(canAct);
-  const messages = withContext(history, contextBlock(snapshot, body.timeZone));
+  const messages = withContext(history, contextBlock(snapshot, { timeZone: body.timeZone, cards: body.approvals }));
   const stream = new ReadableStream({
     async start(controller) {
       const recorder = createTurnRecorder(
@@ -550,7 +545,7 @@ async function reply(req: Request, timing: ReplyTiming) {
               // where execute never ran and there is no record to read.
               const raw =
                 record?.result ?? (part.type === "tool-error" ? String(part.error) : "");
-              const result = raw.slice(0, MAX_TOOL_RESULT_UI_CHARS);
+              const result = raw.slice(0, resultLimit(part.toolName));
               if (record) timing.action(record.name, record.durationMs);
               sse(controller, "tool", {
                 state: "end",

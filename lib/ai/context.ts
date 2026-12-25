@@ -38,8 +38,18 @@ export function todayLine(timeZone?: string, now = new Date()) {
 
 // What changes from one message to the next. It travels with the newest message,
 // not in the instructions, so the start of the prompt stays the same.
-export function contextBlock(snapshot: string, timeZone?: string, now?: Date) {
-  return `<context>\n${todayLine(timeZone, now)}\n\n${snapshot}\n</context>`;
+export function contextBlock(
+  snapshot: string,
+  // cards: this client draws the tasks find_tasks returns. Older apps do not.
+  { timeZone, cards, now }: { timeZone?: string; cards?: boolean; now?: Date } = {},
+) {
+  const parts = [todayLine(timeZone, now), snapshot];
+  if (cards) {
+    parts.push(
+      "The user sees the tasks find_tasks returns as cards with links. Do not list them again: say in a sentence how many there are and what stands out.",
+    );
+  }
+  return `<context>\n${parts.join("\n\n")}\n</context>`;
 }
 
 // Puts the block in front of the newest user message, for this request only.

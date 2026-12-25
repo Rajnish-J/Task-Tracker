@@ -38,7 +38,7 @@ function history({ before = [], say }: Phrase): ModelMessage[] {
     ];
   });
   messages.push({ role: "user", content: say });
-  return withContext(messages, contextBlock(SNAPSHOT, "UTC", new Date("2027-03-01T09:00:00Z")));
+  return withContext(messages, contextBlock(SNAPSHOT, { timeZone: "UTC", cards: true, now: new Date("2027-03-01T09:00:00Z") }));
 }
 
 // Waits out the provider's limits rather than counting them as wrong answers.

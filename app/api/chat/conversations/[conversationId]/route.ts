@@ -8,6 +8,7 @@ import { listApprovals } from "@/lib/ai/approvals";
 import type { ApprovalView, ReplyPart } from "@/lib/ai/chat-types";
 import { storedParts, storedToolCalls, storedToolResults } from "@/lib/ai/history";
 import { providerForModel } from "@/lib/ai/client";
+import { resultLimit } from "@/lib/ai/limits";
 import { errorMessage } from "@/lib/ai/stream-error";
 import { clipArgs } from "@/lib/ai/tool-catalog";
 import { expireStaleTurns, listTurns } from "@/lib/ai/turn-store";
@@ -67,10 +68,6 @@ export async function GET(req: Request, context: RouteContext) {
     text: cipher.openText("ChatMessage", "text", row.textEnc, row.text),
   }));
 
-  // Mirrors MAX_TOOL_RESULT_UI_CHARS in app/api/chat/route.ts, so a replayed
-  // row shows the same amount of result text a live one did.
-  const MAX_TOOL_RESULT_UI_CHARS = 2_000;
-
   type RenderToolCall = {
     id: string;
     name: string;
@@ -116,8 +113,10 @@ export async function GET(req: Request, context: RouteContext) {
       // Orphaned result: the call was trimmed off the head, or the stream was
       // aborted between the two rows.
       if (!call) continue;
-      call.result = result.text.slice(0, MAX_TOOL_RESULT_UI_CHARS);
-      call.resultTruncated = result.text.length > MAX_TOOL_RESULT_UI_CHARS;
+      // As much as the live stream shows.
+      const limit = resultLimit(call.name);
+      call.result = result.text.slice(0, limit);
+      call.resultTruncated = result.text.length > limit;
       call.state = result.isError ? "error" : "ok";
       call.durationMs = result.durationMs;
       if (result.approvalId) call.approval = approvals.get(result.approvalId);

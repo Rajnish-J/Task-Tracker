@@ -5,12 +5,14 @@ import { Check, CircleAlert, Clock } from "lucide-react-native";
 import type { ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
 import { allowanceText, backupText, busyText, replyPieces, secondsLeft } from "@/lib/ai/client/messages";
 import { actionState, describeAction } from "@/lib/ai/action-text";
+import { foundTasks } from "@/lib/ai/found-tasks";
 import { toolMetaFor } from "@/lib/ai/tool-catalog";
 import { API_URL } from "~/lib/api/client";
 import { useTheme } from "~/theme/theme";
 
 import { ApprovalCard, type Decide } from "./approval-card";
 import { Markdown } from "./markdown";
+import { TaskCards } from "./task-cards";
 
 // A collapsible row: one line in plain words closed, the technical detail open.
 function Row({ icon, title, failed, trailing, children }: { icon: ReactNode; title: string; failed: boolean; trailing?: ReactNode; children: ReactNode }) {
@@ -101,6 +103,11 @@ function ToolCall({ call }: { call: ToolCallView }) {
   );
 }
 
+function Found({ call }: { call: ToolCallView }) {
+  const found = foundTasks(call);
+  return found ? <TaskCards {...found} /> : null;
+}
+
 // Counts down a wait for a busy AI, then goes back to "Thinking…".
 function Progress({ until, thinking }: { until?: number; thinking: boolean }) {
   const { colors, font } = useTheme();
@@ -150,6 +157,7 @@ export const Message = memo(function Message({ message, streaming, busy, onDecid
         piece.type === "tool" ? (
           <Fragment key={piece.call.id}>
             <ToolCall call={piece.call} />
+            <Found call={piece.call} />
             {piece.call.approval ? <ApprovalCard approval={piece.call.approval} disabled={!!busy} onDecide={onDecide} /> : null}
           </Fragment>
         ) : (
