@@ -9,8 +9,8 @@ name: CI
 on:
   pull_request:
     # feat/health-tracker and feat/financial-tracker collect their module's
-    # spec PRs before they reach main.
-    branches: [main, feat/health-tracker, feat/financial-tracker, feat/android-app]
+    # spec PRs before they reach main; develop collects the chat specs.
+    branches: [main, develop, feat/health-tracker, feat/financial-tracker, feat/android-app]
   push:
     branches: [main]
 
@@ -61,6 +61,59 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # Browser tests (chat spec 1). They empty the database named by the
+  # TEST_DATABASE_URL secret on every run, so it must be a separate one whose
+  # name ends in _e2e. Forks have no secrets and skip with a notice.
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+
+    # One database, so runs take turns instead of emptying it under each other.
+    concurrency:
+      group: e2e-database
+      cancel-in-progress: false
+
+    env:
+      TEST_DATABASE_URL: ${{ secrets.TEST_DATABASE_URL }}
+
+    steps:
+      - name: Explain a skipped run
+        if: env.TEST_DATABASE_URL == ''
+        run: echo "::notice title=Browser tests skipped::The TEST_DATABASE_URL secret is not set."
+
+      - name: Checkout
+        if: env.TEST_DATABASE_URL != ''
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        if: env.TEST_DATABASE_URL != ''
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: Install dependencies
+        if: env.TEST_DATABASE_URL != ''
+        run: npm ci
+
+      - name: Install the browser
+        if: env.TEST_DATABASE_URL != ''
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        if: env.TEST_DATABASE_URL != ''
+        run: npm run test:e2e
+
+      - name: Attach the report and screenshots
+        if: failure() && env.TEST_DATABASE_URL != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
 
   # The Expo app in mobile/ (Android spec 7). It has its own dependencies and
   # tooling, so a type error or failing test there fails this job without
