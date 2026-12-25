@@ -1,7 +1,13 @@
 import { toast } from "sonner";
 
 import type { ChatMessageView } from "@/components/chat/types";
-import { applyEvent, newTurnId, settleReply } from "@/lib/ai/client/messages";
+import {
+  applyEvent,
+  CONNECTION_LOST,
+  markInterrupted,
+  newTurnId,
+  settleReply,
+} from "@/lib/ai/client/messages";
 import { createSseParser, type SseEvent } from "@/lib/ai/client/sse";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 
@@ -26,6 +32,8 @@ export type ChatState = {
   error: string | null;
   // Why the chat that was asked for is not on screen.
   loadError: "not-found" | "failed" | null;
+  // The connection dropped part way through a message, which can be retried.
+  canRetry: boolean;
   // The composer's text. It lives here because the composer is remounted when
   // the start screen gives way to the conversation, and a failed send must still
   // have it.
@@ -39,6 +47,7 @@ const EMPTY: ChatState = {
   isLoading: false,
   error: null,
   loadError: null,
+  canRetry: false,
   draft: "",
 };
 
@@ -82,6 +91,8 @@ export class ChatSession {
   private turn: { id: string; known: boolean; stopping: boolean } | null = null;
   private loads = 0;
   private disposed = false;
+  // The message whose stream broke off, or that may not have arrived at all.
+  private lost: { turnId: string; text: string; options: SendOptions } | null = null;
 
   constructor(private store: ChatStore) {}
 
@@ -100,7 +111,7 @@ export class ChatSession {
 
   setDraft = (draft: string) => this.set({ draft });
 
-  send = async (text: string, options: SendOptions = {}) => {
+  send = async (text: string, options: SendOptions = {}, retryId?: string) => {
     const trimmed = text.trim();
     if (!trimmed || this.state.isStreaming || this.state.isLoading) return;
 
@@ -126,8 +137,15 @@ export class ChatSession {
     let replied = false;
     let failed = false;
     let saved = false;
+    // ended: the server said it was done. repeat: it already had this message.
+    let ended = false;
+    let repeat = false;
 
-    const turn = { id: newTurnId(), known: false, stopping: false };
+    // The same text again after a failure to reach the server is the same
+    // message, so it keeps its id and cannot run twice.
+    const reused = retryId ?? (this.lost?.text === trimmed ? this.lost.turnId : undefined);
+    this.lost = null;
+    const turn = { id: reused ?? newTurnId(), known: false, stopping: false };
     this.turn = turn;
     const controller = new AbortController();
     this.abort = controller;
@@ -135,6 +153,7 @@ export class ChatSession {
 
     this.set({
       error: null,
+      canRetry: false,
       isStreaming: true,
       messages: [
         ...this.state.messages,
@@ -168,6 +187,8 @@ export class ChatSession {
           break;
         }
         case "done":
+          ended = true;
+          repeat = Boolean(data.duplicate);
           saved = Boolean(data.saved);
           // Server actions already revalidated; refresh re-renders the
           // boards/sidebar from fresh data behind the chat.
@@ -212,13 +233,25 @@ export class ChatSession {
         parse(decoder.decode(value, { stream: true })).forEach(handle);
       }
     } catch (cause) {
-      if (!controller.signal.aborted) {
-        failed = true;
+      // fetch throws a TypeError when the server could not be reached.
+      if (cause instanceof TypeError) {
+        this.lost = { turnId: turn.id, text: trimmed, options };
+      }
+      if (!controller.signal.aborted && !accepted) {
         const message = cause instanceof Error ? cause.message : "Something went wrong.";
         this.set({ error: message });
         toast.error(message);
       }
     } finally {
+      // A stream that ends without saying it is done was cut off.
+      if (accepted && !ended && !controller.signal.aborted) {
+        this.lost = { turnId: turn.id, text: trimmed, options };
+        this.set({ error: CONNECTION_LOST, canRetry: true, isStreaming: false });
+        this.setMessages((current) =>
+          current.map((message) => (message.id === replyId ? markInterrupted(message) : message)),
+        );
+        return;
+      }
       if (!accepted || (failed && !replied)) keepText();
       const answered = this.state.messages.some(
         (message) => message.id === replyId && (message.text || message.toolCalls.length > 0),
@@ -235,14 +268,42 @@ export class ChatSession {
               : message,
           ),
       );
+      // The server already had this message: show what it saved.
+      const chatId = this.state.conversationId ?? targetId;
+      if (repeat && chatId) await this.load(chatId);
     }
+  };
+
+  // Shows what the server saved, then sends the message again under the same id
+  // if it never arrived.
+  retry = async () => {
+    const lost = this.lost;
+    if (!lost || this.state.isStreaming) return;
+    const chatId = this.state.conversationId ?? lost.options.conversationId;
+    if (chatId) {
+      await this.load(chatId);
+      if (this.state.loadError) {
+        this.set({ error: CONNECTION_LOST, canRetry: true });
+        return;
+      }
+      if (this.state.messages.some((message) => message.turnId === lost.turnId)) {
+        this.lost = null;
+        return;
+      }
+    }
+    await this.send(lost.text, lost.options, lost.turnId);
   };
 
   // Reads the saved chat. A chat with a reply arriving here is already current.
   load = async (id: string) => {
     if (this.state.isStreaming) return;
     const load = ++this.loads;
-    this.set({ isLoading: this.state.messages.length === 0, error: null, loadError: null });
+    this.set({
+      isLoading: this.state.messages.length === 0,
+      error: null,
+      loadError: null,
+      canRetry: false,
+    });
     try {
       const response = await fetch(`/api/chat/conversations/${id}`);
       if (load !== this.loads) return;

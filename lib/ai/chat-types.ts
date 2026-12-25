@@ -36,6 +36,8 @@ export type ChatMessageView = {
   // `toolCalls` hold the same content, for installed apps that know no parts.
   parts?: ReplyPart[];
   selection?: ToolSelectionView;
+  // On a saved user message, the id its client sent it under.
+  turnId?: string;
   // A user message that never got a reply.
   unanswered?: boolean;
   // How a reply ended, when it did not simply finish. On the user's message if

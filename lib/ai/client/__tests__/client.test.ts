@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { applyEvent, chatRequest, replyPieces, settleReply } from "@/lib/ai/client/messages";
+import {
+  applyEvent,
+  chatRequest,
+  markInterrupted,
+  replyPieces,
+  settleReply,
+} from "@/lib/ai/client/messages";
 import { createSseParser } from "@/lib/ai/client/sse";
 import type { ChatMessageView } from "@/lib/ai/chat-types";
 import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
@@ -57,6 +63,12 @@ describe("message updater", () => {
 
   it("draws actions then text when there are no parts", () => {
     expect(replyPieces({ ...reply, text: "hi" })).toEqual([{ type: "text", text: "hi" }]);
+  });
+
+  it("leaves no action running when the connection drops", () => {
+    const running = applyEvent(reply, { event: "tool", data: { state: "start", id: "1", name: "create_task" } });
+    expect(markInterrupted(running).toolCalls[0]).toMatchObject({ state: "error" });
+    expect(markInterrupted(reply)).toBe(reply);
   });
 
   it("records how a reply ended, and leaves it alone otherwise", () => {

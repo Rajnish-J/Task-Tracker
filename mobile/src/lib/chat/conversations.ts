@@ -17,10 +17,14 @@ export const useConversations = () =>
     staleTime: 0,
   });
 
+export const conversationQuery = (id: string) => ({
+  queryKey: conversationKey(id),
+  queryFn: () => chatApi<Conversation>(`/conversations/${id}`),
+});
+
 export const useConversation = (id: string | null) =>
   useQuery({
-    queryKey: conversationKey(id ?? "new"),
-    queryFn: () => chatApi<Conversation>(`/conversations/${id}`),
+    ...conversationQuery(id ?? "new"),
     enabled: !!id,
     staleTime: 0,
     // A reply still being written shows up step by step.

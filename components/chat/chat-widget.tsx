@@ -161,6 +161,7 @@ export function ChatWidget() {
             composerRef={composerRef}
             onSend={send}
             onStop={chat.stop}
+            onRetry={chat.canRetry ? () => void chat.retry() : undefined}
             disabledTools={preferences.disabledTools}
             onToggleTool={preferences.toggleTool}
             onToggleTools={preferences.toggleTools}

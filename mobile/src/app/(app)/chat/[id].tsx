@@ -21,7 +21,7 @@ export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, font } = useTheme();
   const insets = useSafeAreaInsets();
-  const { messages, saved, isLoading, isStreaming, error, send, stop } = useChat(id === "new" ? null : id);
+  const { messages, saved, isLoading, isStreaming, error, send, stop, retry } = useChat(id === "new" ? null : id);
   const { chat } = useChatPreferences();
   const [draft, setDraft] = useState("");
   const [atBottom, setAtBottom] = useState(true);
@@ -86,6 +86,11 @@ export default function Chat() {
         </View>
       ) : null}
       {error && !messages.some((m) => m.error === error) ? <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}><ErrorText>{error}</ErrorText></View> : null}
+      {retry ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <Button title="Retry" variant="outline" onPress={() => void retry()} />
+        </View>
+      ) : null}
       <Composer
         draft={draft}
         onDraft={setDraft}

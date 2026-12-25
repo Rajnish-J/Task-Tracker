@@ -173,7 +173,9 @@ export async function GET(req: Request, context: RouteContext) {
 
     // A turn's outcome goes on its reply, or on the question if there is none.
     const turn = message.turnId ? turns.get(message.turnId) : undefined;
-    delete message.turnId;
+    // Kept on the question, so a client that lost the connection can tell
+    // whether its message arrived.
+    if (message.role !== "user") delete message.turnId;
     if (!turn || (message.role === "user" && replied)) return;
     if (turn.status !== "done") message.status = turn.status;
     if (turn.errorCode) message.error = errorMessage(turn.errorCode, providerForModel(turn.model));

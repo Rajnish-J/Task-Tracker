@@ -338,6 +338,56 @@ test("switching chats does not lose the reply being written", async ({ page, req
   await expect(replies(page).last()).toContainText("still here");
 });
 
+test("a dropped connection says so, and Retry repeats nothing", async ({ page, request }) => {
+  // Cuts the first reply off in the browser as its action starts. The server
+  // carries on, as it would with a real network drop.
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window);
+    let cut = false;
+    window.fetch = async (input, init) => {
+      const response = await real(input, init);
+      if (cut || input !== "/api/chat" || !String(init?.body).includes("[script]")) return response;
+      cut = true;
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      const body = new ReadableStream({
+        async pull(controller) {
+          const { value, done } = await reader.read();
+          if (done) return controller.close();
+          controller.enqueue(value);
+          if (decoder.decode(value).includes('"state":"start"')) {
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            controller.error(new TypeError("network error"));
+            void reader.cancel();
+          }
+        },
+      });
+      return new Response(body, { status: response.status, headers: response.headers });
+    };
+  });
+
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  await openChat(page, id, first);
+  const section = unique("dropped");
+  await send(
+    page,
+    scripted("drop", [
+      { text: "Half a", tool: "create_section", input: { name: section } },
+      { delayMs: 4_000, text: "finished" },
+    ]),
+  );
+  await expect(page.getByText("Connection lost", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Creating section…")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(replies(page).last()).toContainText("finished");
+  await expect(userMessages(page)).toHaveCount(2);
+  const chat = await (await request.get(`/api/chat/conversations/${id}`)).json();
+  const actions = (chat.messages as { toolCalls: { state: string }[] }[]).flatMap((m) => m.toolCalls);
+  expect(actions.map((call) => call.state)).toEqual(["ok"]);
+});
+
 test("the full page finds a widget chat that got its address on the way", async ({ page }) => {
   // Holds the message in the browser until Open full chat has been pressed, so
   // the link pressed still points at /chat.

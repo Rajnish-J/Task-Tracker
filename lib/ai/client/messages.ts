@@ -115,6 +115,22 @@ export function applyEvent(message: ChatMessageView, { event, data }: SseEvent):
   };
 }
 
+export const CONNECTION_LOST = "Connection lost";
+
+// The stream broke off. Nothing is known about actions still under way, so none
+// is left looking as if it is running.
+export function markInterrupted(message: ChatMessageView): ChatMessageView {
+  if (!message.toolCalls.some((call) => call.state === "running")) return message;
+  return {
+    ...message,
+    toolCalls: message.toolCalls.map((call) =>
+      call.state === "running"
+        ? { ...call, state: "error", result: "Connection lost before this finished." }
+        : call,
+    ),
+  };
+}
+
 // Once the stream is over. A reply with nothing in it is removed, and how it
 // ended moves to the question, which is where a reloaded chat shows it.
 export function settleReply(messages: ChatMessageView[], userId: string, replyId: string) {

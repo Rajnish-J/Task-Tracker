@@ -92,6 +92,8 @@ type ChatPanelProps = ComposerSettings & {
   error: string | null;
   onSend: (text: string) => void;
   onStop?: () => void;
+  // Given while a message that lost its connection can be retried.
+  onRetry?: () => void;
   placeholder?: string;
   emptyState?: React.ReactNode;
   // Lets the caller prefill the composer — used by the widget's quick-start
@@ -109,6 +111,7 @@ export function ChatPanel({
   error,
   onSend,
   onStop,
+  onRetry,
   placeholder = "Ask about your workspace…",
   emptyState,
   composerRef,
@@ -180,6 +183,11 @@ export function ChatPanel({
         <div className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
           <CircleAlert className="size-3.5 shrink-0" />
           <span>{error}</span>
+          {onRetry ? (
+            <Button size="sm" variant="outline" className="ml-auto h-7" onClick={onRetry}>
+              Retry
+            </Button>
+          ) : null}
         </div>
       ) : null}
 
