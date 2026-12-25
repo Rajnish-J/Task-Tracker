@@ -194,7 +194,7 @@ test("the same message sent twice creates one task", async ({ request }) => {
   const section = unique("once");
   const data = {
     turnId: turnId(),
-    message: scripted("make", [{ tool: "create_section", input: { name: section } }]),
+    message: scripted("make", [{ tool: "save_section", input: { name: section } }]),
   };
   // Both at once, as with a double tap, then once more, as with a retry.
   const [first, second] = await Promise.all([post(request, data), post(request, data)]);
@@ -232,7 +232,7 @@ test("closing the page does not stop the reply", async ({ page, context, request
   await send(
     page,
     scripted("leave", [
-      { delayMs: 12_000, tool: "create_section", input: { name: section } },
+      { delayMs: 12_000, tool: "save_section", input: { name: section } },
       { text: "all finished" },
     ]),
   );
@@ -254,8 +254,8 @@ test("Stop keeps what was written and starts no more actions", async ({ page, re
   await send(
     page,
     scripted("halt", [
-      { text: "Looking now.", tool: "list_sections", input: {} },
-      { delayMs: 30_000, tool: "create_section", input: { name: section } },
+      { text: "Looking now.", tool: "list_workspace", input: {} },
+      { delayMs: 30_000, tool: "save_section", input: { name: section } },
     ]),
   );
   await expect(replies(page).last()).toContainText("Looking now.");
@@ -297,11 +297,11 @@ test("text and actions keep their order, live and after a refresh", async ({ pag
   await send(
     page,
     scripted("order", [
-      { text: "Looking first.", tool: "list_sections", input: {} },
+      { text: "Looking first.", tool: "list_workspace", input: {} },
       { text: "All done." },
     ]),
   );
-  const inOrder = /Looking first\.[\s\S]*list_sections[\s\S]*All done\./;
+  const inOrder = /Looking first\.[\s\S]*list_workspace[\s\S]*All done\./;
   await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
   await page.reload();
   await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
@@ -373,7 +373,7 @@ test("a dropped connection says so, and Retry repeats nothing", async ({ page, r
   await send(
     page,
     scripted("drop", [
-      { text: "Half a", tool: "create_section", input: { name: section } },
+      { text: "Half a", tool: "save_section", input: { name: section } },
       { delayMs: 4_000, text: "finished" },
     ]),
   );
@@ -396,11 +396,11 @@ test("the sidebar is right after Stop", async ({ page, request, isMobile }) => {
   await send(
     page,
     scripted("count", [
-      { tool: "create_section", input: { name: section } },
+      { tool: "save_section", input: { name: section } },
       { delayMs: 30_000, text: "too late" },
     ]),
   );
-  await expect(replies(page).last()).toContainText("create_section");
+  await expect(replies(page).last()).toContainText("save_section");
   // Stop is held back, so the reply cannot end. The sidebar must not wait for it.
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));

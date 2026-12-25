@@ -3,7 +3,7 @@
 import * as React from "react";
 
 import { usePreferences } from "@/components/preferences-provider";
-import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import { ALL_TOOL_NAMES, withFormerNames } from "@/lib/ai/tool-catalog";
 
 // Chat settings: which model to use, which tools are switched off, and whether
 // the assistant narrows the tool list per message. Saved to the user's account
@@ -24,7 +24,8 @@ export function useChatPreferences() {
   const toggleTools = React.useCallback(
     (names: string[], enabled: boolean) => {
       const next = new Set(disabledList);
-      for (const name of names) {
+      // Former names too, or a saved "off" would switch the tool off again.
+      for (const name of names.flatMap(withFormerNames)) {
         if (enabled) next.delete(name);
         else next.add(name);
       }

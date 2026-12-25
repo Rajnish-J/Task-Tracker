@@ -24,7 +24,7 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { CATEGORY_ICONS, TOOL_CATALOG, type ToolMeta } from "@/lib/ai/tool-catalog";
+import { CATEGORY_ICONS, ALL_TOOL_NAMES, TOOL_CATALOG, type ToolMeta } from "@/lib/ai/tool-catalog";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -36,7 +36,7 @@ const ICONS: Record<string, LucideIcon> = {
   SquareCheckBig,
 };
 
-const TOTAL_TOOLS = TOOL_CATALOG.reduce((sum, group) => sum + group.tools.length, 0);
+const TOTAL_TOOLS = ALL_TOOL_NAMES.length;
 
 type ToolsDialogProps = {
   disabledTools: Set<string>;
@@ -148,7 +148,7 @@ export function ToolsDialog({
   open,
   onOpenChange,
 }: ToolsDialogProps) {
-  const enabledCount = TOTAL_TOOLS - disabledTools.size;
+  const enabledCount = ALL_TOOL_NAMES.filter((name) => !disabledTools.has(name)).length;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

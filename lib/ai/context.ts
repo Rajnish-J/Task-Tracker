@@ -97,7 +97,7 @@ export async function buildWorkspaceContext(uid: string): Promise<string> {
   }
 
   if (sectionRows.length > SNAPSHOT_SECTIONS) {
-    lines.push(`- ${sectionRows.length - SNAPSHOT_SECTIONS} more, not shown: call list_sections`);
+    lines.push(`- ${sectionRows.length - SNAPSHOT_SECTIONS} more, not shown: call list_workspace`);
   }
 
   lines.push("Projects (boards):");
@@ -116,7 +116,7 @@ export async function buildWorkspaceContext(uid: string): Promise<string> {
   }
 
   if (projectRows.length > SNAPSHOT_PROJECTS) {
-    lines.push(`- ${projectRows.length - SNAPSHOT_PROJECTS} more, not shown: call list_projects`);
+    lines.push(`- ${projectRows.length - SNAPSHOT_PROJECTS} more, not shown: call list_workspace`);
   }
 
   return lines.join("\n");

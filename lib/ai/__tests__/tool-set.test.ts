@@ -7,7 +7,7 @@ import { executeTool } from "@/lib/ai/tools";
 vi.mock("@/lib/ai/tools", () => ({
   CHAT_TOOLS: [
     {
-      name: "create_task",
+      name: "delete_task",
       description: "Create",
       input_schema: {
         type: "object",
@@ -22,7 +22,7 @@ vi.mock("@/lib/ai/tools", () => ({
         required: ["title", "items"],
       },
     },
-    { name: "list_projects", description: "List", input_schema: { type: "object", properties: {} } },
+    { name: "get_task", description: "List", input_schema: { type: "object", properties: {} } },
   ],
   executeTool: vi.fn(),
 }));
@@ -31,7 +31,7 @@ const execute = vi.mocked(executeTool);
 const run = (tools: ToolSet, name: string, id = "c1") =>
   tools[name].execute!({}, { toolCallId: id, messages: [], context: {} } as never);
 const schema = (tools: ToolSet) =>
-  (tools.create_task.inputSchema as { jsonSchema: any }).jsonSchema; // eslint-disable-line @typescript-eslint/no-explicit-any
+  (tools.delete_task.inputSchema as { jsonSchema: any }).jsonSchema; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 // Braces matter: a function returned from beforeEach runs as its teardown.
 beforeEach(() => {
@@ -40,8 +40,8 @@ beforeEach(() => {
 
 describe("createToolRuntime", () => {
   it("offers only the allowed tools: all with no list, none with an empty one", () => {
-    expect(Object.keys(createToolRuntime("u", ["list_projects"]).tools)).toEqual(["list_projects"]);
-    expect(Object.keys(createToolRuntime("u").tools)).toEqual(["create_task", "list_projects"]);
+    expect(Object.keys(createToolRuntime("u", ["get_task"]).tools)).toEqual(["get_task"]);
+    expect(Object.keys(createToolRuntime("u").tools)).toEqual(["delete_task", "get_task"]);
     expect(createToolRuntime("u", []).tools).toEqual({});
   });
 
@@ -56,24 +56,24 @@ describe("createToolRuntime", () => {
   it("records a change, and caps a long result", async () => {
     execute.mockResolvedValue({ content: "x".repeat(7_000), isError: false });
     const runtime = createToolRuntime("u");
-    const output = await run(runtime.tools, "create_task");
+    const output = await run(runtime.tools, "delete_task");
     expect(output).toHaveLength(6_000);
     expect(runtime.didMutate()).toBe(true);
     expect(runtime.calls.get("c1")).toMatchObject({ ok: true, resultTruncated: true });
-    expect(execute).toHaveBeenCalledWith("create_task", {}, "u", undefined);
+    expect(execute).toHaveBeenCalledWith("delete_task", {}, "u", undefined);
   });
 
   it("does not count reads as changes", async () => {
     execute.mockResolvedValue({ content: "[]", isError: false });
     const runtime = createToolRuntime("u");
-    await run(runtime.tools, "list_projects");
+    await run(runtime.tools, "get_task");
     expect(runtime.didMutate()).toBe(false);
   });
 
   it("marks a reported failure and hands the message to the model", async () => {
     execute.mockResolvedValue({ content: "Title too short", isError: true });
     const runtime = createToolRuntime("u");
-    expect(await run(runtime.tools, "create_task")).toBe("Title too short");
+    expect(await run(runtime.tools, "delete_task")).toBe("Title too short");
     expect(runtime.failed.has("c1")).toBe(true);
     expect(runtime.didMutate()).toBe(false);
   });
@@ -81,7 +81,7 @@ describe("createToolRuntime", () => {
   it("records a thrown failure and rethrows", async () => {
     execute.mockRejectedValue(new Error("connection lost"));
     const runtime = createToolRuntime("u");
-    await expect(run(runtime.tools, "create_task")).rejects.toThrow("connection lost");
+    await expect(run(runtime.tools, "delete_task")).rejects.toThrow("connection lost");
     expect(runtime.calls.get("c1")).toMatchObject({ ok: false, result: "connection lost" });
   });
 });

@@ -39,7 +39,7 @@ const stored = {
   priority: "LOW",
   dueDate: "2027-03-01",
 };
-const update = (input: object) => executeTool("update_task", { projectId: "p", taskId: "t", ...input }, "u");
+const update = (input: object) => executeTool("save_task", { projectId: "p", taskId: "t", ...input }, "u");
 const saved = () => vi.mocked(updateTaskCore).mock.calls[0][0];
 
 beforeEach(() => {

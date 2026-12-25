@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import { resolveDisabledTools } from "@/lib/ai/tool-catalog";
 import { DEFAULT_MODEL_ID, isKnownModelId } from "@/lib/ai/model-catalog";
 import { FONT_OPTIONS } from "@/lib/fonts";
 
@@ -82,10 +82,9 @@ export const preferencesPatchSchema = z
 
 export type PreferencesPatch = z.infer<typeof preferencesPatchSchema>;
 
-// Unknown tool names (from a retired catalog) are dropped, so counts stay right.
-function cleanTools(names: readonly string[]): string[] {
-  return [...new Set(names.filter((name) => ALL_TOOL_NAMES.includes(name)))];
-}
+// Retired tool names are carried over to the tools that replaced them, and
+// names that never existed are dropped.
+const cleanTools = resolveDisabledTools;
 
 // Turns whatever is stored into complete, valid preferences: unknown keys and
 // invalid values are ignored one by one, so one bad value never resets the rest.

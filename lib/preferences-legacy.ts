@@ -1,5 +1,5 @@
 import { isKnownModelId } from "@/lib/ai/model-catalog";
-import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import { resolveDisabledTools } from "@/lib/ai/tool-catalog";
 import { FONT_OPTIONS } from "@/lib/fonts";
 import { PRIORITY_VALUES, THEME_VALUES, type PreferencesPatch } from "@/lib/preferences";
 
@@ -41,7 +41,7 @@ export function readLegacyPreferences(read: (key: string) => string | null): Pre
     try {
       const parsed: unknown = JSON.parse(tools);
       if (Array.isArray(parsed)) {
-        chat.disabledTools = parsed.filter((name): name is string => typeof name === "string" && ALL_TOOL_NAMES.includes(name));
+        chat.disabledTools = resolveDisabledTools(parsed.filter((name): name is string => typeof name === "string"));
       }
     } catch {
       // Ignore a corrupt value.

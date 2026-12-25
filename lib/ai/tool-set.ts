@@ -1,7 +1,7 @@
 import type { JSONSchema7, JSONSchema7Definition } from "@ai-sdk/provider";
 import { jsonSchema, tool, type ToolSet } from "ai";
 
-import { MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import { MUTATION_TOOL_NAMES, resolveEnabledTools } from "@/lib/ai/tool-catalog";
 import { CHAT_TOOLS, executeTool } from "@/lib/ai/tools";
 
 // Adapts the hand-written JSON Schema tool definitions in lib/ai/tools.ts into
@@ -90,7 +90,7 @@ export function createToolRuntime(
 ): ToolRuntime {
   // No list means every tool. An empty one means the user turned them all off.
   // Only what is allowed here exists for the reply, so nothing else can run.
-  const allow = enabled ? new Set(enabled) : null;
+  const allow = enabled ? new Set(resolveEnabledTools(enabled)) : null;
   const failed = new Set<string>();
   const calls = new Map<string, ToolCallRecord>();
   let mutated = false;

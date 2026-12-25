@@ -1,3 +1,4 @@
+import { withFormerNames } from "@/lib/ai/tool-catalog";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/preferences";
 import { usePreferences, useUpdatePreferences } from "~/lib/preferences";
 
@@ -13,7 +14,8 @@ export function useChatPreferences() {
   };
   const toggleTools = (names: string[], enabled: boolean) => {
     const off = new Set(chat.disabledTools);
-    for (const name of names) {
+    // Former names too, or a saved "off" would switch the tool off again.
+    for (const name of names.flatMap(withFormerNames)) {
       if (enabled) off.delete(name);
       else off.add(name);
     }
