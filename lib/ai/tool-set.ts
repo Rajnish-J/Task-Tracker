@@ -80,7 +80,12 @@ export type ToolRuntime = {
   settled: () => Promise<void>;
 };
 
-export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime {
+export function createToolRuntime(
+  uid: string,
+  enabled?: string[],
+  // Asked before each action, so none starts after Stop.
+  isStopped?: () => Promise<boolean>,
+): ToolRuntime {
   // An empty array means "the user unchecked everything" — treat it as no
   // filter rather than an empty tool set, which some providers reject.
   const allow = enabled?.length ? new Set(enabled) : null;
@@ -110,6 +115,19 @@ export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime 
             // queued behind buffered narration is *delivered* late and a
             // route-side timestamp would report that delay as tool time.
             const startedAt = Date.now();
+            if (await isStopped?.()) {
+              const content = "Not run: the reply was stopped.";
+              failed.add(toolCallId);
+              calls.set(toolCallId, {
+                name: def.name,
+                input,
+                durationMs: 0,
+                ok: false,
+                result: content,
+                resultTruncated: false,
+              });
+              return content;
+            }
             let result;
             try {
               result = await executeTool(def.name, input, uid);

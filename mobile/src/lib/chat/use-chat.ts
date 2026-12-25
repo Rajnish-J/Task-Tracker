@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ChatMessageView } from "@/lib/ai/chat-types";
 import type { Preferences } from "@/lib/preferences";
-import { chatFetch } from "~/lib/api/client";
+import { chatApi, chatFetch } from "~/lib/api/client";
 import { isOnline, OFFLINE_MESSAGE } from "~/lib/data/online";
 
 import { conversationKey, CONVERSATIONS_KEY, useConversation } from "./conversations";
@@ -13,6 +13,12 @@ import { createSseParser } from "./sse";
 
 let localId = 0;
 const nextId = () => `local-${++localId}`;
+
+// Unique per message, so the server can tell a repeat from a new one.
+const nextTurnId = () => `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+const requestStop = (turnId: string) =>
+  chatApi(`/turns/${turnId}/stop`, { method: "POST" }).catch(() => undefined);
 
 // One chat screen: the saved messages, plus the replies streamed while it's open.
 export function useChat(savedId: string | null) {
@@ -25,6 +31,8 @@ export function useChat(savedId: string | null) {
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  // The reply being streamed. known: the server has its turn, so it can be asked to stop.
+  const turnRef = useRef<{ id: string; known: boolean; stopping: boolean } | null>(null);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -51,6 +59,8 @@ export function useChat(savedId: string | null) {
       setError(null);
       setIsStreaming(true);
       const replyId = nextId();
+      const turn = { id: nextTurnId(), known: false, stopping: false };
+      turnRef.current = turn;
       setLive((current) => [
         ...(current ?? history ?? []),
         { id: nextId(), role: "user", text: trimmed, toolCalls: [] },
@@ -62,7 +72,7 @@ export function useChat(savedId: string | null) {
         try {
           const response = await chatFetch(
             "",
-            { method: "POST", body: chatRequest(trimmed, cid, chat), signal: controller.signal },
+            { method: "POST", body: chatRequest(trimmed, cid, chat, turn.id), signal: controller.signal },
             streamingFetch as unknown as typeof fetch,
           );
           const reader = response.body!.getReader();
@@ -73,6 +83,8 @@ export function useChat(savedId: string | null) {
             if (done) break;
             for (const event of parse(decoder.decode(value, { stream: true }))) {
               if (event.event === "meta") {
+                turn.known = true;
+                if (turn.stopping) void requestStop(turn.id);
                 cid = String(event.data.conversationId);
                 setConversationId(cid);
                 void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
@@ -81,6 +93,9 @@ export function useChat(savedId: string | null) {
               } else if (event.event === "done") {
                 // The assistant changed tasks: reload the boards behind the chat.
                 if (event.data.mutated) void queryClient.invalidateQueries({ queryKey: ["space"] });
+                if (event.data.status === "stopped") {
+                  setLive((current) => current && current.map((m) => (m.id === replyId ? { ...m, status: "stopped" } : m)));
+                }
               } else {
                 setLive((current) => current && current.map((m) => (m.id === replyId ? applyEvent(m, event) : m)));
               }
@@ -90,6 +105,7 @@ export function useChat(savedId: string | null) {
           if (!controller.signal.aborted) setError(e instanceof Error ? e.message : "Something went wrong.");
         } finally {
           abortRef.current = null;
+          turnRef.current = null;
           setIsStreaming(false);
           // Drop a reply that ended up completely empty.
           setLive((current) => current && current.filter((m) => m.id !== replyId || m.text || m.toolCalls.length));
@@ -102,7 +118,17 @@ export function useChat(savedId: string | null) {
     [conversationId, history, isLoading, queryClient],
   );
 
-  const stop = useCallback(() => abortRef.current?.abort(), []);
+  // A reply this screen is not streaming: the app was closed while it was written.
+  const activeTurnId = live ? null : (saved.data?.activeTurnId ?? null);
 
-  return { messages, saved, isLoading, isStreaming, error, send, stop };
+  // Leaving the screen does not stop a reply; asking the server does.
+  const stop = useCallback(() => {
+    const turn = turnRef.current;
+    if (turn) {
+      turn.stopping = true;
+      if (turn.known) void requestStop(turn.id);
+    } else if (activeTurnId) void requestStop(activeTurnId);
+  }, [activeTurnId]);
+
+  return { messages, saved, isLoading, isStreaming: isStreaming || !!activeTurnId, error, send, stop };
 }

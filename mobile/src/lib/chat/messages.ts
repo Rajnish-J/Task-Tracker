@@ -9,7 +9,7 @@ export const MAX_MESSAGE_CHARS = 20_000;
 
 // The body of POST /api/chat, the same as the web sends. `enabledTools` is left
 // out when nothing is off: the server reads that as "no filter".
-export function chatRequest(message: string, conversationId: string | null, chat: Preferences["chat"]) {
+export function chatRequest(message: string, conversationId: string | null, chat: Preferences["chat"], turnId?: string) {
   const off = new Set(chat.disabledTools);
   return {
     conversationId: conversationId ?? undefined,
@@ -17,6 +17,7 @@ export function chatRequest(message: string, conversationId: string | null, chat
     enabledTools: off.size ? ALL_TOOL_NAMES.filter((name) => !off.has(name)) : undefined,
     autoSelect: chat.autoSelect,
     model: chat.model,
+    turnId,
   };
 }
 

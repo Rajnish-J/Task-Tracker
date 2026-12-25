@@ -60,6 +60,15 @@ beforeEach(() => {
 });
 
 describe("GET /api/chat/conversations/[id]", () => {
+  it("names the reply still being written", async () => {
+    state.turns = [{ id: "t1", status: "running", errorCode: null, model: "openai/gpt-oss-120b" }];
+    state.rows = [{ ...row("m1", "user", null, "one"), turnId: "t1" }];
+    const body = await (await load()).json();
+    expect(body.activeTurnId).toBe("t1");
+    expect(body.messages[0]).toMatchObject({ status: "running" });
+    expect(body.messages[0].unanswered).toBeUndefined();
+  });
+
   it("says how each reply ended", async () => {
     const turn = (id: string, status: string, errorCode: string | null = null) => ({
       id,

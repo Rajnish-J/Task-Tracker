@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { chatMessages, chatTurns, conversations } from "@/lib/db/schema";
@@ -145,4 +145,35 @@ export async function unfinishedTurns(turnIds: string[]) {
     .from(chatTurns)
     .where(and(inArray(chatTurns.id, turnIds), inArray(chatTurns.status, ["stopped", "failed"])));
   return new Map(rows.map((row) => [row.id, row.status as "stopped" | "failed"]));
+}
+
+export async function requestStop(turnId: string) {
+  await db
+    .update(chatTurns)
+    .set({ stopRequestedAt: new Date() })
+    .where(and(eq(chatTurns.id, turnId), eq(chatTurns.status, "running")));
+}
+
+export async function isStopRequested(turnId: string) {
+  const [turn] = await db
+    .select({ at: chatTurns.stopRequestedAt })
+    .from(chatTurns)
+    .where(eq(chatTurns.id, turnId));
+  return Boolean(turn?.at);
+}
+
+// A reply that was asked to stop may still be saving what it had. A new message
+// waits for it, so the history stays in order, and takes over if it never ends.
+export async function releaseStoppedTurn(conversationId: string) {
+  const stopping = and(
+    eq(chatTurns.conversationId, conversationId),
+    eq(chatTurns.status, "running"),
+    isNotNull(chatTurns.stopRequestedAt),
+  );
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const [turn] = await db.select({ id: chatTurns.id }).from(chatTurns).where(stopping);
+    if (!turn) return;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  await db.update(chatTurns).set({ status: "stopped", endedAt: new Date() }).where(stopping);
 }

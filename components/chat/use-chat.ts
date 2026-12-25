@@ -22,6 +22,21 @@ type UseChatOptions = {
   onConversationCreated?: (conversationId: string) => void;
 };
 
+// How often a reply running without this page is read again.
+const WATCH_EVERY_MS = 2_000;
+
+// Stops a reply on the server; leaving alone would not.
+const requestStop = (turnId: string) =>
+  fetch(`/api/chat/turns/${turnId}/stop`, { method: "POST" }).then((response) => response.ok);
+
+type SavedChat = { messages: ChatMessageView[]; activeTurnId?: string | null };
+
+// Room for the reply that is still on its way.
+const withPlaceholder = ({ messages, activeTurnId }: SavedChat): ChatMessageView[] =>
+  activeTurnId && messages.at(-1)?.role === "user"
+    ? [...messages, { id: `pending-${activeTurnId}`, role: "assistant", text: "", toolCalls: [] }]
+    : messages;
+
 // Abort reason for switching or clearing the chat, as opposed to pressing Stop.
 const LEFT_CHAT = "left-chat";
 
@@ -50,6 +65,9 @@ export function useChat(options: UseChatOptions = {}) {
     chatIdRef.current = conversationId;
   });
   const abortRef = React.useRef<AbortController | null>(null);
+  // The reply being written. known: the server has its turn, so it can be asked
+  // to stop. Stop pressed before then is passed on as soon as it is.
+  const turnRef = React.useRef<{ id: string; known: boolean; stopping: boolean } | null>(null);
   const onCreatedRef = React.useRef(options.onConversationCreated);
   onCreatedRef.current = options.onConversationCreated;
 
@@ -83,6 +101,7 @@ export function useChat(options: UseChatOptions = {}) {
       }
 
       const targetId = options.conversationId ?? conversationId;
+      loadRef.current = targetId;
       setError(null);
       const userId = nextId();
       const assistantId = nextId();
@@ -99,6 +118,10 @@ export function useChat(options: UseChatOptions = {}) {
       ]);
       setIsStreaming(true);
 
+      const turn = { id: crypto.randomUUID(), known: false, stopping: false };
+      turnRef.current = turn;
+      let stopped = false;
+
       const controller = new AbortController();
       abortRef.current = controller;
 
@@ -112,6 +135,7 @@ export function useChat(options: UseChatOptions = {}) {
             enabledTools: options.enabledTools,
             autoSelect: options.autoSelect ?? false,
             model: options.model,
+            turnId: turn.id,
           }),
           signal: controller.signal,
         });
@@ -132,6 +156,8 @@ export function useChat(options: UseChatOptions = {}) {
         const handleEvent = (event: string, data: Record<string, unknown>) => {
           switch (event) {
             case "meta": {
+              turn.known = true;
+              if (turn.stopping) void requestStop(turn.id);
               const id = data.conversationId as string;
               if (!targetId && id) {
                 setConversationId(id);
@@ -209,6 +235,10 @@ export function useChat(options: UseChatOptions = {}) {
             }
             case "done":
               saved = Boolean(data.saved);
+              stopped = data.status === "stopped";
+              if (stopped) {
+                updateAssistant(assistantId, (message) => ({ ...message, status: "stopped" }));
+              }
               if (data.mutated) {
                 // Server actions already revalidated; refresh re-renders the
                 // boards/sidebar from fresh data behind the chat.
@@ -255,8 +285,11 @@ export function useChat(options: UseChatOptions = {}) {
         // Leaving for another chat is not a failure to hand the text back for.
         const left = controller.signal.reason === LEFT_CHAT;
         if (!left && (!accepted || (failed && !replied))) keepText();
-        setMessages((current) =>
-          current
+        setMessages((current) => {
+          const answered = current.some(
+            (message) => message.id === assistantId && (message.text || message.toolCalls.length > 0),
+          );
+          return current
             // A message the server never accepted is only in the box. An
             // assistant bubble that ended up completely empty is dropped.
             .filter((message) =>
@@ -265,9 +298,12 @@ export function useChat(options: UseChatOptions = {}) {
                 : message.id !== assistantId || message.text || message.toolCalls.length > 0,
             )
             .map((message) =>
-              message.id === userId && !saved ? { ...message, unanswered: true } : message,
-            ),
-        );
+              // What was stopped or failed part way still counts as a reply.
+              message.id === userId && !saved && !answered
+                ? { ...message, unanswered: true }
+                : message,
+            );
+        });
       }
     },
     [conversationId, isStreaming, router, updateAssistant],
@@ -276,6 +312,29 @@ export function useChat(options: UseChatOptions = {}) {
   // The load asked for last wins: switching chats twice must not let the slower
   // answer replace the chosen one.
   const loadRef = React.useRef<string | null>(null);
+
+  // A reply this page is not streaming (it was closed, or another tab sent it):
+  // show each step as it is saved, until it ends.
+  const watch = React.useCallback(
+    async (chatId: string, turnId: string) => {
+      turnRef.current = { id: turnId, known: true, stopping: false };
+      setIsStreaming(true);
+      for (;;) {
+        await new Promise((resolve) => setTimeout(resolve, WATCH_EVERY_MS));
+        if (loadRef.current !== chatId || turnRef.current?.id !== turnId) return;
+        const payload: SavedChat | null = await fetch(`/api/chat/conversations/${chatId}`)
+          .then((response) => (response.ok ? response.json() : null))
+          .catch(() => null);
+        if (loadRef.current !== chatId || turnRef.current?.id !== turnId) return;
+        if (!payload) continue;
+        setMessages(withPlaceholder(payload));
+        if (payload.activeTurnId !== turnId) break;
+      }
+      setIsStreaming(false);
+      router.refresh();
+    },
+    [router],
+  );
 
   const loadConversation = React.useCallback(async (id: string) => {
     abortRef.current?.abort(LEFT_CHAT);
@@ -294,10 +353,12 @@ export function useChat(options: UseChatOptions = {}) {
       if (!response.ok) throw new Error();
       // The replay route now rebuilds the full call shape — arguments, result
       // and real ok/error state — so it is used as-is.
-      const payload = (await response.json()) as { messages: ChatMessageView[] };
+      const payload = (await response.json()) as SavedChat;
       if (loadRef.current !== id) return;
       setConversationId(id);
-      setMessages(payload.messages);
+      setMessages(withPlaceholder(payload));
+      if (payload.activeTurnId) void watch(id, payload.activeTurnId);
+      else setIsStreaming(false);
     } catch {
       if (loadRef.current !== id) return;
       setLoadError("failed");
@@ -306,13 +367,21 @@ export function useChat(options: UseChatOptions = {}) {
     } finally {
       if (loadRef.current === id) setIsLoading(false);
     }
-  }, []);
+  }, [watch]);
 
-  // Abort an in-flight reply. Whatever streamed so far stays on screen, and the
-  // server has already persisted each completed step.
+  // Asks the server to stop. The stream stays open until it has, so the screen
+  // shows exactly what was saved.
   const stop = React.useCallback(() => {
-    abortRef.current?.abort();
-    setIsStreaming(false);
+    const turn = turnRef.current;
+    if (!turn) return;
+    turn.stopping = true;
+    if (!turn.known) return;
+    void requestStop(turn.id)
+      .catch(() => false)
+      .then((asked) => {
+        if (asked) return;
+        toast.error("Could not stop the reply. Check your connection and try again.");
+      });
   }, []);
 
   const reset = React.useCallback(() => {

@@ -163,7 +163,8 @@ ${text}` : text;
 
   messages.forEach((message, index) => {
     const replied = messages[index + 1]?.role === "assistant";
-    if (message.role === "user" && !replied) message.unanswered = true;
+    const running = message.turnId && turns.get(message.turnId)?.status === "running";
+    if (message.role === "user" && !replied && !running) message.unanswered = true;
 
     // A turn's outcome goes on its reply, or on the question if there is none.
     const turn = message.turnId ? turns.get(message.turnId) : undefined;
@@ -179,6 +180,8 @@ ${text}` : text;
       title: cipher.openText("Conversation", "title", conversation.titleEnc, conversation.title) ?? conversation.title,
     },
     messages,
+    // A reply still being written, possibly by a page that has since closed.
+    activeTurnId: [...turns.values()].find((turn) => turn.status === "running")?.id ?? null,
   });
 }
 

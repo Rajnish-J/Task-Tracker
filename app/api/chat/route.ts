@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getScopedSession } from "@/lib/auth-scope";
 import { userCipher } from "@/lib/security/cipher";
 import { CONVERSATION, MESSAGE } from "@/lib/security/task-tree";
@@ -32,6 +32,7 @@ import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
 import { errorMessage, streamErrorCode } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
+import { watchStop } from "@/lib/ai/stop-watch";
 import { deriveConversationTitle } from "@/lib/ai/title";
 import { ALL_TOOL_NAMES, clipArgs } from "@/lib/ai/tool-catalog";
 import { selectTools } from "@/lib/ai/tool-select";
@@ -41,6 +42,9 @@ import {
   expireStaleTurns,
   findTurn,
   finishTurn,
+  isStopRequested,
+  releaseStoppedTurn,
+  requestStop,
   saveMessage,
   startTurn,
   unfinishedTurns,
@@ -142,10 +146,15 @@ async function loadHistory(uid: string, conversationId: string): Promise<ModelMe
   return trimmed;
 }
 
+// A client that left reads nothing more; the reply carries on without it.
 function sse(controller: ReadableStreamDefaultController, event: string, data: unknown) {
-  controller.enqueue(
-    new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
-  );
+  try {
+    controller.enqueue(
+      new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+    );
+  } catch {
+    // The stream is closed.
+  }
 }
 
 const SSE_HEADERS = {
@@ -261,6 +270,7 @@ export async function POST(req: Request) {
 
   const convId = conversationId;
   await expireStaleTurns(convId);
+  await releaseStoppedTurn(convId);
   const started = await startTurn(convId, modelId, body.turnId);
   if ("conflict" in started) {
     // The same request, arriving twice at once, also lost the race for the id:
@@ -270,24 +280,40 @@ export async function POST(req: Request) {
     return turn ? existingTurn(turn) : refuse(started.conflict);
   }
   const turnId = started.id;
-  await saveMessage(
-    uid,
-    convId,
-    turnId,
-    "user",
-    [{ type: "text", text: body.message }],
-    body.message,
-  );
-  await db
-    .update(conversations)
-    .set({ updatedAt: new Date() })
-    .where(eq(conversations.id, conversationId));
 
-  // The turn exists from here on, so a failure has to close it.
-  const [history, snapshot] = await Promise.all([
-    loadHistory(uid, conversationId),
-    buildWorkspaceContext(uid),
-  ]).catch(async (error) => {
+  // The reply ends on Stop, not when the page closes. Installed apps send no
+  // turn id and have no Stop request, so for them leaving still stops it.
+  const abort = new AbortController();
+  if (!body.turnId) {
+    const leave = () => {
+      abort.abort();
+      void requestStop(turnId).catch(() => undefined);
+    };
+    if (req.signal.aborted) leave();
+    else req.signal.addEventListener("abort", leave, { once: true });
+  }
+  const stopWatch = watchStop(() => isStopRequested(turnId), abort);
+  // Keeps the server working after the response is gone.
+  let finished = () => {};
+  after(new Promise<void>((resolve) => (finished = resolve)));
+
+  // The turn exists from here on, so a failure has to close it, or the chat
+  // would refuse new messages until it went stale.
+  const prepare = async () => {
+    await saveMessage(
+      uid,
+      convId,
+      turnId,
+      "user",
+      [{ type: "text", text: body.message }],
+      body.message,
+    );
+    await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, convId));
+    return Promise.all([loadHistory(uid, convId), buildWorkspaceContext(uid)]);
+  };
+  const [history, snapshot] = await prepare().catch(async (error) => {
+    stopWatch.end();
+    finished();
     await finishTurn(turnId, { status: "failed", errorCode: "unknown" });
     throw error;
   });
@@ -296,7 +322,7 @@ export async function POST(req: Request) {
   // dialog; an empty enabledTools means "no filter", matching createToolRuntime.
   const pool = body.enabledTools?.length ? body.enabledTools : ALL_TOOL_NAMES;
   const selection = body.autoSelect ? selectTools(body.message, pool) : null;
-  const toolRuntime = createToolRuntime(uid, selection?.names ?? body.enabledTools);
+  const toolRuntime = createToolRuntime(uid, selection?.names ?? body.enabledTools, stopWatch.check);
   const system = buildSystemPrompt(snapshot);
   const model = getChatModel(body.model);
 
@@ -337,7 +363,13 @@ export async function POST(req: Request) {
             dropReasoning,
             smoothStream({ delayInMs: STREAM_WORD_DELAY_MS, chunking: "word" }),
           ],
-          abortSignal: req.signal,
+          abortSignal: abort.signal,
+          // Stop is also honoured between steps.
+          prepareStep: async () => {
+            await stopWatch.check();
+            abort.signal.throwIfAborted();
+            return undefined;
+          },
           onStepEnd: (step) => recorder.stepEnd(step),
         });
 
@@ -390,8 +422,8 @@ export async function POST(req: Request) {
           }
         }
 
-        // Stop, or the client went away: the stream ends without an error.
-        req.signal.throwIfAborted();
+        // A stopped stream ends without an error.
+        abort.signal.throwIfAborted();
 
         // Every step is saved as it ends; this waits for those writes.
         const steps = await result.steps;
@@ -406,23 +438,22 @@ export async function POST(req: Request) {
         // saved: the reply is stored, so the message counts as answered.
         sse(controller, "done", { mutated: toolRuntime.didMutate(), saved: true });
       } catch (error) {
-        status = req.signal.aborted ? "stopped" : "failed";
-        if (status === "failed") errorCode = streamErrorCode(error, provider);
-        console.error("Chat stream failed:", error);
+        status = abort.signal.aborted ? "stopped" : "failed";
+        if (status === "failed") {
+          errorCode = streamErrorCode(error, provider);
+          console.error("Chat stream failed:", error);
+        }
         // A running action finishes first, so that it is saved with the rest.
         await toolRuntime.settled();
         await recorder.interrupt().catch((cause) => console.error("Could not save the reply:", cause));
-        const message = errorMessage(errorCode ?? "unknown", provider);
-        try {
-          sse(controller, "error", { message });
-          sse(controller, "done", { mutated: toolRuntime.didMutate() });
-        } catch {
-          // Controller already closed (client disconnected) — nothing to send.
-        }
+        if (errorCode) sse(controller, "error", { message: errorMessage(errorCode, provider) });
+        sse(controller, "done", { mutated: toolRuntime.didMutate(), status });
       } finally {
         await finishTurn(turnId, { status, errorCode, ...recorder.usage }).catch((cause) =>
           console.error("Could not close the chat turn:", cause),
         );
+        stopWatch.end();
+        finished();
         try {
           controller.close();
         } catch {

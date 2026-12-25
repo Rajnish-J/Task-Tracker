@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 
+import { BASE_URL } from "./env";
 import { composer, createChat, openChat, post, replies, scripted, send, unique, userMessages } from "./helpers";
 
 test("the first message in a new chat gets its reply", async ({ page }) => {
@@ -220,4 +221,72 @@ test("a second message to a chat that is replying is turned away", async ({ requ
   expect(second.status()).toBe(409);
   expect((await second.json()).error).toContain("still being written");
   expect(await (await slow).text()).toContain('"saved":true');
+});
+
+test("closing the page does not stop the reply", async ({ page, context, request }) => {
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  await openChat(page, id, first);
+  const section = unique("left");
+  const accepted = page.waitForResponse("**/api/chat");
+  await send(
+    page,
+    scripted("leave", [
+      { delayMs: 4_000, tool: "create_section", input: { name: section } },
+      { text: "all finished" },
+    ]),
+  );
+  await accepted;
+  await page.close();
+
+  // Reopened while it is still running, then watched to the end.
+  const again = await context.newPage();
+  await again.goto(`/chat/${id}`);
+  await expect(again.getByRole("button", { name: "Stop generating" })).toBeVisible();
+  await expect(replies(again).last()).toContainText("all finished");
+  await expect(again.getByRole("button", { name: "Send message" })).toBeVisible();
+});
+
+test("Stop keeps what was written and starts no more actions", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  const section = unique("never");
+  await send(
+    page,
+    scripted("halt", [
+      { text: "Looking now.", tool: "list_sections", input: {} },
+      { delayMs: 30_000, tool: "create_section", input: { name: section } },
+    ]),
+  );
+  await expect(replies(page).last()).toContainText("Looking now.");
+  await page.getByRole("button", { name: "Stop generating" }).click();
+  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(replies(page).last()).toContainText("Looking now.");
+  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
+});
+
+test("an older app stops a reply by disconnecting", async ({ request, playwright }) => {
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  const client = await playwright.request.newContext({
+    storageState: "e2e/.auth/user.json",
+  });
+  const message = scripted("old", [{ delayMs: 30_000, text: "too late" }]);
+  // No turn id, and the connection is dropped after a moment.
+  await client
+    .post(`${BASE_URL}/api/chat`, {
+      headers: { origin: BASE_URL },
+      data: { conversationId: id, message },
+      timeout: 3_000,
+    })
+    .catch(() => undefined);
+  await client.dispose();
+  await expect
+    .poll(async () => {
+      const chat = await request.get(`/api/chat/conversations/${id}`);
+      return (await chat.json()) as { activeTurnId: string | null };
+    })
+    .toMatchObject({ activeTurnId: null });
 });
