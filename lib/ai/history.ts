@@ -267,3 +267,24 @@ export function noteUnfinished(
     return [row, { role: "assistant", content: [{ type: "text", text: unfinishedNote(status) }] }];
   });
 }
+
+// A stored reply's text and tool calls in the order the model produced them.
+export function storedParts(
+  content: unknown,
+  text: string,
+): ({ type: "text"; text: string } | { type: "tool"; id: string })[] {
+  const parts: ({ type: "text"; text: string } | { type: "tool"; id: string })[] = [];
+  let hasStoredText = false;
+  for (const block of Array.isArray(content) ? (content as AnyBlock[]) : []) {
+    if (block?.type === "text" && typeof block.text === "string" && block.text.trim()) {
+      parts.push({ type: "text", text: block.text.trim() });
+      hasStoredText = true;
+    } else {
+      const [call] = storedToolCalls([block]);
+      if (call) parts.push({ type: "tool", id: call.id });
+    }
+  }
+  // Rows whose content carries no text of its own, such as a plain string.
+  if (!hasStoredText && text) parts.unshift({ type: "text", text });
+  return parts;
+}

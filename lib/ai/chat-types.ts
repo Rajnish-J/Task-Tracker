@@ -23,11 +23,18 @@ export type ToolSelectionView = {
   reason: string;
 };
 
+// One piece of a reply, in the order it happened. A tool part names an entry of
+// toolCalls by id.
+export type ReplyPart = { type: "text"; text: string } | { type: "tool"; id: string };
+
 export type ChatMessageView = {
   id: string;
   role: "user" | "assistant";
   text: string;
   toolCalls: ToolCallView[];
+  // Absent on user messages and on chats cached by an older version. `text` and
+  // `toolCalls` hold the same content, for installed apps that know no parts.
+  parts?: ReplyPart[];
   selection?: ToolSelectionView;
   // A user message that never got a reply.
   unanswered?: boolean;

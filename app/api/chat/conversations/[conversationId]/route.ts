@@ -4,7 +4,8 @@ import { userCipher } from "@/lib/security/cipher";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { storedToolCalls, storedToolResults } from "@/lib/ai/history";
+import type { ReplyPart } from "@/lib/ai/chat-types";
+import { storedParts, storedToolCalls, storedToolResults } from "@/lib/ai/history";
 import { providerForModel } from "@/lib/ai/client";
 import { errorMessage } from "@/lib/ai/stream-error";
 import { clipArgs } from "@/lib/ai/tool-catalog";
@@ -82,6 +83,7 @@ export async function GET(req: Request, context: RouteContext) {
     role: "user" | "assistant";
     text: string;
     toolCalls: RenderToolCall[];
+    parts?: ReplyPart[];
     unanswered?: boolean;
     status?: "running" | "stopped" | "failed";
     error?: string;
@@ -142,13 +144,15 @@ export async function GET(req: Request, context: RouteContext) {
       return view;
     });
 
+    const parts = row.role === "assistant" ? storedParts(row.content, text) : undefined;
+
     const previous = messages[messages.length - 1];
     if (row.role === "assistant" && previous?.role === "assistant") {
       // push preserves object identity, so `pending` still points at these.
       previous.turnId = row.turnId ?? previous.turnId;
       previous.toolCalls.push(...toolCalls);
-      previous.text = previous.text ? `${previous.text}
-${text}` : text;
+      previous.parts?.push(...(parts ?? []));
+      previous.text = [previous.text, text].filter(Boolean).join("\n\n");
       continue;
     }
 
@@ -157,6 +161,7 @@ ${text}` : text;
       role: row.role as "user" | "assistant",
       text,
       toolCalls,
+      parts,
       turnId: row.turnId ?? undefined,
     });
   }

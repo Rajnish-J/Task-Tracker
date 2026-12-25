@@ -344,6 +344,11 @@ export async function POST(req: Request) {
           });
         }
 
+        // Text from a later step starts a new paragraph. Put in the stream so
+        // that installed apps, which only append, show it too.
+        let wrote = false;
+        let newStep = false;
+
         const result = streamText({
           model,
           system,
@@ -377,7 +382,9 @@ export async function POST(req: Request) {
           switch (part.type) {
             case "text-delta":
               recorder.text(part.text);
-              sse(controller, "text", { delta: part.text });
+              sse(controller, "text", { delta: wrote && newStep ? `\n\n${part.text}` : part.text });
+              wrote = true;
+              newStep = false;
               break;
             case "tool-call": {
               // Labels and the rendered signature are derived client-side from
@@ -414,6 +421,7 @@ export async function POST(req: Request) {
             }
             case "finish-step":
               recorder.stepRead();
+              newStep = true;
               break;
             case "error":
               throw part.error;

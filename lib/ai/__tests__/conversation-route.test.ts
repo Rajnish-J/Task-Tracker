@@ -60,6 +60,21 @@ beforeEach(() => {
 });
 
 describe("GET /api/chat/conversations/[id]", () => {
+  it("returns text and actions in the order they happened", async () => {
+    state.rows = [
+      row("m1", "assistant", [{ type: "text", text: "Looking." }, call("a", "list_sections")], "Looking."),
+      row("m2", "tool", [result("a", "text", "none")]),
+      row("m3", "assistant", [{ type: "text", text: "Done." }], "Done."),
+    ];
+    const [reply] = (await (await load()).json()).messages;
+    expect(reply.text).toBe("Looking.\n\nDone.");
+    expect(reply.parts).toEqual([
+      { type: "text", text: "Looking." },
+      { type: "tool", id: "a" },
+      { type: "text", text: "Done." },
+    ]);
+  });
+
   it("names the reply still being written", async () => {
     state.turns = [{ id: "t1", status: "running", errorCode: null, model: "openai/gpt-oss-120b" }];
     state.rows = [{ ...row("m1", "user", null, "one"), turnId: "t1" }];

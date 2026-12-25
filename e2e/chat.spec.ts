@@ -232,7 +232,7 @@ test("closing the page does not stop the reply", async ({ page, context, request
   await send(
     page,
     scripted("leave", [
-      { delayMs: 4_000, tool: "create_section", input: { name: section } },
+      { delayMs: 12_000, tool: "create_section", input: { name: section } },
       { text: "all finished" },
     ]),
   );
@@ -289,4 +289,20 @@ test("an older app stops a reply by disconnecting", async ({ request, playwright
       return (await chat.json()) as { activeTurnId: string | null };
     })
     .toMatchObject({ activeTurnId: null });
+});
+
+test("text and actions keep their order, live and after a refresh", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  await send(
+    page,
+    scripted("order", [
+      { text: "Looking first.", tool: "list_sections", input: {} },
+      { text: "All done." },
+    ]),
+  );
+  const inOrder = /Looking first\.[\s\S]*list_sections[\s\S]*All done\./;
+  await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
+  await page.reload();
+  await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
 });

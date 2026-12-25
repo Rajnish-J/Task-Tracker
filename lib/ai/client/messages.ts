@@ -1,7 +1,7 @@
 // What the web page, the widget and the Android app do with one reply. Pure: no
 // browser, Next.js or React Native imports.
 import type { SseEvent } from "@/lib/ai/client/sse";
-import type { ChatMessageView, ToolSelectionView } from "@/lib/ai/chat-types";
+import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/lib/ai/chat-types";
 import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
 import type { Preferences } from "@/lib/preferences";
 
@@ -28,10 +28,47 @@ export function chatRequest(
   };
 }
 
+// Text that follows an action is a new paragraph, not the end of the last one.
+function appendText(message: ChatMessageView, delta: string): ChatMessageView {
+  const parts = message.parts ?? [];
+  const last = parts.at(-1);
+  if (last?.type === "text") {
+    return {
+      ...message,
+      text: message.text + delta,
+      parts: [...parts.slice(0, -1), { type: "text", text: last.text + delta }],
+    };
+  }
+  const piece = delta.trimStart();
+  if (!piece) return message;
+  return {
+    ...message,
+    text: message.text ? `${message.text.trimEnd()}\n\n${piece}` : piece,
+    parts: [...parts, { type: "text", text: piece }],
+  };
+}
+
+export type ReplyPiece = { type: "text"; text: string } | { type: "tool"; call: ToolCallView };
+
+// A reply's pieces in order, ready to draw. Without parts: actions, then text.
+export function replyPieces({ parts, text, toolCalls }: ChatMessageView): ReplyPiece[] {
+  if (!parts) {
+    return [
+      ...toolCalls.map((call): ReplyPiece => ({ type: "tool", call })),
+      ...(text ? [{ type: "text", text } as const] : []),
+    ];
+  }
+  return parts.flatMap((part): ReplyPiece[] => {
+    if (part.type === "text") return [part];
+    const call = toolCalls.find((entry) => entry.id === part.id);
+    return call ? [{ type: "tool", call }] : [];
+  });
+}
+
 // What one stream event does to the reply being written. An event that changes
 // nothing returns the same object, so memoized bubbles do not repaint.
 export function applyEvent(message: ChatMessageView, { event, data }: SseEvent): ChatMessageView {
-  if (event === "text") return { ...message, text: message.text + String(data.delta ?? "") };
+  if (event === "text") return appendText(message, String(data.delta ?? ""));
   if (event === "selection") {
     return { ...message, selection: data as unknown as ToolSelectionView };
   }
@@ -45,6 +82,7 @@ export function applyEvent(message: ChatMessageView, { event, data }: SseEvent):
   if (data.state === "start") {
     return {
       ...message,
+      parts: [...(message.parts ?? []), { type: "tool", id: String(data.id) }],
       toolCalls: [
         ...message.toolCalls,
         {

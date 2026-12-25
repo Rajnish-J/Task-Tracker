@@ -2,6 +2,7 @@ import { memo, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/lib/ai/chat-types";
+import { replyPieces } from "@/lib/ai/client/messages";
 import { formatToolSignature, toolMetaFor } from "@/lib/ai/tool-catalog";
 import { useTheme } from "~/theme/theme";
 
@@ -99,11 +100,15 @@ export const Message = memo(function Message({ message, streaming }: { message: 
         {note}
       </View>
     );
+  const last = replyPieces(message).at(-1);
+  const thinking = streaming && (!last || (last.type === "tool" && last.call.state !== "running"));
   return (
     <View style={{ gap: 4 }}>
       {message.selection ? <Selection selection={message.selection} /> : null}
-      {message.toolCalls.map((call) => <ToolCall key={call.id} call={call} />)}
-      {message.text ? <Markdown text={message.text} /> : streaming ? <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>Thinking…</Text> : null}
+      {replyPieces(message).map((piece, index) =>
+        piece.type === "tool" ? <ToolCall key={piece.call.id} call={piece.call} /> : <Markdown key={`text-${index}`} text={piece.text} />,
+      )}
+      {thinking ? <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>Thinking…</Text> : null}
       {note}
     </View>
   );

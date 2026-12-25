@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { applyEvent, chatRequest, settleReply } from "@/lib/ai/client/messages";
+import { applyEvent, chatRequest, replyPieces, settleReply } from "@/lib/ai/client/messages";
 import { createSseParser } from "@/lib/ai/client/sse";
 import type { ChatMessageView } from "@/lib/ai/chat-types";
 import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
@@ -33,6 +33,30 @@ describe("message updater", () => {
       ["1", "running", null],
       ["2", "error", "no"],
     ]);
+  });
+
+  it("keeps text and actions in the order they happened", () => {
+    const events = [
+      { event: "text", data: { delta: "Looking first." } },
+      { event: "tool", data: { state: "start", id: "1", name: "list_sections", args: {} } },
+      { event: "text", data: { delta: "Now " } },
+      { event: "text", data: { delta: "done." } },
+    ];
+    const m = events.reduce(applyEvent, reply);
+    expect(m.text).toBe("Looking first.\n\nNow done.");
+    expect(replyPieces(m).map((p) => (p.type === "text" ? p.text : p.call.id))).toEqual([
+      "Looking first.",
+      "1",
+      "Now done.",
+    ]);
+    // The server already separated the paragraphs.
+    expect([...events.slice(0, 2), { event: "text", data: { delta: "\n\nNext" } }].reduce(applyEvent, reply).text).toBe(
+      "Looking first.\n\nNext",
+    );
+  });
+
+  it("draws actions then text when there are no parts", () => {
+    expect(replyPieces({ ...reply, text: "hi" })).toEqual([{ type: "text", text: "hi" }]);
   });
 
   it("records how a reply ended, and leaves it alone otherwise", () => {
