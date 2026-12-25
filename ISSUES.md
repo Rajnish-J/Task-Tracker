@@ -16,7 +16,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
 | Android App | 12 of 15 closed (#252–#266) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229) | 95 of 102 (#267–#368) | Merged to `main` in [#384](https://github.com/Rajnish-J/Task-Tracker/pull/384). Specs 2, 3 and 15 are open; see [Android App](#android-app) |
-| Chat Assistant | 0 of 5 · map [#387](https://github.com/Rajnish-J/Task-Tracker/issues/387), specs #397, #399, #401, #403, #405 | 0 of 48 (#406–#453) | Specs posted, nothing built; base branch `develop`. See [Chat Assistant](#chat-assistant) |
+| Chat Assistant | 2 of 5 · map [#387](https://github.com/Rajnish-J/Task-Tracker/issues/387), specs #397, #399, #401, #403, #405 | 20 of 48 (#406–#453) | Specs 1 and 2 are merged into `develop`; 3 to 5 are not built. See [Chat Assistant](#chat-assistant) |
 
 The Android App and Chat Assistant issues are open on GitHub. The Health and Finance issues are closed, but closing them did not finish the items below.
 
@@ -670,44 +670,44 @@ Map document: [`spec/chat/wayfinder-map.md`](spec/chat/wayfinder-map.md)
 | [#390](https://github.com/Rajnish-J/Task-Tracker/issues/390) | How tools are offered and deletes confirmed | grilling | ✅ Closed |
 | [#391](https://github.com/Rajnish-J/Task-Tracker/issues/391) | AI provider plan and allowance | grilling | ⬜ Open |
 | [#392](https://github.com/Rajnish-J/Task-Tracker/issues/392) | Backup model | grilling | ⬜ Open |
-| [#393](https://github.com/Rajnish-J/Task-Tracker/issues/393) | Reply when the page closes | grilling | ⬜ Open |
+| [#393](https://github.com/Rajnish-J/Task-Tracker/issues/393) | Reply when the page closes | grilling | ✅ Closed |
 | [#394](https://github.com/Rajnish-J/Task-Tracker/issues/394) | Live site timing | task | ⬜ Open |
 | [#395](https://github.com/Rajnish-J/Task-Tracker/issues/395) | One-trip queries with row-level security | research | ⬜ Open |
 | [#396](https://github.com/Rajnish-J/Task-Tracker/issues/396) | Look of action rows and task cards | prototype | ⬜ Open |
 
-### [Chat Spec 1 · Sending Messages & Tests](https://github.com/Rajnish-J/Task-Tracker/issues/397) · #397 · ⬜ Open
+### [Chat Spec 1 · Sending Messages & Tests](https://github.com/Rajnish-J/Task-Tracker/issues/397) · #397 · ✅ Closed
 
 Spec document: [`spec/chat/spec 1 - sending-and-tests.md`](spec/chat/spec%201%20-%20sending-and-tests.md) · Branch: `feat/chat-sending`
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
-| [#406](https://github.com/Rajnish-J/Task-Tracker/issues/406) | CHAT-TEST-01 · Scripted AI for tests | P0 | ⬜ Open |
-| [#407](https://github.com/Rajnish-J/Task-Tracker/issues/407) | CHAT-TEST-02 · Browser tests for the main chat flows | P0 | ⬜ Open |
-| [#408](https://github.com/Rajnish-J/Task-Tracker/issues/408) | CHAT-TEST-03 · Unit tests for history, tools and the stream | P0 | ⬜ Open |
-| [#409](https://github.com/Rajnish-J/Task-Tracker/issues/409) | CHAT-TEST-04 · Run chat tests on every pull request | P0 | ⬜ Open |
-| [#410](https://github.com/Rajnish-J/Task-Tracker/issues/410) | CHAT-SEND-01 · The first message in a new chat gets its reply | P0 | ⬜ Open |
-| [#411](https://github.com/Rajnish-J/Task-Tracker/issues/411) | CHAT-SEND-02 · Block sending while a chat is loading | P0 | ⬜ Open |
-| [#412](https://github.com/Rajnish-J/Task-Tracker/issues/412) | CHAT-SEND-03 · Do not run unanswered messages later | P0 | ⬜ Open |
-| [#413](https://github.com/Rajnish-J/Task-Tracker/issues/413) | CHAT-SEND-04 · Keep the typed text when sending fails | P1 | ⬜ Open |
-| [#414](https://github.com/Rajnish-J/Task-Tracker/issues/414) | CHAT-SEND-05 · “Chat not found” page | P1 | ⬜ Open |
+| [#406](https://github.com/Rajnish-J/Task-Tracker/issues/406) | CHAT-TEST-01 · Scripted AI for tests | P0 | ✅ Closed |
+| [#407](https://github.com/Rajnish-J/Task-Tracker/issues/407) | CHAT-TEST-02 · Browser tests for the main chat flows | P0 | ✅ Closed |
+| [#408](https://github.com/Rajnish-J/Task-Tracker/issues/408) | CHAT-TEST-03 · Unit tests for history, tools and the stream | P0 | ✅ Closed |
+| [#409](https://github.com/Rajnish-J/Task-Tracker/issues/409) | CHAT-TEST-04 · Run chat tests on every pull request | P0 | ✅ Closed |
+| [#410](https://github.com/Rajnish-J/Task-Tracker/issues/410) | CHAT-SEND-01 · The first message in a new chat gets its reply | P0 | ✅ Closed |
+| [#411](https://github.com/Rajnish-J/Task-Tracker/issues/411) | CHAT-SEND-02 · Block sending while a chat is loading | P0 | ✅ Closed |
+| [#412](https://github.com/Rajnish-J/Task-Tracker/issues/412) | CHAT-SEND-03 · Do not run unanswered messages later | P0 | ✅ Closed |
+| [#413](https://github.com/Rajnish-J/Task-Tracker/issues/413) | CHAT-SEND-04 · Keep the typed text when sending fails | P1 | ✅ Closed |
+| [#414](https://github.com/Rajnish-J/Task-Tracker/issues/414) | CHAT-SEND-05 · “Chat not found” page | P1 | ✅ Closed |
 
-### [Chat Spec 2 · Reliable Replies](https://github.com/Rajnish-J/Task-Tracker/issues/399) · #399 · ⬜ Open
+### [Chat Spec 2 · Reliable Replies](https://github.com/Rajnish-J/Task-Tracker/issues/399) · #399 · ✅ Closed
 
-Spec document: [`spec/chat/spec 2 - reliable-replies.md`](spec/chat/spec%202%20-%20reliable-replies.md) · Branch: `feat/chat-replies` · Built, in review for `develop`. Not yet checked with an installed Android build.
+Spec document: [`spec/chat/spec 2 - reliable-replies.md`](spec/chat/spec%202%20-%20reliable-replies.md) · Branch: `feat/chat-replies` · Merged into `develop` in [#458](https://github.com/Rajnish-J/Task-Tracker/pull/458). Not yet recorded: a check with an installed Android build, and the 2-second sidebar limit in #425.
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
-| [#415](https://github.com/Rajnish-J/Task-Tracker/issues/415) | CHAT-TURN-01 · Turn table and message link | P0 | ⬜ Open |
-| [#416](https://github.com/Rajnish-J/Task-Tracker/issues/416) | CHAT-TURN-02 · Save each step when it finishes | P0 | ⬜ Open |
-| [#417](https://github.com/Rajnish-J/Task-Tracker/issues/417) | CHAT-TURN-03 · Save and show stopped and failed replies | P0 | ⬜ Open |
-| [#418](https://github.com/Rajnish-J/Task-Tracker/issues/418) | CHAT-TURN-04 · Remember whether each action worked | P1 | ⬜ Open |
-| [#419](https://github.com/Rajnish-J/Task-Tracker/issues/419) | CHAT-TURN-05 · Finish the reply when the page closes | P1 | ⬜ Open |
-| [#420](https://github.com/Rajnish-J/Task-Tracker/issues/420) | CHAT-TURN-06 · The same message can never run twice | P1 | ⬜ Open |
-| [#421](https://github.com/Rajnish-J/Task-Tracker/issues/421) | CHAT-CLIENT-01 · One stream reader and message updater | P0 | ⬜ Open |
-| [#422](https://github.com/Rajnish-J/Task-Tracker/issues/422) | CHAT-CLIENT-02 · Show text and actions in the order they happened | P0 | ⬜ Open |
-| [#423](https://github.com/Rajnish-J/Task-Tracker/issues/423) | CHAT-CLIENT-03 · One chat store for the page and the widget | P0 | ⬜ Open |
-| [#424](https://github.com/Rajnish-J/Task-Tracker/issues/424) | CHAT-CLIENT-04 · Notice a dropped connection and offer Retry | P0 | ⬜ Open |
-| [#425](https://github.com/Rajnish-J/Task-Tracker/issues/425) | CHAT-CLIENT-05 · Refresh boards after Stop and errors | P1 | ⬜ Open |
+| [#415](https://github.com/Rajnish-J/Task-Tracker/issues/415) | CHAT-TURN-01 · Turn table and message link | P0 | ✅ Closed |
+| [#416](https://github.com/Rajnish-J/Task-Tracker/issues/416) | CHAT-TURN-02 · Save each step when it finishes | P0 | ✅ Closed |
+| [#417](https://github.com/Rajnish-J/Task-Tracker/issues/417) | CHAT-TURN-03 · Save and show stopped and failed replies | P0 | ✅ Closed |
+| [#418](https://github.com/Rajnish-J/Task-Tracker/issues/418) | CHAT-TURN-04 · Remember whether each action worked | P1 | ✅ Closed |
+| [#419](https://github.com/Rajnish-J/Task-Tracker/issues/419) | CHAT-TURN-05 · Finish the reply when the page closes | P1 | ✅ Closed |
+| [#420](https://github.com/Rajnish-J/Task-Tracker/issues/420) | CHAT-TURN-06 · The same message can never run twice | P1 | ✅ Closed |
+| [#421](https://github.com/Rajnish-J/Task-Tracker/issues/421) | CHAT-CLIENT-01 · One stream reader and message updater | P0 | ✅ Closed |
+| [#422](https://github.com/Rajnish-J/Task-Tracker/issues/422) | CHAT-CLIENT-02 · Show text and actions in the order they happened | P0 | ✅ Closed |
+| [#423](https://github.com/Rajnish-J/Task-Tracker/issues/423) | CHAT-CLIENT-03 · One chat store for the page and the widget | P0 | ✅ Closed |
+| [#424](https://github.com/Rajnish-J/Task-Tracker/issues/424) | CHAT-CLIENT-04 · Notice a dropped connection and offer Retry | P0 | ✅ Closed |
+| [#425](https://github.com/Rajnish-J/Task-Tracker/issues/425) | CHAT-CLIENT-05 · Refresh boards after Stop and errors | P1 | ✅ Closed |
 
 ### [Chat Spec 3 · Assistant Tools & Safe Deletes](https://github.com/Rajnish-J/Task-Tracker/issues/401) · #401 · ⬜ Open
 
