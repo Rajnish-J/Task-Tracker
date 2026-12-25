@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { needsApproval, typedAnswer } from "@/lib/ai/approvals";
-import { applyApproval, countChanges } from "@/lib/ai/client/messages";
+import { applyApproval, approvalOutcome, countChanges, isOpen } from "@/lib/ai/client/messages";
 import type { ApprovalView, ChatMessageView } from "@/lib/ai/chat-types";
 
 vi.mock("@/lib/db", () => ({ db: {} }));
@@ -44,5 +44,21 @@ describe("a held delete on screen", () => {
     expect(countChanges(reply)).toBe(0);
     const [after] = applyApproval([reply], { ...approval, status: "approved" });
     expect(countChanges(after)).toBe(1);
+  });
+});
+
+describe("an approval that has run out of time", () => {
+  const approval: ApprovalView = {
+    id: "a",
+    title: "Delete",
+    detail: "",
+    status: "pending",
+    expiresAt: "2027-01-01T00:10:00.000Z",
+  };
+
+  it("has no buttons, and says so", () => {
+    expect(isOpen(approval, Date.parse("2027-01-01T00:09:59.000Z"))).toBe(true);
+    expect(isOpen(approval, Date.parse("2027-01-01T00:10:00.000Z"))).toBe(false);
+    expect(approvalOutcome({ ...approval, status: "expired" })).toContain("Expired");
   });
 });
