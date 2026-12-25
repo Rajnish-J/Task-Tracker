@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { usePreferences } from "@/components/preferences-provider";
+import { knownModelId } from "@/lib/ai/model-catalog";
 import { ALL_TOOL_NAMES, withFormerNames } from "@/lib/ai/tool-catalog";
 
 // Chat settings: which model to use, which tools are switched off, and whether
@@ -11,7 +12,7 @@ import { ALL_TOOL_NAMES, withFormerNames } from "@/lib/ai/tool-catalog";
 // in one applies to both, on every device.
 export function useChatPreferences() {
   const { preferences, setPreferences } = usePreferences();
-  const { model } = preferences.chat;
+  const model = knownModelId(preferences.chat.model);
   const disabledList = preferences.chat.disabledTools;
   const disabledTools = React.useMemo(() => new Set(disabledList), [disabledList]);
 

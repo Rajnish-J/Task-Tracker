@@ -70,24 +70,6 @@ export const MODEL_CATALOG: ChatModelMeta[] = [
     outputPricePerMTok: 0.3,
     supportsTools: true,
   },
-  {
-    id: "groq/compound",
-    label: "Compound",
-    provider: "groq",
-    // Compound is Groq's agentic system, which brings its own server-side tools
-    // (web search, code execution) rather than accepting ours. It is listed so
-    // the picker matches the reference, but selecting it disables board actions
-    // instead of letting every tool call fail. Note the id is outside
-    // @ai-sdk/groq's GroqChatModelId union — it type-checks only because that
-    // union ends in (string & {}), so confirm it against Groq's model list
-    // before relying on it.
-    description:
-      "Groq's agentic system, which supplies its own built-in tools. It does not accept this app's board tools, so it can answer questions but cannot create, move or edit anything.",
-    contextWindow: 131_072,
-    inputPricePerMTok: 0.15,
-    outputPricePerMTok: 0.75,
-    supportsTools: false,
-  },
   // Gemini: only models that are free of charge and accept this app's tools.
   // Carbon, Neon and Pro are listed by the API for a free key but are paid-only.
   // Helium, 3.8 Flash and 3.6 Flash are free too, but were overloaded or took
@@ -129,6 +111,11 @@ export function formatContextWindow(tokens: number): string {
 
 export function modelMetaFor(id: string): ChatModelMeta | undefined {
   return MODEL_CATALOG.find((model) => model.id === id);
+}
+
+// A saved choice may name a model that has since been removed.
+export function knownModelId(id: string): string {
+  return modelMetaFor(id) ? id : DEFAULT_MODEL_ID;
 }
 
 export function isKnownModelId(id: string): boolean {

@@ -1,3 +1,4 @@
+import { knownModelId } from "@/lib/ai/model-catalog";
 import { withFormerNames } from "@/lib/ai/tool-catalog";
 import { DEFAULT_PREFERENCES, type Preferences } from "@/lib/preferences";
 import { usePreferences, useUpdatePreferences } from "~/lib/preferences";
@@ -6,7 +7,8 @@ import { usePreferences, useUpdatePreferences } from "~/lib/preferences";
 export function useChatPreferences() {
   const prefs = usePreferences();
   const update = useUpdatePreferences();
-  const chat = prefs.data?.chat ?? DEFAULT_PREFERENCES.chat;
+  const saved = prefs.data?.chat ?? DEFAULT_PREFERENCES.chat;
+  const chat = { ...saved, model: knownModelId(saved.model) };
   // Not before the saved settings arrive: a change built on the defaults would
   // overwrite them.
   const save = (patch: Partial<Preferences["chat"]>) => {
