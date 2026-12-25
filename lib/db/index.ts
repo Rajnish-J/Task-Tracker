@@ -18,6 +18,16 @@ neonConfig.webSocketConstructor = ws;
 // the WebSocket via pool.connect().
 neonConfig.poolQueryViaFetch = true;
 
+// CI runs the browser tests against a throwaway Postgres behind a local stand-in
+// for Neon's proxy, recognised by its host name. Never on a Vercel deployment.
+if (process.env.DATABASE_URL?.includes("@db.localtest.me:") && !process.env.VERCEL) {
+  neonConfig.fetchEndpoint = (host) => `http://${host}:4444/sql`;
+  neonConfig.wsProxy = (host) => `${host}:4444/v2`;
+  neonConfig.useSecureWebSocket = false;
+  neonConfig.pipelineTLS = false;
+  neonConfig.pipelineConnect = false;
+}
+
 declare global {
   var __dbPool: Pool | undefined;
   var __dbAdminPool: Pool | undefined;
