@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ChatMessageView } from "@/lib/ai/chat-types";
 import {
   applyEvent,
+  changedData,
   chatRequest,
   CONNECTION_LOST,
   markInterrupted,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/ai/client/messages";
 import { createSseParser } from "@/lib/ai/client/sse";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
+import { MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
 import type { Preferences } from "@/lib/preferences";
 import { chatApi, chatFetch } from "~/lib/api/client";
 import { isOnline, OFFLINE_MESSAGE } from "~/lib/data/online";
@@ -88,6 +90,7 @@ export function useChat(savedId: string | null) {
         // accepted: the server answered. ended: it said the reply was over.
         let accepted = false;
         let ended = false;
+        let mutated = false;
         try {
           const response = await chatFetch(
             "",
@@ -110,16 +113,21 @@ export function useChat(savedId: string | null) {
                 void queryClient.invalidateQueries({ queryKey: CONVERSATIONS_KEY });
                 continue;
               }
-              if (event.event === "done") ended = true;
+              if (event.event === "done") {
+                ended = true;
+                mutated = Boolean(event.data.mutated);
+              }
+              if (event.event === "tool" && event.data.ok && MUTATION_TOOL_NAMES.has(String(event.data.name))) mutated = true;
               if (event.event === "error") setError(String(event.data.message ?? "Something went wrong."));
-              // The assistant changed tasks: reload the boards behind the chat.
-              if (event.event === "done" && event.data.mutated) void queryClient.invalidateQueries({ queryKey: ["space"] });
               setLive((current) => current && current.map((m) => (m.id === replyId ? applyEvent(m, event) : m)));
             }
           }
         } catch (e) {
           if (!controller.signal.aborted && !accepted) setError(e instanceof Error ? e.message : "Something went wrong.");
         } finally {
+          // The assistant changed tasks: reload the boards behind the chat,
+          // once, however the reply ended.
+          if (mutated) void queryClient.invalidateQueries({ queryKey: ["space"] });
           abortRef.current = null;
           turnRef.current = null;
           setIsStreaming(false);
@@ -165,6 +173,17 @@ export function useChat(savedId: string | null) {
 
   // A reply this screen is not streaming: the app was closed while it was written.
   const activeTurnId = live ? null : (saved.data?.activeTurnId ?? null);
+
+  // A reply that was read back, not streamed, has ended.
+  const running = saved.data?.activeTurnId ?? null;
+  const lastSaved = history?.at(-1);
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running && changedData(lastSaved)) {
+      void queryClient.invalidateQueries({ queryKey: ["space"] });
+    }
+    wasRunning.current = running;
+  }, [running, lastSaved, queryClient]);
 
   // Leaving the screen does not stop a reply; asking the server does.
   const stop = useCallback(() => {

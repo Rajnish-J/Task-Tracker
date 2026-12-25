@@ -2,7 +2,7 @@
 // browser, Next.js or React Native imports.
 import type { SseEvent } from "@/lib/ai/client/sse";
 import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/lib/ai/chat-types";
-import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import { ALL_TOOL_NAMES, MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
 import type { Preferences } from "@/lib/preferences";
 
 // Unique per message, so the server can tell a repeat from a new one.
@@ -130,6 +130,11 @@ export function markInterrupted(message: ChatMessageView): ChatMessageView {
     ),
   };
 }
+
+// Whether a reply changed the workspace, however it ended: the boards behind the
+// chat are then read again.
+export const changedData = (message: ChatMessageView | undefined) =>
+  !!message?.toolCalls.some((call) => call.state === "ok" && MUTATION_TOOL_NAMES.has(call.name));
 
 // Once the stream is over. A reply with nothing in it is removed, and how it
 // ended moves to the question, which is where a reloaded chat shows it.

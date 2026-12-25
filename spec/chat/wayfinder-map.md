@@ -26,6 +26,7 @@ A complete set of chat specs (`spec/chat/`), with every blocking decision made, 
 - [Rewrite the chat or rebuild the middle](https://github.com/Rajnish-J/Task-Tracker/issues/388): keep the tools, ownership checks, encryption, saved chats and shared API; rebuild replies, tool selection, speed and limits.
 - [Who owns a reply](https://github.com/Rajnish-J/Task-Tracker/issues/389): the server; each message is a saved turn with a status, and every step is saved as it finishes.
 - [How tools are offered and deletes confirmed](https://github.com/Rajnish-J/Task-Tracker/issues/390): a fixed, shorter tool list with no guessing, and a Delete / Cancel card enforced by the server.
+- [Reply when the page closes](https://github.com/Rajnish-J/Task-Tracker/issues/393): the server finishes it; only Stop stops it. Installed Android apps, which send no turn id, still stop by disconnecting.
 
 ### Not yet specified
 
@@ -108,6 +109,8 @@ A complete set of chat specs (`spec/chat/`), with every blocking decision made, 
 **Question:** If someone closes the page or loses the connection mid-reply, should the assistant finish the work or stop?
 
 **Recommended default:** finish. Only the Stop button stops it.
+
+**Decided** on 2026-12-25: the recommended default.
 
 **Blocks:** CHAT-TURN-05 ([#419](https://github.com/Rajnish-J/Task-Tracker/issues/419))
 

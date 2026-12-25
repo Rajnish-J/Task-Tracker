@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyEvent,
+  changedData,
   chatRequest,
   markInterrupted,
   replyPieces,
@@ -69,6 +70,18 @@ describe("message updater", () => {
     const running = applyEvent(reply, { event: "tool", data: { state: "start", id: "1", name: "create_task" } });
     expect(markInterrupted(running).toolCalls[0]).toMatchObject({ state: "error" });
     expect(markInterrupted(reply)).toBe(reply);
+  });
+
+  it("counts only actions that changed something and worked", () => {
+    const run = (name: string, ok: boolean) =>
+      [
+        { event: "tool", data: { state: "start", id: "1", name } },
+        { event: "tool", data: { state: "end", id: "1", name, ok } },
+      ].reduce(applyEvent, reply);
+    expect(changedData(run("create_task", true))).toBe(true);
+    expect(changedData(run("create_task", false))).toBe(false);
+    expect(changedData(run("list_sections", true))).toBe(false);
+    expect(changedData(undefined)).toBe(false);
   });
 
   it("records how a reply ended, and leaves it alone otherwise", () => {

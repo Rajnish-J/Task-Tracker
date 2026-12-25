@@ -3,6 +3,7 @@ import { toast } from "sonner";
 import type { ChatMessageView } from "@/components/chat/types";
 import {
   applyEvent,
+  changedData,
   CONNECTION_LOST,
   markInterrupted,
   newTurnId,
@@ -140,6 +141,7 @@ export class ChatSession {
     // ended: the server said it was done. repeat: it already had this message.
     let ended = false;
     let repeat = false;
+    let mutated = false;
 
     // The same text again after a failure to reach the server is the same
     // message, so it keeps its id and cannot run twice.
@@ -190,9 +192,7 @@ export class ChatSession {
           ended = true;
           repeat = Boolean(data.duplicate);
           saved = Boolean(data.saved);
-          // Server actions already revalidated; refresh re-renders the
-          // boards/sidebar from fresh data behind the chat.
-          if (data.mutated) this.store.refresh();
+          mutated = Boolean(data.mutated);
           break;
       }
       this.setMessages((current) =>
@@ -243,6 +243,11 @@ export class ChatSession {
         toast.error(message);
       }
     } finally {
+      // Once per reply, however it ended. Server actions already revalidated;
+      // this re-renders the boards and sidebar behind the chat.
+      if (mutated || changedData(this.state.messages.find((message) => message.id === replyId))) {
+        this.store.refresh();
+      }
       // A stream that ends without saying it is done was cut off.
       if (accepted && !ended && !controller.signal.aborted) {
         this.lost = { turnId: turn.id, text: trimmed, options };
@@ -288,6 +293,11 @@ export class ChatSession {
       }
       if (this.state.messages.some((message) => message.turnId === lost.turnId)) {
         this.lost = null;
+        // What ran while the connection was down. A reply still running is
+        // refreshed when it ends.
+        if (!this.state.isStreaming && changedData(this.state.messages.at(-1))) {
+          this.store.refresh();
+        }
         return;
       }
     }
@@ -341,7 +351,7 @@ export class ChatSession {
       if (payload.activeTurnId !== turnId) break;
     }
     this.set({ isStreaming: false });
-    this.store.refresh();
+    if (changedData(this.state.messages.at(-1))) this.store.refresh();
   }
 
   // Asks the server to stop. The stream stays open until it has, so the screen

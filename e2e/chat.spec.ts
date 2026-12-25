@@ -388,6 +388,25 @@ test("a dropped connection says so, and Retry repeats nothing", async ({ page, r
   expect(actions.map((call) => call.state)).toEqual(["ok"]);
 });
 
+test("the sidebar is right after Stop", async ({ page, request, isMobile }) => {
+  test.skip(isMobile, "Phones have no sidebar");
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  const section = unique("counted");
+  await send(
+    page,
+    scripted("count", [
+      { tool: "create_section", input: { name: section } },
+      { delayMs: 30_000, text: "too late" },
+    ]),
+  );
+  await expect(replies(page).last()).toContainText("create_section");
+  await page.getByRole("button", { name: "Stop generating" }).click();
+  await expect(page.locator('[data-slot="sidebar"]').getByText(section)).toBeVisible({
+    timeout: 5_000,
+  });
+});
+
 test("the full page finds a widget chat that got its address on the way", async ({ page }) => {
   // Holds the message in the browser until Open full chat has been pressed, so
   // the link pressed still points at /chat.
