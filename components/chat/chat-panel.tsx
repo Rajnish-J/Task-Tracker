@@ -108,7 +108,7 @@ const MessageBubble = React.memo(function MessageBubble({
           <p className="px-1.5 text-xs text-muted-foreground">{allowanceText(message.allowance)}</p>
         ) : null}
         {message.error ? (
-          <p className="px-1.5 text-xs text-destructive">{message.error}</p>
+          <p className="px-1.5 text-xs whitespace-pre-line text-destructive">{message.error}</p>
         ) : message.status === "stopped" ? (
           <p className="px-1.5 text-xs text-muted-foreground">Stopped</p>
         ) : null}

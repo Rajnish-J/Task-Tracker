@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { createChat, openChat, unique } from "./helpers";
+import { createChat, openChat, post, replies, scripted, send, unique } from "./helpers";
 
 // The Send button and every message stay inside the screen (CHAT-UI-04).
 async function expectInside(page: Page, width: number) {
@@ -56,4 +56,36 @@ test("a quick-start card works from the keyboard", async ({ page }) => {
   await page.goto("/chat");
   await page.getByRole("button", { name: "Create a project" }).press("Enter");
   await expect(page.getByRole("textbox").last()).toHaveValue("Create a new project called ");
+});
+
+test("an action reads in plain words, and Open shows the task on its board", async ({ page, request }) => {
+  const name = unique("words");
+  const chatId = await createChat(request, scripted(name, [{ tool: "save_project", input: { name } }]));
+  const read = async () => (await request.get(`/api/chat/conversations/${chatId}`)).json();
+  const last = async () => (await read()).messages.at(-1).toolCalls.at(-1).result as string;
+  const { projectId } = JSON.parse(await last());
+  await (
+    await post(request, {
+      conversationId: chatId,
+      message: scripted("look", [{ tool: "get_project_board", input: { projectId } }]),
+    })
+  ).text();
+  const columnId = JSON.parse(await last()).columns[0].id;
+
+  await openChat(page, chatId, name);
+  const title = unique("Login screen");
+  await send(page, scripted("add", [{ tool: "save_task", input: { projectId, columnId, title } }, { text: "Added." }]));
+  const reply = replies(page).last();
+  await expect(reply).toContainText("Added.");
+  await expect(reply).toContainText(`Created task: ${title}`);
+  await expect(reply).not.toContainText("save_task");
+  await expect(reply).not.toContainText(projectId);
+
+  // The details stay one click away.
+  await reply.getByRole("button", { name: `Created task: ${title}` }).click();
+  await expect(reply).toContainText("save_task");
+
+  await reply.getByRole("link", { name: `Open Created task: ${title}` }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?task=`));
+  await expect(page.getByRole("dialog")).toContainText(title);
 });

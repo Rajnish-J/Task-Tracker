@@ -66,9 +66,9 @@ test("giving up says what was and was not done", async ({ page, request }) => {
       { error: 429, retryAfter: 600, times: 9 },
     ]),
   );
-  await expect(replies(page).last()).toContainText(
-    `Done before it stopped: Create or edit project “${name}-one”. Anything else you asked for was not done.`,
-  );
+  await expect(replies(page).last()).toContainText("Done before it stopped:");
+  await expect(replies(page).last()).toContainText(`• Created project: ${name}-one`);
+  await expect(replies(page).last()).toContainText("Anything else you asked for was not done.");
 });
 
 test("a limited model hands over to the backup, which says so", async ({ page, request }) => {

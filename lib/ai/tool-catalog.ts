@@ -147,35 +147,6 @@ export const MUTATION_TOOL_NAMES = new Set(
   ALL_TOOL_NAMES.filter((name) => !READ_TOOL_NAMES.includes(name)).flatMap(withFormerNames),
 );
 
-// -- Call rendering ---------------------------------------------------------
-
-// How a tool call reads in its collapsed row: create_task(title="Ship v2", …).
-const SIG_MAX_ARGS = 4;
-const SIG_VALUE_CHARS = 32;
-
-function clipMiddle(value: string, max: number) {
-  return value.length <= max ? value : `${value.slice(0, max - 5)}…${value.slice(-4)}`;
-}
-
-function signatureValue(value: unknown): string {
-  if (typeof value === "string") return JSON.stringify(clipMiddle(value, SIG_VALUE_CHARS));
-  if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) return `[${value.length}]`;
-  return "{…}";
-}
-
-export function formatToolSignature(toolName: string, args: unknown): string {
-  if (!args || typeof args !== "object" || Array.isArray(args)) return `${toolName}()`;
-  const entries = Object.entries(args as Record<string, unknown>).filter(
-    ([, value]) => value !== undefined && value !== null,
-  );
-  const shown = entries
-    .slice(0, SIG_MAX_ARGS)
-    .map(([key, value]) => `${key}=${signatureValue(value)}`);
-  if (entries.length > shown.length) shown.push(`…+${entries.length - shown.length}`);
-  return `${toolName}(${shown.join(", ")})`;
-}
-
 // -- Argument clipping ------------------------------------------------------
 
 // Arguments are streamed to the browser so a tool row can show what was called.

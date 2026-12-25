@@ -1,31 +1,36 @@
 import { Fragment, memo, useEffect, useState, type ReactNode } from "react";
-import { Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Pressable, Text, View } from "react-native";
+import { Check, CircleAlert, Clock } from "lucide-react-native";
 
 import type { ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
 import { allowanceText, backupText, busyText, replyPieces, secondsLeft } from "@/lib/ai/client/messages";
-import { formatToolSignature, toolMetaFor } from "@/lib/ai/tool-catalog";
+import { actionState, describeAction } from "@/lib/ai/action-text";
+import { toolMetaFor } from "@/lib/ai/tool-catalog";
+import { API_URL } from "~/lib/api/client";
 import { useTheme } from "~/theme/theme";
 
 import { ApprovalCard, type Decide } from "./approval-card";
 import { Markdown } from "./markdown";
 
-// A collapsible monospace row: one line closed, the detail open.
-function Row({ dot, title, trailing, children }: { dot: string; title: string; trailing?: string; children: ReactNode }) {
+// A collapsible row: one line in plain words closed, the technical detail open.
+function Row({ icon, title, failed, trailing, children }: { icon: ReactNode; title: string; failed: boolean; trailing?: ReactNode; children: ReactNode }) {
   const { colors, font } = useTheme();
   const [open, setOpen] = useState(false);
   return (
     <View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ expanded: open }}
-        onPress={() => setOpen(!open)}
-        style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 }}
-      >
-        <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: dot }} />
-        <Text numberOfLines={1} style={{ flex: 1, color: colors.mutedForeground, fontFamily: "monospace", fontSize: 12 }}>{title}</Text>
-        {trailing ? <Text style={{ color: colors.mutedForeground, fontFamily: font.regular, fontSize: 11 }}>{trailing}</Text> : null}
-        <Text style={{ color: colors.mutedForeground }}>{open ? "▴" : "▾"}</Text>
-      </Pressable>
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ expanded: open }}
+          onPress={() => setOpen(!open)}
+          style={{ flex: 1, flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 }}
+        >
+          {icon}
+          <Text numberOfLines={1} style={{ flexShrink: 1, color: failed ? colors.destructive : colors.mutedForeground, fontFamily: font.regular, fontSize: 13 }}>{title}</Text>
+          <Text accessible={false} style={{ color: colors.mutedForeground }}>{open ? "▴" : "▾"}</Text>
+        </Pressable>
+        {trailing}
+      </View>
       {open ? <View style={{ gap: 6, paddingBottom: 6 }}>{children}</View> : null}
     </View>
   );
@@ -47,14 +52,38 @@ function Pane({ label, note, children }: { label: string; note?: string; childre
 function ToolCall({ call }: { call: ToolCallView }) {
   const { colors, font } = useTheme();
   const meta = toolMetaFor(call.name);
+  const { text, path } = describeAction(call);
+  const state = actionState(call);
+  // A shape for each state, so that colour is not the only difference.
+  const Icon = state === "Failed" ? CircleAlert : state === "Waiting for you" ? Clock : Check;
   const small = { color: colors.mutedForeground, fontFamily: font.regular, fontSize: 12 } as const;
   return (
     <Row
-      dot={call.state === "error" ? colors.destructive : call.state === "running" ? colors.primary : colors.mutedForeground}
-      title={formatToolSignature(call.name, call.args)}
-      trailing={call.state === "running" ? meta?.activity : undefined}
+      icon={
+        state === "Running" ? (
+          <ActivityIndicator accessibilityLabel={state} size={14} color={colors.primary} />
+        ) : (
+          <Icon accessibilityLabel={state} size={14} color={state === "Failed" ? colors.destructive : colors.mutedForeground} />
+        )
+      }
+      title={text}
+      failed={state === "Failed"}
+      trailing={
+        path ? (
+          <Pressable
+            accessibilityRole="link"
+            accessibilityLabel={`Open ${text}`}
+            // Boards live on the web app, as links in a reply do.
+            onPress={() => void Linking.openURL(new URL(path, API_URL).toString())}
+            hitSlop={8}
+            style={{ minHeight: 36, justifyContent: "center", paddingHorizontal: 6 }}
+          >
+            <Text style={{ color: colors.foreground, fontFamily: font.medium, fontSize: 13 }}>Open</Text>
+          </Pressable>
+        ) : null
+      }
     >
-      {meta ? <Text style={small}>{meta.blurb}</Text> : null}
+      <Text style={small}>{meta ? `${meta.blurb} (${call.name})` : call.name}</Text>
       {Object.keys(call.args).length ? (
         <Pane label="Arguments" note={call.argsTruncated ? "shortened" : undefined}>{JSON.stringify(call.args, null, 2)}</Pane>
       ) : null}

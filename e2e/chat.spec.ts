@@ -302,7 +302,7 @@ test("text and actions keep their order, live and after a refresh", async ({ pag
       { text: "All done." },
     ]),
   );
-  const inOrder = /Looking first\.[\s\S]*list_workspace[\s\S]*All done\./;
+  const inOrder = /Looking first\.[\s\S]*Looked at your workspace[\s\S]*All done\./;
   await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
   await page.reload();
   await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
@@ -401,7 +401,7 @@ test("the sidebar is right after Stop", async ({ page, request, isMobile }) => {
       { delayMs: 30_000, text: "too late" },
     ]),
   );
-  await expect(replies(page).last()).toContainText("save_section");
+  await expect(replies(page).last()).toContainText("Created section:");
   // Stop is held back, so the reply cannot end. The sidebar must not wait for it.
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));

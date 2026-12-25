@@ -222,6 +222,19 @@ function colorClassFromLabel(label?: string) {
   return COLOR_CLASS_BY_LABEL.get(label) ?? undefined;
 }
 
+// A task's title and lane, to say what was done to it. Empty when it is not in
+// the project; the change itself checks who owns the project.
+async function taskAbout(projectId: string, taskId: string, space: ReturnType<typeof personalSpace>) {
+  const task = await db.query.tasks.findFirst({
+    where: (tasks, { eq, and }) => and(eq(tasks.id, taskId), eq(tasks.projectId, projectId)),
+    columns: { id: true, title: true, titleEnc: true },
+    with: { column: { columns: { name: true } } },
+  });
+  if (!task) return {};
+  await openTaskTree(task, space);
+  return { title: task.title, status: task.column?.name };
+}
+
 const MAX_FOUND = 50;
 // Leaves room under the cap on a tool result, so the list is never cut mid-row.
 const MAX_FOUND_CHARS = 5_500;
@@ -464,7 +477,7 @@ async function runOperation(
           },
           space,
         );
-        return ok({ ok: true, sectionId });
+        return ok({ ok: true, sectionId, name: optText.parse(input.name) ?? current.name });
       }
       case "delete_section": {
         const sectionId = z.string().min(1).parse(input.sectionId);
@@ -506,7 +519,7 @@ async function runOperation(
           },
           space,
         );
-        return ok({ ok: true, projectId });
+        return ok({ ok: true, projectId, name: optText.parse(input.name) ?? current.name });
       }
       case "delete_project": {
         const projectId = z.string().min(1).parse(input.projectId);
@@ -545,7 +558,7 @@ async function runOperation(
           },
           space,
         );
-        return ok({ ok: true, columnId });
+        return ok({ ok: true, columnId, name: optText.parse(input.name) ?? current.name });
       }
       case "delete_column": {
         await deleteColumnCore(
@@ -607,17 +620,14 @@ async function runOperation(
           },
           space,
         );
-        return ok({ ok: true, taskId });
+        return ok({ ok: true, taskId, title: optText.parse(input.title) ?? current.title });
       }
       case "delete_task": {
-        await deleteTaskCore(
-          {
-            projectId: z.string().min(1).parse(input.projectId),
-            taskId: z.string().min(1).parse(input.taskId),
-          },
-          space,
-        );
-        return ok({ ok: true });
+        const projectId = z.string().min(1).parse(input.projectId);
+        const taskId = z.string().min(1).parse(input.taskId);
+        const about = await taskAbout(projectId, taskId, space);
+        await deleteTaskCore({ projectId, taskId }, space);
+        return ok({ ok: true, title: about.title });
       }
       case "move_task": {
         const projectId = z.string().min(1).parse(input.projectId);
@@ -634,7 +644,7 @@ async function runOperation(
           toIndex = targetTasks.length;
         }
         await moveTaskCore({ projectId, taskId, toColumnId, toIndex }, space);
-        return ok({ ok: true, taskId, movedToColumnId: toColumnId });
+        return ok({ ok: true, taskId, movedToColumnId: toColumnId, ...(await taskAbout(projectId, taskId, space)) });
       }
       // -- Story tasks ----------------------------------------------------------
       case "create_story_task": {
