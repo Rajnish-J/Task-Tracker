@@ -86,9 +86,9 @@ export function createToolRuntime(
   // Asked before each action, so none starts after Stop.
   isStopped?: () => Promise<boolean>,
 ): ToolRuntime {
-  // An empty array means "the user unchecked everything" — treat it as no
-  // filter rather than an empty tool set, which some providers reject.
-  const allow = enabled?.length ? new Set(enabled) : null;
+  // No list means every tool. An empty one means the user turned them all off.
+  // Only what is allowed here exists for the reply, so nothing else can run.
+  const allow = enabled ? new Set(enabled) : null;
   const failed = new Set<string>();
   const calls = new Map<string, ToolCallRecord>();
   let mutated = false;

@@ -39,9 +39,10 @@ beforeEach(() => {
 });
 
 describe("createToolRuntime", () => {
-  it("offers only the allowed tools, and everything when none are named", () => {
+  it("offers only the allowed tools: all with no list, none with an empty one", () => {
     expect(Object.keys(createToolRuntime("u", ["list_projects"]).tools)).toEqual(["list_projects"]);
-    expect(Object.keys(createToolRuntime("u", []).tools)).toEqual(["create_task", "list_projects"]);
+    expect(Object.keys(createToolRuntime("u").tools)).toEqual(["create_task", "list_projects"]);
+    expect(createToolRuntime("u", []).tools).toEqual({});
   });
 
   it("lets optional fields be null, including nested ones", () => {

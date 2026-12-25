@@ -319,11 +319,12 @@ export async function POST(req: Request) {
   });
 
   // Auto-select only ever narrows what the user left enabled in the Tools
-  // dialog; an empty enabledTools means "no filter", matching createToolRuntime.
-  const pool = body.enabledTools?.length ? body.enabledTools : ALL_TOOL_NAMES;
-  const selection = body.autoSelect ? selectTools(body.message, pool) : null;
+  // dialog. A missing list means all tools; an empty one means none.
+  const pool = body.enabledTools ?? ALL_TOOL_NAMES;
+  const selection = body.autoSelect && pool.length ? selectTools(body.message, pool) : null;
   const toolRuntime = createToolRuntime(uid, selection?.names ?? body.enabledTools, stopWatch.check);
-  const system = buildSystemPrompt(snapshot);
+  const canAct = Object.keys(toolRuntime.tools).length > 0;
+  const system = buildSystemPrompt(snapshot, canAct);
   const model = getChatModel(body.model);
 
   const stream = new ReadableStream({
@@ -353,7 +354,7 @@ export async function POST(req: Request) {
           model,
           system,
           messages: history,
-          tools: toolRuntime.tools,
+          tools: canAct ? toolRuntime.tools : undefined,
           providerOptions: chatProviderOptions(modelId),
           // Zero temperature is load-bearing, not cosmetic: at the default the
           // model rewrites pasted titles (it turned "Checkout revamp" into
