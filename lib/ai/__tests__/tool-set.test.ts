@@ -60,7 +60,7 @@ describe("createToolRuntime", () => {
     expect(output).toHaveLength(6_000);
     expect(runtime.didMutate()).toBe(true);
     expect(runtime.calls.get("c1")).toMatchObject({ ok: true, resultTruncated: true });
-    expect(execute).toHaveBeenCalledWith("create_task", {}, "u");
+    expect(execute).toHaveBeenCalledWith("create_task", {}, "u", undefined);
   });
 
   it("does not count reads as changes", async () => {

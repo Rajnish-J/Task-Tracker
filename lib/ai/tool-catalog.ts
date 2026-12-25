@@ -30,6 +30,12 @@ export const TOOL_CATALOG: { category: string; tools: ToolMeta[] }[] = [
         blurb: "Every project, with its section and columns.",
       },
       {
+        name: "find_tasks",
+        label: "Find tasks",
+        activity: "Searching tasks…",
+        blurb: "Search every board by text, date, status or priority.",
+      },
+      {
         name: "get_project_board",
         label: "Read board",
         activity: "Reading board…",
@@ -206,7 +212,13 @@ export function activityLabelFor(toolName: string) {
   return toolMetaFor(toolName)?.activity ?? "Working…";
 }
 
-export const READ_TOOL_NAMES = ["list_sections", "list_projects", "get_project_board", "get_task"];
+export const READ_TOOL_NAMES = [
+  "list_sections",
+  "list_projects",
+  "find_tasks",
+  "get_project_board",
+  "get_task",
+];
 
 export const MUTATION_TOOL_NAMES = new Set(
   ALL_TOOL_NAMES.filter((name) => !READ_TOOL_NAMES.includes(name)),

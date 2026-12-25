@@ -20,7 +20,7 @@ import {
   providerForModel,
   resolveModelId,
 } from "@/lib/ai/client";
-import { buildWorkspaceContext, contextBlock, withContext } from "@/lib/ai/context";
+import { buildWorkspaceContext, contextBlock, localDate, withContext } from "@/lib/ai/context";
 import {
   dropUnanswered,
   hasText,
@@ -320,7 +320,12 @@ export async function POST(req: Request) {
 
   // Every tool the user left on, every time: a follow-up such as "yes" needs the
   // same actions as the request before it. Older apps' autoSelect is ignored.
-  const toolRuntime = createToolRuntime(uid, body.enabledTools, stopWatch.check);
+  const toolRuntime = createToolRuntime(
+    uid,
+    body.enabledTools,
+    stopWatch.check,
+    localDate(body.timeZone),
+  );
   const canAct = Object.keys(toolRuntime.tools).length > 0;
   const system = buildSystemPrompt(canAct);
   const messages = withContext(history, contextBlock(snapshot, body.timeZone));

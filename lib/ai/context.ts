@@ -8,6 +8,11 @@ import { db } from "@/lib/db";
 export const SNAPSHOT_SECTIONS = 30;
 export const SNAPSHOT_PROJECTS = 25;
 
+// "YYYY-MM-DD" where the user is.
+export function localDate(timeZone?: string, now = new Date()) {
+  return todayLine(timeZone, now).match(/\d{4}-\d{2}-\d{2}/)![0];
+}
+
 // Today where the user is, not where the server is. An unknown or missing zone
 // falls back to UTC.
 export function todayLine(timeZone?: string, now = new Date()) {

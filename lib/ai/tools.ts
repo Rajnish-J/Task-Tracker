@@ -18,6 +18,7 @@ import {
   deleteTaskCore,
   moveTaskCore,
   MutationError,
+  parseOptionalDate,
   personalSpace,
   toggleStoryTaskCore,
   updateColumnCore,
@@ -27,6 +28,7 @@ import {
   updateTaskCore,
 } from "@/lib/db/mutations";
 import { PRIORITY_VALUES } from "@/lib/db/schema";
+import { statusKeyFromColumnName } from "@/lib/task-status";
 
 // ---------------------------------------------------------------------------
 // Chat assistant tools. Definitions are plain Anthropic tool schemas with
@@ -79,6 +81,24 @@ export const CHAT_TOOLS: ChatToolDef[] = [
     description:
       "List all of the user's projects (kanban boards) with their ids, names, sections and status columns. Call this when the user mentions a project or column that is not in the workspace snapshot.",
     input_schema: { type: "object", properties: {}, additionalProperties: false },
+  },
+  {
+    name: "find_tasks",
+    description:
+      "Search tasks on every board at once. Use it for what is due or overdue, and to find a task by name. If a name the user gave matches several tasks, ask which one they mean.",
+    input_schema: {
+      type: "object",
+      properties: {
+        text: { type: "string", description: "Words in the title" },
+        dueFrom: { type: "string", description: "YYYY-MM-DD" },
+        dueTo: { type: "string", description: "YYYY-MM-DD" },
+        overdue: { type: "boolean" },
+        status: { type: "string", description: "Column name" },
+        priority: { type: "string", enum: [...PRIORITY_VALUES] },
+        projectId: { type: "string" },
+      },
+      additionalProperties: false,
+    },
   },
   {
     name: "get_project_board",
@@ -499,6 +519,76 @@ function colorClassFromLabel(label?: string) {
   return COLOR_CLASS_BY_LABEL.get(label) ?? undefined;
 }
 
+const MAX_FOUND = 50;
+// Leaves room under the cap on a tool result, so the list is never cut mid-row.
+const MAX_FOUND_CHARS = 5_500;
+
+// Titles are encrypted, so the database narrows by date, priority and project,
+// and the words are matched after decrypting.
+async function findTasks(uid: string, input: Record<string, unknown>, today: string) {
+  const projectId = optText.parse(input.projectId);
+  const priority = optText.parse(input.priority);
+  const status = optText.parse(input.status)?.trim().toLowerCase();
+  const words = optText.parse(input.text)?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  const overdue = z.boolean().nullish().parse(input.overdue) ?? false;
+  const from = parseOptionalDate(optText.parse(input.dueFrom) ?? undefined);
+  const to = parseOptionalDate(optText.parse(input.dueTo) ?? undefined);
+  const before = overdue ? parseOptionalDate(today) : null;
+
+  const rows = await db.query.projects.findMany({
+    where: (projects, { eq, and }) =>
+      and(
+        eq(projects.userId, uid),
+        projectId ? eq(projects.id, projectId) : undefined,
+      ),
+    columns: { id: true, name: true },
+    with: {
+      columns: {
+        columns: { id: true, name: true },
+        with: {
+          tasks: {
+            where: (tasks, { eq, and, gte, lte, lt }) =>
+              and(
+                priority ? eq(tasks.priority, priority as never) : undefined,
+                from ? gte(tasks.dueDate, from) : undefined,
+                to ? lte(tasks.dueDate, to) : undefined,
+                before ? lt(tasks.dueDate, before) : undefined,
+              ),
+            columns: { id: true, title: true, titleEnc: true, priority: true, dueDate: true },
+          },
+        },
+      },
+    },
+  });
+  await openTaskTree(rows, personalSpace(uid));
+
+  const found = rows
+    .flatMap((project) =>
+      project.columns
+        .filter((column) => !status || column.name.toLowerCase() === status)
+        // A task in the Done lane is not overdue.
+        .filter((column) => !overdue || statusKeyFromColumnName(column.name) !== "done")
+        .flatMap((column) =>
+          column.tasks.map((task) => ({
+            id: task.id,
+            title: task.title,
+            status: column.name,
+            priority: task.priority,
+            dueDate: toDateString(task.dueDate),
+            projectId: project.id,
+            project: project.name,
+            columnId: column.id,
+          })),
+        ),
+    )
+    .filter((task) => words.every((word) => task.title.toLowerCase().includes(word)))
+    .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
+
+  const shown = found.slice(0, MAX_FOUND);
+  while (JSON.stringify(shown).length > MAX_FOUND_CHARS) shown.pop();
+  return { total: found.length, tasks: shown };
+}
+
 // Execute one tool call on behalf of `uid`. All ownership re-asserts happen in
 // the mutation core using the session uid — a wrong or foreign id from the
 // model surfaces as an is_error result, never as another user's data.
@@ -506,6 +596,8 @@ export async function executeTool(
   name: string,
   rawInput: unknown,
   uid: string,
+  // The user's local date, "YYYY-MM-DD", for what counts as overdue.
+  today = new Date().toISOString().slice(0, 10),
 ): Promise<ToolResult> {
   const input = (rawInput ?? {}) as Record<string, unknown>;
   // The chat assistant operates on the user's personal space only — team
@@ -535,6 +627,8 @@ export async function executeTool(
         });
         return ok({ projects: rows });
       }
+      case "find_tasks":
+        return ok(await findTasks(uid, input, today));
       case "get_project_board": {
         const projectId = z.string().min(1).parse(input.projectId);
         const project = await db.query.projects.findFirst({

@@ -85,6 +85,8 @@ export function createToolRuntime(
   enabled?: string[],
   // Asked before each action, so none starts after Stop.
   isStopped?: () => Promise<boolean>,
+  // The user's local date.
+  today?: string,
 ): ToolRuntime {
   // No list means every tool. An empty one means the user turned them all off.
   // Only what is allowed here exists for the reply, so nothing else can run.
@@ -130,7 +132,7 @@ export function createToolRuntime(
             }
             let result;
             try {
-              result = await executeTool(def.name, input, uid);
+              result = await executeTool(def.name, input, uid, today);
             } catch (cause) {
               // executeTool reports failure as { isError } rather than
               // throwing, but a driver-level failure would otherwise leave no
