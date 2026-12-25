@@ -1,0 +1,134 @@
+import { expect, test } from "@playwright/test";
+
+import { composer, createChat, openChat, replies, scripted, send, unique, userMessages } from "./helpers";
+
+test("the first message in a new chat gets its reply", async ({ page }) => {
+  test.fail(true, "CHAT-SEND-01 (#410)");
+  const message = unique("first");
+  await page.goto("/chat");
+  await send(page, message);
+  await expect(replies(page)).toContainText(`I received: ${message}`);
+  await expect(page).toHaveURL(/\/chat\/.+/);
+});
+
+test("a follow-up is answered and survives a refresh", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  const second = unique("follow");
+  await send(page, second);
+  await expect(replies(page).last()).toContainText(second);
+
+  await page.reload();
+  await expect(userMessages(page)).toHaveText([first, second]);
+  await expect(replies(page).last()).toContainText(second);
+});
+
+test("Stop ends the reply", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  await send(page, scripted("slow", [{ delayMs: 30_000, text: "too late" }]));
+  await page.getByRole("button", { name: "Stop generating" }).click();
+  await expect(page.getByRole("button", { name: "Send message" })).toBeVisible();
+  await expect(page.getByText("too late", { exact: true })).toHaveCount(0);
+});
+
+test("switching chats shows the chosen one", async ({ page, request }) => {
+  const a = unique("alpha");
+  const b = unique("bravo");
+  await createChat(request, a);
+  await openChat(page, await createChat(request, b), b);
+  await page.getByRole("button", { name: "Conversation history" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: a, exact: true }).click();
+  await expect(userMessages(page)).toHaveText([a]);
+});
+
+test("deleting a chat asks first", async ({ page, request }) => {
+  const title = unique("doomed");
+  await openChat(page, await createChat(request, title), title);
+  await page.getByRole("button", { name: "Conversation history" }).click();
+  const history = page.getByRole("dialog", { name: "Conversations" });
+  const row = history.getByRole("listitem").filter({ hasText: title });
+  await row.hover();
+  await row.getByRole("button", { name: "Delete conversation" }).click();
+  await expect(page.getByText("Delete conversation?")).toBeVisible();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  // Ask the server again: the drawer loads its list afresh after a reload.
+  await page.reload();
+  await page.getByRole("button", { name: "Conversation history" }).click();
+  await expect(history.getByRole("listitem").first()).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
+test("the widget answers a new chat", async ({ page }) => {
+  const message = unique("widget");
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Open assistant chat" }).click();
+  await send(page, message);
+  await expect(replies(page)).toContainText(`I received: ${message}`);
+});
+
+test("an AI error is explained", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  await send(page, scripted("limit", [{ error: 429 }]));
+  await expect(page.getByText(/Groq rate-limited/).first()).toBeVisible();
+});
+
+// Open bugs. Each is unmarked by the sub-issue that fixes it.
+
+test("nothing can be sent while a chat is loading", async ({ page, request }) => {
+  test.fail(true, "CHAT-SEND-02 (#411)");
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/chat/conversations/${id}`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/chat/${id}`);
+  await expect(page.getByText("Loading conversation…")).toBeVisible();
+  await composer(page).fill("early");
+  await composer(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Send message" })).toBeDisabled();
+  release();
+  await expect(userMessages(page)).toHaveText([first]);
+  await expect(composer(page)).toHaveValue("early");
+  await composer(page).press("Enter");
+  await expect(replies(page).last()).toContainText("early");
+});
+
+test("a cancelled message is not sent to the AI later", async ({ page, request }) => {
+  test.fail(true, "CHAT-SEND-03 (#412)");
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  const cancelled = unique("cancelled");
+  await send(page, scripted(cancelled, [{ delayMs: 30_000, text: "too late" }]));
+  await page.getByRole("button", { name: "Stop generating" }).click();
+  await expect(page.getByText("Not answered")).toBeVisible();
+  const next = unique("next");
+  await send(page, next);
+  await expect(replies(page).last()).toContainText(next);
+  await expect(replies(page).last()).not.toContainText(cancelled);
+  await page.reload();
+  await expect(page.getByText("Not answered")).toBeVisible();
+});
+
+test("a failed send keeps the typed text", async ({ page }) => {
+  test.fail(true, "CHAT-SEND-04 (#413)");
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({ status: 500, json: { error: "Server is down" } }),
+  );
+  await page.goto("/chat");
+  await send(page, "keep me");
+  await expect(page.getByText("Server is down").first()).toBeVisible();
+  await expect(composer(page)).toHaveValue("keep me");
+});
+
+test("a missing chat says so", async ({ page }) => {
+  test.fail(true, "CHAT-SEND-05 (#414)");
+  await page.goto("/chat/does-not-exist");
+  await expect(page.getByRole("heading", { name: "Chat not found" })).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+});
