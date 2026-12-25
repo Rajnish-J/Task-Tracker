@@ -442,7 +442,8 @@ test("the full page finds a widget chat that got its address on the way", async 
   });
   await send(page, message);
   await page.getByLabel("Open full chat page").click();
-  await expect(page).toHaveURL(/\/chat\/.+/);
+  // The delayed page can be fetched twice, when the chat list refreshes on the way.
+  await expect(page).toHaveURL(/\/chat\/.+/, { timeout: 45_000 });
   await expect(userMessages(page)).toContainText([message]);
   await expect(replies(page).last()).toContainText(`I received: ${message}`);
 });

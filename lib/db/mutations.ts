@@ -1022,6 +1022,66 @@ export async function createStoryTaskCore(
   return { id: created.id };
 }
 
+export type NewStoryItem = Pick<
+  z.input<typeof createStoryTaskSchema>,
+  "title" | "description" | "referenceUrl" | "priority" | "dueDate"
+>;
+
+// Adds several items at once: ownership is checked once and the valid ones go in
+// one insert, in the order given. An item that is not valid is reported and
+// does not stop the others.
+export async function createStoryTasksCore(
+  { projectId, taskId, items }: { projectId: string; taskId: string; items: NewStoryItem[] },
+  space: MutationSpace,
+) {
+  await assertProjectOwned(projectId, space);
+  await assertTaskInProject(taskId, projectId);
+
+  const failures: { title: string; error: string }[] = [];
+  const valid = items.flatMap((item) => {
+    try {
+      const values = createStoryTaskSchema.parse({ ...item, projectId, taskId });
+      return [{ ...values, due: parseOptionalDate(values.dueDate) }];
+    } catch (error) {
+      failures.push({
+        title: item.title,
+        error: error instanceof MutationError ? error.message : "Could not be created",
+      });
+      return [];
+    }
+  });
+  if (!valid.length) return { ids: [], failures };
+
+  const [lastChild] = await db
+    .select({ position: storyTasks.position })
+    .from(storyTasks)
+    .where(eq(storyTasks.taskId, taskId))
+    .orderBy(desc(storyTasks.position))
+    .limit(1);
+  const cipher = await spaceCipher(space);
+  const first = (lastChild?.position ?? -1) + 1;
+
+  const created = await db
+    .insert(storyTasks)
+    .values(
+      valid.map((values, at) => ({
+        title: values.title,
+        ...sealTaskText(cipher, STORY, { title: values.title }),
+        description: values.description || null,
+        referenceUrl: values.referenceUrl || null,
+        priority: values.priority,
+        dueDate: values.due,
+        taskId,
+        position: first + at,
+      })),
+    )
+    .returning({ id: storyTasks.id });
+
+  await syncStoryCompletion(taskId, projectId);
+
+  return { ids: created.map((row) => row.id), failures };
+}
+
 export async function updateStoryTaskCore(
   input: z.input<typeof updateStoryTaskSchema>,
   space: MutationSpace,

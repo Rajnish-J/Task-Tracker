@@ -10,6 +10,7 @@ import {
   createProjectCore,
   createSectionCore,
   createStoryTaskCore,
+  createStoryTasksCore,
   createTaskCore,
   deleteColumnCore,
   deleteProjectCore,
@@ -668,34 +669,22 @@ async function runOperation(
           .max(MAX_BULK_STORY_TASKS)
           .parse(input.items);
 
-        // Created one at a time so each row goes through the same validation,
-        // ownership and position bookkeeping as a single create. Partial
-        // failures are reported rather than thrown, so the model can tell the
-        // user exactly which items landed.
-        const storyTaskIds: string[] = [];
-        const failures: { title: string; error: string }[] = [];
-        for (const item of items) {
-          try {
-            const created = await createStoryTaskCore(
-              {
-                projectId,
-                taskId,
-                title: item.title,
-                description: item.description ?? undefined,
-                referenceUrl: item.referenceUrl ?? undefined,
-                priority: (item.priority ?? "MEDIUM") as never,
-                dueDate: item.dueDate ?? undefined,
-              },
-              space,
-            );
-            storyTaskIds.push(created.id);
-          } catch (error) {
-            failures.push({
+        // Partial failures are reported rather than thrown, so the model can tell
+        // the user exactly which items landed.
+        const { ids: storyTaskIds, failures } = await createStoryTasksCore(
+          {
+            projectId,
+            taskId,
+            items: items.map((item) => ({
               title: item.title,
-              error: error instanceof MutationError ? error.message : "Could not be created",
-            });
-          }
-        }
+              description: item.description ?? undefined,
+              referenceUrl: item.referenceUrl ?? undefined,
+              priority: (item.priority ?? "MEDIUM") as never,
+              dueDate: item.dueDate ?? undefined,
+            })),
+          },
+          space,
+        );
         if (failures.length > 0) {
           return fail(
             `Created ${storyTaskIds.length} of ${items.length} checklist items. Failed: ` +
