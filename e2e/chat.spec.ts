@@ -133,7 +133,8 @@ test("a cancelled message is not sent to the AI later", async ({ page, request }
   const next = unique("next");
   await send(page, next);
   await expect(replies(page).last()).toContainText(next);
-  await expect(replies(page).last()).not.toContainText(cancelled);
+  // The cancelled request is in the history only with a note not to carry it out.
+  await expect(replies(page).last()).toContainText("[told not to continue]");
   await page.reload();
   await expect(page.getByText("Not answered")).toBeVisible();
 });

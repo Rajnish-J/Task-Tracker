@@ -86,10 +86,17 @@ function Selection({ selection }: { selection: ToolSelectionView }) {
 // Memoized: only the reply being streamed changes.
 export const Message = memo(function Message({ message, streaming }: { message: ChatMessageView; streaming: boolean }) {
   const { colors, font } = useTheme();
+  const outcome = message.error ?? (message.status === "stopped" ? "Stopped" : null);
+  const note = outcome ? (
+    <Text style={{ color: message.error ? colors.destructive : colors.mutedForeground, fontFamily: font.regular, fontSize: 12 }}>{outcome}</Text>
+  ) : null;
   if (message.role === "user")
     return (
-      <View style={{ alignSelf: "flex-end", maxWidth: "85%", backgroundColor: colors.primary, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 }}>
-        <Text selectable style={{ color: colors.primaryForeground, fontFamily: font.regular, fontSize: 15 }}>{message.text}</Text>
+      <View style={{ alignSelf: "flex-end", alignItems: "flex-end", maxWidth: "85%", gap: 4 }}>
+        <View style={{ backgroundColor: colors.primary, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 8 }}>
+          <Text selectable style={{ color: colors.primaryForeground, fontFamily: font.regular, fontSize: 15 }}>{message.text}</Text>
+        </View>
+        {note}
       </View>
     );
   return (
@@ -97,6 +104,7 @@ export const Message = memo(function Message({ message, streaming }: { message: 
       {message.selection ? <Selection selection={message.selection} /> : null}
       {message.toolCalls.map((call) => <ToolCall key={call.id} call={call} />)}
       {message.text ? <Markdown text={message.text} /> : streaming ? <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>Thinking…</Text> : null}
+      {note}
     </View>
   );
 });

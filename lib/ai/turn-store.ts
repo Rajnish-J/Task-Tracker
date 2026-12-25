@@ -1,4 +1,4 @@
-import { desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import { chatMessages, chatTurns } from "@/lib/db/schema";
@@ -51,6 +51,7 @@ export async function startTurn(conversationId: string, model: string) {
 
 export type TurnEnd = {
   status: "done" | "stopped" | "failed";
+  errorCode?: string | null;
   inputTokens?: number;
   outputTokens?: number;
 };
@@ -60,4 +61,44 @@ export async function finishTurn(turnId: string, end: TurnEnd) {
     .update(chatTurns)
     .set({ ...end, endedAt: new Date() })
     .where(eq(chatTurns.id, turnId));
+}
+
+// How long a reply may take (maxDuration on the chat route), plus a margin.
+const STALE_AFTER_SECONDS = 150;
+
+// A turn still "running" after that lost its server: a crash or a timeout.
+export async function expireStaleTurns(conversationId: string) {
+  await db
+    .update(chatTurns)
+    .set({ status: "failed", errorCode: "interrupted", endedAt: new Date() })
+    .where(
+      and(
+        eq(chatTurns.conversationId, conversationId),
+        eq(chatTurns.status, "running"),
+        // Compared on the database's clock, which also set startedAt.
+        sql`${chatTurns.startedAt} < now() - make_interval(secs => ${STALE_AFTER_SECONDS})`,
+      ),
+    );
+}
+
+export async function listTurns(conversationId: string) {
+  return db
+    .select({
+      id: chatTurns.id,
+      status: chatTurns.status,
+      errorCode: chatTurns.errorCode,
+      model: chatTurns.model,
+    })
+    .from(chatTurns)
+    .where(eq(chatTurns.conversationId, conversationId));
+}
+
+// The turns among `turnIds` that were cut short.
+export async function unfinishedTurns(turnIds: string[]) {
+  if (!turnIds.length) return new Map<string, "stopped" | "failed">();
+  const rows = await db
+    .select({ id: chatTurns.id, status: chatTurns.status })
+    .from(chatTurns)
+    .where(and(inArray(chatTurns.id, turnIds), inArray(chatTurns.status, ["stopped", "failed"])));
+  return new Map(rows.map((row) => [row.id, row.status as "stopped" | "failed"]));
 }

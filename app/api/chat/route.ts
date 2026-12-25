@@ -26,17 +26,25 @@ import {
   hasText,
   hasToolCall,
   normalizeStoredMessages,
+  noteUnfinished,
 } from "@/lib/ai/history";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
-import { describeStreamError } from "@/lib/ai/stream-error";
+import { errorMessage, streamErrorCode } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { deriveConversationTitle } from "@/lib/ai/title";
 import { ALL_TOOL_NAMES, clipArgs } from "@/lib/ai/tool-catalog";
 import { selectTools } from "@/lib/ai/tool-select";
 import { createToolRuntime } from "@/lib/ai/tool-set";
 import { createTurnRecorder } from "@/lib/ai/turn-recorder";
-import { finishTurn, saveMessage, startTurn, type TurnEnd } from "@/lib/ai/turn-store";
+import {
+  expireStaleTurns,
+  finishTurn,
+  saveMessage,
+  startTurn,
+  unfinishedTurns,
+  type TurnEnd,
+} from "@/lib/ai/turn-store";
 import { db } from "@/lib/db";
 import { chatMessages, conversations } from "@/lib/db/schema";
 
@@ -94,7 +102,12 @@ const HISTORY_ROWS = 24;
 // missing its result (possible if a previous stream aborted mid-loop).
 async function loadHistory(uid: string, conversationId: string): Promise<ModelMessage[]> {
   const stored = await db
-    .select({ role: chatMessages.role, content: chatMessages.content, contentEnc: chatMessages.contentEnc })
+    .select({
+      role: chatMessages.role,
+      content: chatMessages.content,
+      contentEnc: chatMessages.contentEnc,
+      turnId: chatMessages.turnId,
+    })
     .from(chatMessages)
     .where(eq(chatMessages.conversationId, conversationId))
     .orderBy(desc(chatMessages.idx))
@@ -102,11 +115,13 @@ async function loadHistory(uid: string, conversationId: string): Promise<ModelMe
   const cipher = await userCipher(uid);
   const rows = stored.map((row) => ({
     role: row.role,
+    turnId: row.turnId,
     content: cipher.openJson(MESSAGE, "content", row.contentEnc, row.content) ?? row.content,
   }));
   rows.reverse();
 
-  const messages = normalizeStoredMessages(rows);
+  const turnIds = [...new Set(rows.flatMap((row) => row.turnId ?? []))];
+  const messages = normalizeStoredMessages(noteUnfinished(rows, await unfinishedTurns(turnIds)));
 
   let start = 0;
   for (; start < messages.length; start += 1) {
@@ -194,6 +209,7 @@ export async function POST(req: Request) {
   }
 
   const convId = conversationId;
+  await expireStaleTurns(convId);
   const turnId = await startTurn(convId, modelId);
   await saveMessage(
     uid,
@@ -208,10 +224,14 @@ export async function POST(req: Request) {
     .set({ updatedAt: new Date() })
     .where(eq(conversations.id, conversationId));
 
+  // The turn exists from here on, so a failure has to close it.
   const [history, snapshot] = await Promise.all([
     loadHistory(uid, conversationId),
     buildWorkspaceContext(uid),
-  ]);
+  ]).catch(async (error) => {
+    await finishTurn(turnId, { status: "failed", errorCode: "unknown" });
+    throw error;
+  });
 
   // Auto-select only ever narrows what the user left enabled in the Tools
   // dialog; an empty enabledTools means "no filter", matching createToolRuntime.
@@ -228,6 +248,7 @@ export async function POST(req: Request) {
         toolRuntime.calls,
       );
       let status: TurnEnd["status"] = "failed";
+      let errorCode: string | null = null;
       try {
         sse(controller, "meta", { conversationId: convId, model: modelId });
         if (selection) {
@@ -319,20 +340,20 @@ export async function POST(req: Request) {
         status = "done";
 
         if (steps.length >= MAX_STEPS) {
-          sse(controller, "error", {
-            message: "I hit my action limit for one message — please continue in a new message.",
-          });
+          errorCode = "action_limit";
+          sse(controller, "error", { message: errorMessage(errorCode, provider) });
         }
 
         // saved: the reply is stored, so the message counts as answered.
         sse(controller, "done", { mutated: toolRuntime.didMutate(), saved: true });
       } catch (error) {
         status = req.signal.aborted ? "stopped" : "failed";
+        if (status === "failed") errorCode = streamErrorCode(error, provider);
         console.error("Chat stream failed:", error);
         // A running action finishes first, so that it is saved with the rest.
         await toolRuntime.settled();
         await recorder.interrupt().catch((cause) => console.error("Could not save the reply:", cause));
-        const message = describeStreamError(error, provider);
+        const message = errorMessage(errorCode ?? "unknown", provider);
         try {
           sse(controller, "error", { message });
           sse(controller, "done", { mutated: toolRuntime.didMutate() });
@@ -340,7 +361,7 @@ export async function POST(req: Request) {
           // Controller already closed (client disconnected) — nothing to send.
         }
       } finally {
-        await finishTurn(turnId, { status, ...recorder.usage }).catch((cause) =>
+        await finishTurn(turnId, { status, errorCode, ...recorder.usage }).catch((cause) =>
           console.error("Could not close the chat turn:", cause),
         );
         try {

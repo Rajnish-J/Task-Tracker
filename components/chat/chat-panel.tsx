@@ -40,6 +40,7 @@ const MessageBubble = React.memo(function MessageBubble({
         {message.unanswered ? (
           <span className="text-xs text-muted-foreground">Not answered</span>
         ) : null}
+        {message.error ? <span className="text-xs text-destructive">{message.error}</span> : null}
       </div>
     );
   }
@@ -65,6 +66,11 @@ const MessageBubble = React.memo(function MessageBubble({
               <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse rounded-full bg-foreground/70 align-text-bottom" />
             ) : null}
           </div>
+        ) : null}
+        {message.error ? (
+          <p className="px-1.5 text-xs text-destructive">{message.error}</p>
+        ) : message.status === "stopped" ? (
+          <p className="px-1.5 text-xs text-muted-foreground">Stopped</p>
         ) : null}
       </div>
     </div>

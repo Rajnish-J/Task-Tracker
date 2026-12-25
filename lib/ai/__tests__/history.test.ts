@@ -6,6 +6,7 @@ import {
   hasToolCall,
   messageText,
   normalizeStoredMessages,
+  noteUnfinished,
   storedToolCalls,
   storedToolNames,
   storedToolResults,
@@ -111,5 +112,28 @@ describe("dropUnanswered", () => {
     expect(
       dropUnanswered([user("a"), reply, user("create task A"), user("create task B")]),
     ).toEqual([user("a"), reply, user("create task B")]);
+  });
+});
+
+describe("noteUnfinished", () => {
+  const user = (content: string, turnId?: string) => ({ role: "user", content, turnId });
+
+  it("tells the model not to continue a stopped or failed request", () => {
+    const rows = [
+      user("delete everything", "t1"),
+      user("make A", "t2"),
+      { role: "assistant", content: "half", turnId: "t2" },
+      user("hello", "t3"),
+    ];
+    const noted = noteUnfinished(rows, new Map([["t1", "stopped"], ["t2", "failed"]]));
+    const messages = dropUnanswered(normalizeStoredMessages(noted));
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "assistant", "user"]);
+    expect(JSON.stringify(messages[1])).toContain("stopped by the user");
+    expect(JSON.stringify(messages[4])).toContain("failed");
+  });
+
+  it("leaves finished and untracked messages alone", () => {
+    const rows = [user("old"), user("new", "t1")];
+    expect(noteUnfinished(rows, new Map())).toEqual(rows);
   });
 });

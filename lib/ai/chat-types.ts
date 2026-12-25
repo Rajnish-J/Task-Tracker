@@ -31,6 +31,10 @@ export type ChatMessageView = {
   selection?: ToolSelectionView;
   // A user message that never got a reply.
   unanswered?: boolean;
+  // How a reply ended, when it did not simply finish. On the user's message if
+  // nothing came back.
+  status?: "running" | "stopped" | "failed";
+  error?: string;
 };
 
 export type ConversationSummary = {
