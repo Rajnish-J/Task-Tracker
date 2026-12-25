@@ -7,6 +7,7 @@ import { Bell, LogOut, Settings, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
 import { ModeToggle } from "@/components/mode-toggle";
+import { useChatStore } from "@/components/chat/chat-provider";
 import { ModuleMenuGroup } from "@/components/module-menu-group";
 import { NotificationBell } from "@/components/notification-bell";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -59,6 +60,8 @@ export function AccountMenu({
   // Controlled from here so the drawer survives the dropdown closing on click.
   const [notificationsOpen, setNotificationsOpen] = React.useState(false);
 
+  const chats = useChatStore();
+
   const handleWhatsNewOpenChange = (next: boolean) => {
     setWhatsNewOpen(next);
     if (next) markReleaseSeen();
@@ -67,6 +70,8 @@ export function AccountMenu({
   const handleSignOut = async () => {
     try {
       await signOut();
+      // The next person to sign in on this tab must not see these chats.
+      chats.clear();
       router.push("/login");
       router.refresh();
     } catch {

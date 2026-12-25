@@ -306,3 +306,64 @@ test("text and actions keep their order, live and after a refresh", async ({ pag
   await page.reload();
   await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
 });
+
+test("a reply started in the widget continues on the full page", async ({ page }) => {
+  const message = unique("carry");
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Open assistant chat" }).click();
+  await send(page, scripted(message, [{ delayMs: 6_000, text: "carried over" }]));
+  await expect(page.getByRole("button", { name: "Stop generating" })).toBeVisible();
+  await page.getByLabel("Open full chat page").click();
+  await expect(page).toHaveURL(/\/chat\/.+/);
+  await expect(userMessages(page)).toContainText([message]);
+  await expect(replies(page).last()).toContainText("carried over");
+});
+
+test("switching chats does not lose the reply being written", async ({ page, request }) => {
+  const other = unique("other");
+  const otherId = await createChat(request, other);
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  await send(page, scripted("away", [{ delayMs: 6_000, text: "still here" }]));
+  const history = () => page.getByRole("button", { name: "Conversation history" }).click();
+  const pick = (title: string) =>
+    page.getByRole("dialog").getByRole("button", { name: title, exact: true }).click();
+  await history();
+  await pick(other);
+  await expect(page).toHaveURL(new RegExp(otherId));
+  await expect(userMessages(page)).toHaveText([other]);
+  await history();
+  await pick(first);
+  await expect(userMessages(page)).toHaveCount(2);
+  await expect(replies(page).last()).toContainText("still here");
+});
+
+test("the full page finds a widget chat that got its address on the way", async ({ page }) => {
+  // Holds the message in the browser until Open full chat has been pressed, so
+  // the link pressed still points at /chat.
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window);
+    const held = new Promise<void>((resolve) => {
+      addEventListener("click", (event) => {
+        if ((event.target as Element).closest('[aria-label="Open full chat page"]')) resolve();
+      });
+    });
+    window.fetch = async (input, init) => {
+      if (input === "/api/chat") await held;
+      return real(input, init);
+    };
+  });
+  const message = unique("slowpage");
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Open assistant chat" }).click();
+  // The page is slow to arrive, so the chat has its id by the time it does.
+  await page.route((url) => url.pathname === "/chat", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 8_000));
+    await route.continue();
+  });
+  await send(page, message);
+  await page.getByLabel("Open full chat page").click();
+  await expect(page).toHaveURL(/\/chat\/.+/);
+  await expect(userMessages(page)).toContainText([message]);
+  await expect(replies(page).last()).toContainText(`I received: ${message}`);
+});
