@@ -1,0 +1,187 @@
+import { expect, test } from "@playwright/test";
+
+import { composer, createChat, openChat, replies, scripted, send, unique, userMessages } from "./helpers";
+
+test("the first message in a new chat gets its reply", async ({ page }) => {
+  const message = unique("first");
+  await page.goto("/dashboard");
+  await page.goto("/chat");
+  // Records a flash of the start page or the loader, however brief.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const sent = document.querySelector('[data-role="user"]');
+      if (sent) document.body.dataset.sent = "yes";
+      if (
+        document.body.dataset.sent &&
+        /Loading conversation…|Quick start with popular actions/.test(document.body.innerText)
+      ) {
+        document.body.dataset.flashed = "yes";
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
+  await send(page, message);
+  await expect(replies(page)).toContainText(`I received: ${message}`);
+  await expect(page).toHaveURL(/\/chat\/.+/);
+  await expect(page.locator("body")).not.toHaveAttribute("data-flashed", "yes");
+
+  await page.reload();
+  await expect(userMessages(page)).toHaveText([message]);
+  await expect(replies(page)).toContainText(`I received: ${message}`);
+
+  // Back leaves the chat rather than returning to an empty one.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test("a follow-up is answered and survives a refresh", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  const second = unique("follow");
+  await send(page, second);
+  await expect(replies(page).last()).toContainText(second);
+
+  await page.reload();
+  await expect(userMessages(page)).toHaveText([first, second]);
+  await expect(replies(page).last()).toContainText(second);
+});
+
+test("Stop ends the reply", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  await send(page, scripted("slow", [{ delayMs: 30_000, text: "too late" }]));
+  await page.getByRole("button", { name: "Stop generating" }).click();
+  await expect(page.getByRole("button", { name: "Send message" })).toBeVisible();
+  await expect(page.getByText("too late", { exact: true })).toHaveCount(0);
+});
+
+test("switching chats shows the chosen one", async ({ page, request }) => {
+  const a = unique("alpha");
+  const b = unique("bravo");
+  await createChat(request, a);
+  await openChat(page, await createChat(request, b), b);
+  await page.getByRole("button", { name: "Conversation history" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: a, exact: true }).click();
+  await expect(userMessages(page)).toHaveText([a]);
+});
+
+test("deleting a chat asks first", async ({ page, request }) => {
+  const title = unique("doomed");
+  await openChat(page, await createChat(request, title), title);
+  await page.getByRole("button", { name: "Conversation history" }).click();
+  const history = page.getByRole("dialog", { name: "Conversations" });
+  const row = history.getByRole("listitem").filter({ hasText: title });
+  await row.hover();
+  await row.getByRole("button", { name: "Delete conversation" }).click();
+  await expect(page.getByText("Delete conversation?")).toBeVisible();
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(page).toHaveURL(/\/chat$/);
+  // Ask the server again: the drawer loads its list afresh after a reload.
+  await page.reload();
+  await page.getByRole("button", { name: "Conversation history" }).click();
+  await expect(history.getByRole("listitem").first()).toBeVisible();
+  await expect(row).toHaveCount(0);
+});
+
+test("the widget answers a new chat", async ({ page }) => {
+  const message = unique("widget");
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Open assistant chat" }).click();
+  await send(page, message);
+  await expect(replies(page)).toContainText(`I received: ${message}`);
+});
+
+test("an AI error is explained", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  await send(page, scripted("limit", [{ error: 429 }]));
+  await expect(page.getByText(/Groq rate-limited/).first()).toBeVisible();
+  // Nothing came back, so the text is handed back to try again.
+  await expect(composer(page)).toHaveValue(/^limit /);
+});
+
+test("nothing can be sent while a chat is loading", async ({ page, request }) => {
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**/api/chat/conversations/${id}`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`/chat/${id}`);
+  await expect(page.getByText("Loading conversation…")).toBeVisible();
+  await composer(page).fill("early");
+  await composer(page).press("Enter");
+  await expect(page.getByRole("button", { name: "Send message" })).toBeDisabled();
+  release();
+  await expect(userMessages(page)).toHaveText([first]);
+  await expect(composer(page)).toHaveValue("early");
+  await composer(page).press("Enter");
+  await expect(replies(page).last()).toContainText("early");
+});
+
+test("a cancelled message is not sent to the AI later", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  const cancelled = unique("cancelled");
+  // Stop only once the server has the message: a response means it is saved.
+  const accepted = page.waitForResponse("**/api/chat");
+  await send(page, scripted(cancelled, [{ delayMs: 30_000, text: "too late" }]));
+  await accepted;
+  await page.getByRole("button", { name: "Stop generating" }).click();
+  await expect(page.getByText("Not answered")).toBeVisible();
+  const next = unique("next");
+  await send(page, next);
+  await expect(replies(page).last()).toContainText(next);
+  await expect(replies(page).last()).not.toContainText(cancelled);
+  await page.reload();
+  await expect(page.getByText("Not answered")).toBeVisible();
+});
+
+test("a failed send keeps the typed text", async ({ page }) => {
+  await page.route("**/api/chat", (route) =>
+    route.fulfill({ status: 500, json: { error: "Server is down" } }),
+  );
+  await page.goto("/chat");
+  await send(page, "keep me");
+  await expect(page.getByText("Server is down").first()).toBeVisible();
+  await expect(composer(page)).toHaveValue("keep me");
+});
+
+test("offline and over-long messages stay in the box", async ({ page }) => {
+  await page.route("**/api/chat", (route) => route.abort("internetdisconnected"));
+  await page.goto("/chat");
+  await send(page, "offline text");
+  await expect(page.getByRole("heading", { name: "Ask anything" })).toBeVisible();
+  await expect(composer(page)).toHaveValue("offline text");
+
+  const long = "x".repeat(20_001);
+  await composer(page).fill(long);
+  await expect(page.getByText("20,001 / 20,000")).toBeVisible();
+  await composer(page).press("Enter");
+  await expect(page.getByText(/too long/).first()).toBeVisible();
+  await expect(composer(page)).toHaveValue(long);
+});
+
+test("a missing chat says so", async ({ page }) => {
+  await page.goto("/chat/does-not-exist");
+  await expect(page.getByRole("heading", { name: "Chat not found" })).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ask anything" })).toBeVisible();
+});
+
+test("a chat that fails to load can be retried", async ({ page, request }) => {
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  let down = true;
+  await page.route(`**/api/chat/conversations/${id}`, (route) =>
+    down ? route.fulfill({ status: 500, json: {} }) : route.continue(),
+  );
+  await page.goto(`/chat/${id}`);
+  await expect(page.getByRole("heading", { name: "Could not load this chat" })).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  down = false;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(userMessages(page)).toHaveText([first]);
+});

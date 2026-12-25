@@ -172,6 +172,9 @@ export function ChatWidget() {
             onAutoSelectChange={preferences.setAutoSelect}
             model={preferences.model}
             onModelChange={preferences.setModel}
+            sendBlocked={chat.isLoading}
+            draft={chat.draft}
+            onDraftChange={chat.setDraft}
           />
         </div>
       ) : (

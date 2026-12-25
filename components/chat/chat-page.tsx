@@ -1,10 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { PanelLeftIcon } from "lucide-react";
 
 import { ChatHero } from "@/components/chat/chat-hero";
+import { ChatLoadError } from "@/components/chat/chat-load-error";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { ConversationList } from "@/components/chat/conversation-list";
 import { useChat } from "@/components/chat/use-chat";
@@ -13,18 +14,14 @@ import { Button } from "@/components/ui/button";
 import { useChatPreferences } from "@/hooks/use-chat-preferences";
 import { cn } from "@/lib/utils";
 
-type ChatPageProps = {
-  // Present on /chat/[conversationId]; absent on /chat, which is a new chat.
-  conversationId?: string;
-  openHistory?: boolean;
-};
-
 // The /chat page: message panel (hero when empty | conversation panel),
 // with past conversations in a full-height drawer opened via the top-right button.
-export function ChatPage({ conversationId, openHistory = false }: ChatPageProps) {
+export function ChatPage() {
   const router = useRouter();
+  // Present on /chat/[conversationId]; absent on /chat, which is a new chat.
+  const { conversationId } = useParams<{ conversationId?: string }>();
   const [listRefreshKey, setListRefreshKey] = React.useState(0);
-  const [historyOpen, setHistoryOpen] = React.useState(openHistory);
+  const [historyOpen, setHistoryOpen] = React.useState(false);
   const chat = useChat({
     onConversationCreated: (id) => {
       setListRefreshKey((key) => key + 1);
@@ -37,21 +34,22 @@ export function ChatPage({ conversationId, openHistory = false }: ChatPageProps)
     },
   });
 
-  // Sync the route into the hook: load the conversation named by the URL, and
-  // clear back to a blank chat on /chat.
-  //
-  // The `chat.conversationId` guard is load-bearing. Sending the first message
-  // sets the id from the SSE `meta` frame and then replaces the URL, so without
-  // it this effect would fire mid-stream and refetch the conversation from the
-  // server, wiping the reply as it was still arriving.
-  const { loadConversation, reset, conversationId: activeId } = chat;
+  // Load the conversation the address names, and clear back to a blank chat on
+  // /chat. Runs only when the address changes: a new chat learns its id from the
+  // reply stream before the address does, and reacting to that would cancel the
+  // reply being streamed.
+  const { loadConversation, reset } = chat;
+  const activeIdRef = React.useRef(chat.conversationId);
+  React.useEffect(() => {
+    activeIdRef.current = chat.conversationId;
+  });
   React.useEffect(() => {
     if (conversationId) {
-      if (conversationId !== activeId) void loadConversation(conversationId);
-    } else if (activeId) {
+      if (conversationId !== activeIdRef.current) void loadConversation(conversationId);
+    } else if (activeIdRef.current) {
       reset();
     }
-  }, [conversationId, activeId, loadConversation, reset]);
+  }, [conversationId, loadConversation, reset]);
 
   // Model, tool switches and auto-select, persisted per browser and shared with
   // the floating widget.
@@ -59,8 +57,8 @@ export function ChatPage({ conversationId, openHistory = false }: ChatPageProps)
   const { enabledTools, autoSelect, model } = preferences;
 
   const send = React.useCallback(
-    (text: string) => chat.send(text, { enabledTools, autoSelect, model }),
-    [chat, enabledTools, autoSelect, model],
+    (text: string) => chat.send(text, { enabledTools, autoSelect, model, conversationId }),
+    [chat, enabledTools, autoSelect, model, conversationId],
   );
 
   const composerSettings = {
@@ -71,12 +69,23 @@ export function ChatPage({ conversationId, openHistory = false }: ChatPageProps)
     onAutoSelectChange: preferences.setAutoSelect,
     model: preferences.model,
     onModelChange: preferences.setModel,
+    draft: chat.draft,
+    onDraftChange: chat.setDraft,
+    // Until the chat in the address has loaded, a message could go elsewhere.
+    sendBlocked:
+      chat.isLoading || Boolean(conversationId && conversationId !== chat.conversationId),
   };
 
   // `!conversationId` covers the first render of /chat/[id], before the load
   // effect has run — without it the hero flashes on the way into a saved chat.
   const showHero =
     !conversationId && chat.messages.length === 0 && !chat.isLoading && !chat.conversationId;
+
+  // Only for the chat in the address, and only while it is not on screen.
+  const loadError =
+    conversationId && conversationId !== chat.conversationId && !chat.isLoading
+      ? chat.loadError
+      : null;
 
   return (
     // overflow-hidden here matches every sibling page (dashboard-shell,
@@ -107,12 +116,25 @@ export function ChatPage({ conversationId, openHistory = false }: ChatPageProps)
         refreshKey={listRefreshKey}
         // Navigate rather than swapping state directly — the URL is the source
         // of truth and the effect above does the loading.
-        onSelect={(id) => router.push(`/chat/${id}`)}
-        onNew={() => router.push("/chat")}
+        onSelect={(id) => {
+          setHistoryOpen(false);
+          router.push(`/chat/${id}`);
+        }}
+        onNew={() => {
+          setHistoryOpen(false);
+          router.push("/chat");
+        }}
         open={historyOpen}
         onOpenChange={setHistoryOpen}
       />
-      {showHero ? (
+      {loadError && conversationId ? (
+        <ChatLoadError
+          kind={loadError}
+          onRetry={() => void loadConversation(conversationId)}
+          onNewChat={() => router.push("/chat")}
+          onAllChats={() => router.push("/chats")}
+        />
+      ) : showHero ? (
         <ChatHero onSubmit={send} {...composerSettings} />
       ) : (
         <ChatPanel

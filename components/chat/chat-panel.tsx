@@ -30,16 +30,22 @@ const MessageBubble = React.memo(function MessageBubble({
 }) {
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm whitespace-pre-wrap text-primary-foreground">
+      <div className="flex flex-col items-end gap-1">
+        <div
+          data-role="user"
+          className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm whitespace-pre-wrap text-primary-foreground"
+        >
           {message.text}
         </div>
+        {message.unanswered ? (
+          <span className="text-xs text-muted-foreground">Not answered</span>
+        ) : null}
       </div>
     );
   }
 
   return (
-    <div className="flex gap-2.5">
+    <div data-role="assistant" className="flex gap-2.5">
       <div className="mt-1 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
         <Sparkles className="size-3.5" />
       </div>

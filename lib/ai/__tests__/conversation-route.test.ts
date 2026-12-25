@@ -1,0 +1,91 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { GET } from "@/app/api/chat/conversations/[conversationId]/route";
+
+const state = vi.hoisted(() => ({
+  signedIn: true,
+  owned: true,
+  rows: [] as unknown[],
+}));
+
+vi.mock("@/lib/auth-scope", () => ({
+  getScopedSession: async () => (state.signedIn ? { user: { id: "u1" } } : null),
+}));
+vi.mock("@/lib/security/cipher", () => ({
+  userCipher: async () => ({
+    openJson: (_m: string, _f: string, _enc: unknown, plain: unknown) => plain,
+    openText: (_m: string, _f: string, _enc: unknown, plain: unknown) => plain,
+  }),
+}));
+vi.mock("@/lib/db", () => ({
+  db: {
+    query: {
+      conversations: {
+        findFirst: async () => (state.owned ? { id: "c1", title: "Plan", titleEnc: null } : undefined),
+      },
+    },
+    select: () => ({ from: () => ({ where: () => ({ orderBy: async () => state.rows }) }) }),
+  },
+}));
+
+const load = () =>
+  GET(new Request("http://x/api/chat/conversations/c1"), {
+    params: Promise.resolve({ conversationId: "c1" }),
+  });
+
+const row = (id: string, role: string, content: unknown, text: string | null = null) => ({
+  id,
+  role,
+  content,
+  text,
+});
+const call = (id: string, toolName: string) => ({ type: "tool-call", toolCallId: id, toolName, input: {} });
+const result = (id: string, type: string, value: string) => ({
+  type: "tool-result",
+  toolCallId: id,
+  output: { type, value },
+});
+
+beforeEach(() => {
+  state.signedIn = true;
+  state.owned = true;
+  state.rows = [];
+});
+
+describe("GET /api/chat/conversations/[id]", () => {
+  it("returns messages and their actions in order, one bubble per turn", async () => {
+    state.rows = [
+      row("m1", "user", [{ type: "text", text: "make A" }], "make A"),
+      row("m2", "assistant", [call("a", "create_task")]),
+      row("m3", "tool", [result("a", "text", "Created")]),
+      row("m4", "assistant", [call("b", "move_task")]),
+      row("m5", "tool", [result("b", "error-text", "Nope")]),
+      row("m6", "assistant", [{ type: "text", text: "Done" }], "Done"),
+      row("m7", "user", [{ type: "text", text: "thanks" }], "thanks"),
+    ];
+    const body = await (await load()).json();
+    expect(body.conversation).toEqual({ id: "c1", title: "Plan" });
+    expect(body.messages.map((m: { role: string; text: string }) => [m.role, m.text])).toEqual([
+      ["user", "make A"],
+      ["assistant", "Done"],
+      ["user", "thanks"],
+    ]);
+    expect(body.messages[1].toolCalls).toMatchObject([
+      { id: "a", name: "create_task", state: "ok", result: "Created" },
+      { id: "b", name: "move_task", state: "error", result: "Nope" },
+    ]);
+    expect(body.messages.map((m: { unanswered?: boolean }) => Boolean(m.unanswered))).toEqual([
+      false,
+      false,
+      true,
+    ]);
+  });
+
+  it("answers 401 when signed out and 404 for someone else's chat", async () => {
+    state.signedIn = false;
+    expect((await load()).status).toBe(401);
+    state.signedIn = true;
+    state.owned = false;
+    expect((await load()).status).toBe(404);
+  });
+});

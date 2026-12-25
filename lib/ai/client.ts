@@ -9,6 +9,7 @@ import {
   modelMetaFor,
   type ChatProviderId,
 } from "@/lib/ai/model-catalog";
+import { createScriptedModel, isScriptedAiEnabled } from "@/lib/ai/scripted-model";
 
 // Lazy singletons so importing this module never throws when an API key is
 // absent — routes check isChatConfigured() first and return a clean 503.
@@ -41,6 +42,7 @@ export function providerForModel(modelId: string): ChatProviderId {
 
 export function getChatModel(requested?: string): LanguageModel {
   const modelId = resolveModelId(requested);
+  if (isScriptedAiEnabled()) return createScriptedModel(modelId);
   if (providerForModel(modelId) === "gemini") {
     // Passed explicitly: the SDK would otherwise look for
     // GOOGLE_GENERATIVE_AI_API_KEY.
