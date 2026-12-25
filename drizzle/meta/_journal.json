@@ -127,6 +127,13 @@
       "when": 1797600000000,
       "tag": "0017_row_level_security",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1798184851423,
+      "tag": "0018_chat_turn",
+      "breakpoints": true
     }
   ]
 }

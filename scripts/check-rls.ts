@@ -17,9 +17,10 @@ import { scopeStatement } from "../lib/db/user-context";
 
 neonConfig.webSocketConstructor = ws;
 
-// Every table with row-level security, from drizzle/0017_row_level_security.sql.
+// Every table with row-level security, from drizzle/0017_row_level_security.sql
+// and 0018_chat_turn.sql.
 const PROTECTED = [
-  "UserPreference", "Conversation", "ChatMessage", "Notification", "Tag", "Section", "Project", "Column", "Task",
+  "UserPreference", "Conversation", "ChatMessage", "ChatTurn", "Notification", "Tag", "Section", "Project", "Column", "Task",
   "StoryTask", "Team", "TeamMember", "TeamInvitation", "TeamMemberPermission", "DataKey", "HealthProfile",
   "FoodItem", "FoodImportBatch", "MealLog", "FoodEntry", "WaterLog", "ActivityLog", "BodyMetric", "FinanceAccount",
   "FinanceSettings", "FinanceCategory", "FinanceImportBatch", "FinanceRecurringRule", "FinanceTransaction",
@@ -81,6 +82,18 @@ async function main() {
     await admin.query(`insert into "Tag" (id, name, color, "teamId") values ($1, 'shared', '#000', $2)`, [ids.tagT, team]);
     await admin.query(`insert into "Notification" (id, "userId", type, payload) values ($1, $2, 'x', '{}')`, [ids.noteA, A]);
     await admin.query(`insert into "DataKey" ("ownerType", "ownerId", "wrappedKey", "kekVersion") values ('user', $1, 'x', 1), ('team', $2, 'x', 1)`, [A, team]);
+
+    // A chat of A's with one reply turn (CHAT-TURN-01). Both go with the user.
+    const chat = `rls-chat-${tag}`;
+    const turn = `rls-turn-${tag}`;
+    await admin.query(`insert into "Conversation" (id, title, "userId", "updatedAt") values ($1, 'rls', $2, now())`, [chat, A]);
+    await admin.query(`insert into "ChatTurn" (id, "conversationId", model) values ($1, $2, 'x')`, [turn, chat]);
+    check("A reads her ChatTurn", (await as(A, (q) => q(`select 1 from "ChatTurn" where id = $1`, [turn]))).rows.length === 1);
+    check("B cannot read A's ChatTurn", (await as(B, (q) => q(`select 1 from "ChatTurn" where id = $1`, [turn]))).rows.length === 0);
+    const turnUpd = (await as(B, (q) => q(`update "ChatTurn" set status = 'stopped' where id = $1`, [turn]))).rowCount;
+    const turnDel = (await as(B, (q) => q(`delete from "ChatTurn" where id = $1`, [turn]))).rowCount;
+    check("B's update and delete of ChatTurn touch 0 rows", turnUpd === 0 && turnDel === 0, `(upd ${turnUpd}, del ${turnDel})`);
+    check("B cannot add a ChatTurn to A's chat", await denied(B, `insert into "ChatTurn" (id, "conversationId", model, status) values ($1, $2, 'x', 'done')`, [createId(), chat]));
 
     // The stranger sees none of the fixtures.
     for (const [table, id] of [["Tag", ids.tagA], ["Tag", ids.tagT], ["Notification", ids.noteA], ["Team", team]] as const) {
