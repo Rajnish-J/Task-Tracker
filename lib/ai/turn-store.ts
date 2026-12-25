@@ -1,7 +1,8 @@
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
-import { chatMessages, chatTurns } from "@/lib/db/schema";
+import { chatMessages, chatTurns, conversations } from "@/lib/db/schema";
+import { uniqueViolation } from "@/lib/db/unique-violation";
 import { userCipher } from "@/lib/security/cipher";
 import { MESSAGE } from "@/lib/security/task-tree";
 
@@ -29,24 +30,67 @@ export async function saveMessage(
   text: string | null,
 ) {
   const cipher = await userCipher(uid);
-  await db.insert(chatMessages).values({
+  const values = {
     conversationId,
     turnId,
-    idx: await nextIdx(conversationId),
     role,
     content,
     contentEnc: cipher.json(MESSAGE, "content", content),
     text,
     textEnc: cipher.text(MESSAGE, "text", text),
-  });
+  };
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await db.insert(chatMessages).values({ ...values, idx: await nextIdx(conversationId) });
+      return;
+    } catch (error) {
+      // Another writer took this number first; take the next one.
+      if (attempt >= 5 || uniqueViolation(error) !== "ChatMessage_conversationId_idx_key") throw error;
+    }
+  }
 }
 
-export async function startTurn(conversationId: string, model: string) {
+// A turn of the user's, by the id their client gave it.
+export async function findTurn(uid: string, turnId: string) {
   const [turn] = await db
-    .insert(chatTurns)
-    .values({ conversationId, model })
-    .returning({ id: chatTurns.id });
-  return turn.id;
+    .select({
+      id: chatTurns.id,
+      conversationId: chatTurns.conversationId,
+      status: chatTurns.status,
+      model: chatTurns.model,
+    })
+    .from(chatTurns)
+    .innerJoin(conversations, eq(conversations.id, chatTurns.conversationId))
+    .where(and(eq(chatTurns.id, turnId), eq(conversations.userId, uid)));
+  return turn;
+}
+
+export type StartedTurn =
+  | { id: string }
+  // This id has been used: the request is a repeat (or the id is not theirs).
+  | { conflict: "used" }
+  // The chat already has a reply running.
+  | { conflict: "busy" };
+
+// Each id is accepted once, and a chat runs one reply at a time. The database
+// enforces both, so two requests arriving together cannot both get through.
+export async function startTurn(
+  conversationId: string,
+  model: string,
+  id?: string,
+): Promise<StartedTurn> {
+  try {
+    const [turn] = await db
+      .insert(chatTurns)
+      .values({ id, conversationId, model })
+      .returning({ id: chatTurns.id });
+    return { id: turn.id };
+  } catch (error) {
+    const constraint = uniqueViolation(error);
+    if (constraint === "ChatTurn_pkey") return { conflict: "used" };
+    if (constraint === "ChatTurn_one_running_idx") return { conflict: "busy" };
+    throw error;
+  }
 }
 
 export type TurnEnd = {

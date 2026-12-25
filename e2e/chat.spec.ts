@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { composer, createChat, openChat, replies, scripted, send, unique, userMessages } from "./helpers";
+import { composer, createChat, openChat, post, replies, scripted, send, unique, userMessages } from "./helpers";
 
 test("the first message in a new chat gets its reply", async ({ page }) => {
   const message = unique("first");
@@ -185,4 +185,39 @@ test("a chat that fails to load can be retried", async ({ page, request }) => {
   down = false;
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(userMessages(page)).toHaveText([first]);
+});
+
+const turnId = () => unique("turn-test");
+
+test("the same message sent twice creates one task", async ({ request }) => {
+  const section = unique("once");
+  const data = {
+    turnId: turnId(),
+    message: scripted("make", [{ tool: "create_section", input: { name: section } }]),
+  };
+  // Both at once, as with a double tap, then once more, as with a retry.
+  const [first, second] = await Promise.all([post(request, data), post(request, data)]);
+  const third = await post(request, data);
+  for (const response of [first, second, third]) expect(response.status()).toBe(200);
+  const bodies = await Promise.all([first, second, third].map((response) => response.text()));
+  expect(bodies.filter((body) => body.includes('"state":"end"'))).toHaveLength(1);
+  expect(bodies.filter((body) => body.includes('"duplicate":true'))).toHaveLength(2);
+});
+
+test("a second message to a chat that is replying is turned away", async ({ request }) => {
+  const id = await createChat(request, unique("seed"));
+  const slow = post(request, {
+    conversationId: id,
+    message: scripted("slow", [{ delayMs: 8_000, text: "first done" }]),
+  });
+  await expect
+    .poll(async () => {
+      const chat = await request.get(`/api/chat/conversations/${id}`);
+      return ((await chat.json()) as { messages: unknown[] }).messages.length;
+    })
+    .toBe(3);
+  const second = await post(request, { conversationId: id, message: "me too" });
+  expect(second.status()).toBe(409);
+  expect((await second.json()).error).toContain("still being written");
+  expect(await (await slow).text()).toContain('"saved":true');
 });

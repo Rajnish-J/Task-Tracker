@@ -39,6 +39,7 @@ import { createToolRuntime } from "@/lib/ai/tool-set";
 import { createTurnRecorder } from "@/lib/ai/turn-recorder";
 import {
   expireStaleTurns,
+  findTurn,
   finishTurn,
   saveMessage,
   startTurn,
@@ -61,6 +62,9 @@ const bodySchema = z.object({
   // Validated by catalog lookup in resolveModelId rather than z.enum: a stale
   // tab sending a retired id should fall back to the default, not 400.
   model: z.string().max(64).optional(),
+  // Made by the client, so that sending the same request again runs nothing.
+  // Installed apps send none.
+  turnId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
 });
 
 // The model sees up to MAX_TOOL_RESULT_CHARS (6k) of a tool result; the browser
@@ -144,6 +148,47 @@ function sse(controller: ReadableStreamDefaultController, event: string, data: u
   );
 }
 
+const SSE_HEADERS = {
+  "Content-Type": "text/event-stream",
+  "Cache-Control": "no-cache, no-transform",
+  Connection: "keep-alive",
+  "X-Accel-Buffering": "no",
+};
+
+// The answer to a repeated request: the turn that already exists. Nothing runs;
+// the client reads the outcome from the saved chat.
+function existingTurn(turn: NonNullable<Awaited<ReturnType<typeof findTurn>>>) {
+  const stream = new ReadableStream({
+    start(controller) {
+      sse(controller, "meta", {
+        conversationId: turn.conversationId,
+        turnId: turn.id,
+        model: turn.model,
+      });
+      sse(controller, "done", {
+        mutated: false,
+        saved: turn.status === "done",
+        duplicate: true,
+        status: turn.status,
+      });
+      controller.close();
+    },
+  });
+  return new Response(stream, { headers: SSE_HEADERS });
+}
+
+function refuse(conflict: "used" | "busy") {
+  return NextResponse.json(
+    {
+      error:
+        conflict === "busy"
+          ? "A reply is still being written in this chat. Wait for it to finish, or stop it."
+          : "That message has already been used. Send it again as a new message.",
+    },
+    { status: 409 },
+  );
+}
+
 export async function POST(req: Request) {
   const session = await getScopedSession(req.headers);
   if (!session) {
@@ -186,6 +231,12 @@ export async function POST(req: Request) {
     );
   }
 
+  // A repeat is answered before anything is created.
+  if (body.turnId) {
+    const turn = await findTurn(uid, body.turnId);
+    if (turn) return existingTurn(turn);
+  }
+
   // Load or create the conversation, ownership-checked.
   let conversationId = body.conversationId;
   if (conversationId) {
@@ -210,7 +261,15 @@ export async function POST(req: Request) {
 
   const convId = conversationId;
   await expireStaleTurns(convId);
-  const turnId = await startTurn(convId, modelId);
+  const started = await startTurn(convId, modelId, body.turnId);
+  if ("conflict" in started) {
+    // The same request, arriving twice at once, also lost the race for the id:
+    // drop the chat it opened for itself and answer with the one that won.
+    if (!body.conversationId) await db.delete(conversations).where(eq(conversations.id, convId));
+    const turn = body.turnId ? await findTurn(uid, body.turnId) : undefined;
+    return turn ? existingTurn(turn) : refuse(started.conflict);
+  }
+  const turnId = started.id;
   await saveMessage(
     uid,
     convId,
@@ -250,7 +309,7 @@ export async function POST(req: Request) {
       let status: TurnEnd["status"] = "failed";
       let errorCode: string | null = null;
       try {
-        sse(controller, "meta", { conversationId: convId, model: modelId });
+        sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
         if (selection) {
           sse(controller, "selection", {
             selected: selection.selected,
@@ -373,12 +432,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    },
-  });
+  return new Response(stream, { headers: SSE_HEADERS });
 }
