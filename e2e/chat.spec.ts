@@ -72,8 +72,9 @@ test("deleting a chat asks first", async ({ page, request }) => {
   const history = page.getByRole("dialog", { name: "Conversations" });
   const row = history.getByRole("listitem").filter({ hasText: title });
   await row.hover();
-  await row.getByRole("button", { name: "Delete conversation" }).click();
-  await expect(page.getByText("Delete conversation?")).toBeVisible();
+  await row.getByRole("button", { name: `Actions for ${title}` }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.getByText("Delete chat?")).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page).toHaveURL(/\/chat$/);
   // Ask the server again: the drawer loads its list afresh after a reload.

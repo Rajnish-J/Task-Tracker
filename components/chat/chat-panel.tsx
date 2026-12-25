@@ -192,6 +192,13 @@ export function ChatPanel({
 
   const lastMessage = messages[messages.length - 1];
 
+  // Read out once, when a reply is over: the whole of it, not word by word.
+  const [spoken, setSpoken] = React.useState({ streaming: isStreaming, text: "" });
+  if (spoken.streaming !== isStreaming) {
+    const said = lastMessage?.role === "assistant" ? (lastMessage.error ?? lastMessage.text) : "";
+    setSpoken({ streaming: isStreaming, text: isStreaming || !said ? "" : `Assistant: ${said}` });
+  }
+
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
       <ScrollArea
@@ -231,9 +238,16 @@ export function ChatPanel({
         )}
       </ScrollArea>
 
+      <p aria-live="polite" className="sr-only">
+        {spoken.text}
+      </p>
+
       {/* Not repeated when the reply it belongs to already shows it. */}
       {error && !messages.some((message) => message.error === error) ? (
-        <div className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+        <div
+          role="alert"
+          className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
           <CircleAlert className="size-3.5 shrink-0" />
           <span>{error}</span>
           {onRetry ? (

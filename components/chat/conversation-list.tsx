@@ -1,19 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { Loader2, MessageSquare, Plus, Trash2 } from "lucide-react";
-import { toast } from "sonner";
+import { Loader2, MessageSquare, Plus } from "lucide-react";
 
 import type { ConversationSummary } from "@/components/chat/types";
+import { ConversationRowMenu } from "@/components/conversation-row-menu";
 import { Button } from "@/components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
@@ -38,9 +30,6 @@ export function ConversationList({
   onOpenChange,
 }: ConversationListProps) {
   const [items, setItems] = React.useState<ConversationSummary[] | null>(null);
-  const [pendingDelete, setPendingDelete] = React.useState<ConversationSummary | null>(null);
-  const [isDeleting, setIsDeleting] = React.useState(false);
-
   React.useEffect(() => {
     let cancelled = false;
     fetch("/api/chat/conversations")
@@ -55,25 +44,6 @@ export function ConversationList({
       cancelled = true;
     };
   }, [refreshKey]);
-
-  const confirmDelete = async () => {
-    if (!pendingDelete) return;
-    setIsDeleting(true);
-    try {
-      const response = await fetch(`/api/chat/conversations/${pendingDelete.id}`, {
-        method: "DELETE",
-      });
-      if (!response.ok) throw new Error();
-      setItems((current) => current?.filter((item) => item.id !== pendingDelete.id) ?? null);
-      if (activeId === pendingDelete.id) onNew();
-      toast.success("Conversation deleted");
-    } catch {
-      toast.error("Could not delete the conversation");
-    } finally {
-      setIsDeleting(false);
-      setPendingDelete(null);
-    }
-  };
 
   return (
     <>
@@ -115,15 +85,21 @@ export function ConversationList({
                       <MessageSquare className="size-3.5 shrink-0 text-muted-foreground" />
                       <span className="truncate pr-5">{item.title}</span>
                     </button>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Delete conversation"
-                      className="absolute top-1/2 right-1 size-6 -translate-y-1/2 opacity-0 group-hover:opacity-100"
-                      onClick={() => setPendingDelete(item)}
-                    >
-                      <Trash2 className="size-3.5" />
-                    </Button>
+                    <ConversationRowMenu
+                      conversation={item}
+                      variant="drawer"
+                      onRenamed={(title) =>
+                        setItems((current) =>
+                          (current ?? []).map((entry) =>
+                            entry.id === item.id ? { ...entry, title } : entry,
+                          ),
+                        )
+                      }
+                      onDeleted={() => {
+                        setItems((current) => (current ?? []).filter((entry) => entry.id !== item.id));
+                        if (activeId === item.id) onNew();
+                      }}
+                    />
                   </li>
                 ))}
               </ul>
@@ -131,25 +107,6 @@ export function ConversationList({
           </ScrollArea>
         </SheetContent>
       </Sheet>
-
-      <Dialog open={pendingDelete !== null} onOpenChange={(isOpen) => !isOpen && setPendingDelete(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete conversation?</DialogTitle>
-            <DialogDescription>
-              “{pendingDelete?.title}” and its messages will be permanently removed.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setPendingDelete(null)} disabled={isDeleting}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={confirmDelete} disabled={isDeleting}>
-              {isDeleting ? <Loader2 className="size-4 animate-spin" /> : "Delete"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </>
   );
 }

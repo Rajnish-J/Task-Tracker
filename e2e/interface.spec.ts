@@ -37,3 +37,23 @@ test("nothing sticks out of the widget", async ({ page }) => {
   await expect(page.locator('[data-role="assistant"]').last()).toContainText("I received");
   await expectInside(page, 320);
 });
+
+test("a chat can be renamed from the drawer with the keyboard alone", async ({ page, request }) => {
+  const title = unique("renameme");
+  await openChat(page, await createChat(request, title), title);
+  await page.getByRole("button", { name: "Conversation history" }).press("Enter");
+  const history = page.getByRole("dialog", { name: "Conversations" });
+  await history.getByRole("button", { name: `Actions for ${title}` }).press("Enter");
+  await page.getByRole("menuitem", { name: "Rename" }).press("Enter");
+
+  const renamed = unique("renamed");
+  await page.getByLabel("Title").fill(renamed);
+  await page.getByLabel("Title").press("Enter");
+  await expect(history.getByRole("button", { name: renamed, exact: true })).toBeVisible();
+});
+
+test("a quick-start card works from the keyboard", async ({ page }) => {
+  await page.goto("/chat");
+  await page.getByRole("button", { name: "Create a project" }).press("Enter");
+  await expect(page.getByRole("textbox").last()).toHaveValue("Create a new project called ");
+});
