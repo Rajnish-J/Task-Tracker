@@ -1,6 +1,6 @@
 import { Linking, ScrollView, Text, View } from "react-native";
 
-import { parseBlocks, parseInline } from "@/lib/ai/markdown";
+import { parseBlocks, parseInline, type List } from "@/lib/ai/markdown";
 import { API_URL } from "~/lib/api/client";
 import { useTheme } from "~/theme/theme";
 
@@ -11,6 +11,9 @@ export function Markdown({ text }: { text: string }) {
   const inline = (value: string) =>
     parseInline(value).map((part, i) => {
       if (part.kind === "bold") return <Text key={i} style={{ fontFamily: font.bold }}>{part.text}</Text>;
+      if (part.kind === "italic") return <Text key={i} style={{ fontStyle: "italic" }}>{part.text}</Text>;
+      if (part.kind === "strike") return <Text key={i} style={{ textDecorationLine: "line-through" }}>{part.text}</Text>;
+      if (part.kind === "break") return "\n";
       if (part.kind === "code") return <Text key={i} style={{ fontFamily: "monospace", backgroundColor: colors.muted }}>{part.text}</Text>;
       if (part.kind === "link")
         return (
@@ -27,6 +30,20 @@ export function Markdown({ text }: { text: string }) {
       return part.text;
     });
 
+  const list = ({ ordered, start, items }: List, key: number) => (
+    <View key={key} style={{ gap: 2 }}>
+      {items.map((item, j) => (
+        <View key={j} style={{ flexDirection: "row", gap: 8 }}>
+          <Text style={[base, { color: colors.mutedForeground }]}>{ordered ? `${start + j}.` : "•"}</Text>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text selectable style={base}>{inline(item.text)}</Text>
+            {item.children.map(list)}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+
   return (
     <View style={{ gap: 8 }}>
       {parseBlocks(text).map((block, i) => {
@@ -37,16 +54,13 @@ export function Markdown({ text }: { text: string }) {
               <Text style={[base, { color: colors.mutedForeground }]}>{inline(block.lines.join("\n"))}</Text>
             </View>
           );
-        if (block.kind === "list")
+        if (block.kind === "list") return list(block, i);
+        if (block.kind === "divider") return <View key={i} style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />;
+        if (block.kind === "code")
           return (
-            <View key={i} style={{ gap: 2 }}>
-              {block.items.map((item, j) => (
-                <View key={j} style={{ flexDirection: "row", gap: 8 }}>
-                  <Text style={[base, { color: colors.mutedForeground }]}>{block.ordered ? `${j + 1}.` : "•"}</Text>
-                  <Text selectable style={[base, { flex: 1 }]}>{inline(item)}</Text>
-                </View>
-              ))}
-            </View>
+            <ScrollView key={i} horizontal style={{ backgroundColor: colors.muted, borderRadius: 8 }}>
+              <Text selectable style={{ color: colors.foreground, fontFamily: "monospace", fontSize: 12, padding: 10 }}>{block.text}</Text>
+            </ScrollView>
           );
         if (block.kind === "table")
           return (

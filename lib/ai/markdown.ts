@@ -1,25 +1,43 @@
 // The parsing half of the chat's small markdown renderer, shared by the web
 // (components/chat/markdown.tsx) and the Android app. It covers what the
-// assistant writes: bold, inline code, links, lists, headings, quotes, tables.
+// assistant writes: bold, italic, strike, code, links, lists, headings, quotes,
+// tables and dividers. HTML is never interpreted: it stays as the text it is,
+// except <br>, which is a line break.
 
 export type Inline =
   | { kind: "text"; text: string }
   | { kind: "bold"; text: string }
+  | { kind: "italic"; text: string }
+  | { kind: "strike"; text: string }
+  | { kind: "break" }
   | { kind: "code"; text: string }
   | { kind: "link"; text: string; href: string };
 
 const INLINE_PATTERN =
-  /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((?:https?:\/\/|\/)[^\s)]+\)|https?:\/\/[^\s<>)]+)/g;
+  /(`[^`]+`|<br\s*\/?>|\*\*[^*]+\*\*|~~[^~]+~~|\[[^\]]+\]\((?:https?:\/\/|\/)[^\s)]+\)|https?:\/\/[^\s<>)]+|\*[^\s*](?:[^*\n]*[^\s*])?\*|_[^\s_](?:[^_\n]*[^\s_])?_)/gi;
+
+const isWord = (char: string | undefined) => Boolean(char && /[\p{L}\p{N}_*]/u.test(char));
 
 export function parseInline(text: string): Inline[] {
   const parts: Inline[] = [];
   let lastIndex = 0;
   for (const match of text.matchAll(INLINE_PATTERN)) {
+    const single = /^(\*[^*]|_)/.test(match[0]);
+    // snake_case and 2*3*4 are not emphasis.
+    if (single && (isWord(text[match.index - 1]) || isWord(text[match.index + match[0].length]))) {
+      continue;
+    }
     if (match.index > lastIndex) parts.push({ kind: "text", text: text.slice(lastIndex, match.index) });
     const token = match[0];
 
     if (token.startsWith("**")) {
       parts.push({ kind: "bold", text: token.slice(2, -2) });
+    } else if (token.startsWith("~~")) {
+      parts.push({ kind: "strike", text: token.slice(2, -2) });
+    } else if (single) {
+      parts.push({ kind: "italic", text: token.slice(1, -1) });
+    } else if (token.startsWith("<")) {
+      parts.push({ kind: "break" });
     } else if (token.startsWith("`")) {
       parts.push({ kind: "code", text: token.slice(1, -1) });
     } else if (token.startsWith("[")) {
@@ -40,10 +58,16 @@ export function parseInline(text: string): Inline[] {
 
 export type Align = "left" | "center" | "right";
 
+// `start` is the number written, so a list that text interrupts carries on.
+export type List = { kind: "list"; ordered: boolean; start: number; items: ListItem[] };
+export type ListItem = { text: string; children: List[] };
+
 export type Block =
   | { kind: "paragraph"; lines: string[] }
   | { kind: "heading"; level: number; text: string }
-  | { kind: "list"; ordered: boolean; items: string[] }
+  | List
+  | { kind: "code"; text: string }
+  | { kind: "divider" }
   | { kind: "table"; header: string[]; align: Align[]; rows: string[][] }
   | { kind: "quote"; lines: string[] };
 
@@ -75,16 +99,38 @@ function looksLikeTableRow(line: string): boolean {
   return trimmed.includes("|") && trimmed.length > 0;
 }
 
+const indentOf = (line: string) => /^\s*/.exec(line)![0].replace(/\t/g, "    ").length;
+
 export function parseBlocks(text: string): Block[] {
   const blocks: Block[] = [];
+  // The lists the current line could continue, outermost first.
+  let open: { list: List; indent: number }[] = [];
   const lines = text.split("\n").map((line) => line.trimEnd());
 
   let i = 0;
   while (i < lines.length) {
     const line = lines[i];
+    const fence = /^\s*(```+|~~~+)/.exec(line);
+    if (fence) {
+      // Without its end, as while it is still being written, it runs to the end.
+      const marker = fence[1];
+      let end = i + 1;
+      while (end < lines.length && !lines[end].trim().startsWith(marker)) end += 1;
+      blocks.push({ kind: "code", text: lines.slice(i + 1, end).join("\n") });
+      open = [];
+      i = end + 1;
+      continue;
+    }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
+      blocks.push({ kind: "divider" });
+      open = [];
+      i += 1;
+      continue;
+    }
+
     const heading = /^(#{1,4})\s+(.*)$/.exec(line);
     const bullet = /^\s*[-*]\s+(.*)$/.exec(line);
-    const ordered = /^\s*\d+[.)]\s+(.*)$/.exec(line);
+    const ordered = /^\s*(\d+)[.)]\s+(.*)$/.exec(line);
     const quote = /^\s*>\s?(.*)$/.exec(line);
     // A table needs its header row followed by a "|---|---|" alignment row —
     // that second line is what tells a pipe-delimited paragraph apart from an
@@ -111,10 +157,36 @@ export function parseBlocks(text: string): Block[] {
       if (last?.kind === "quote") last.lines.push(quote[1]);
       else blocks.push({ kind: "quote", lines: [quote[1]] });
     } else if (bullet || ordered) {
-      const item = (bullet ?? ordered)![1];
+      const item: ListItem = { text: bullet ? bullet[1] : ordered![2], children: [] };
       const isOrdered = Boolean(ordered);
-      if (last?.kind === "list" && last.ordered === isOrdered) last.items.push(item);
-      else blocks.push({ kind: "list", ordered: isOrdered, items: [item] });
+      const indent = indentOf(line);
+      if (last?.kind !== "list") open = [];
+      // Less indented than a list means that list is over.
+      while (open.length > 1 && indent < open[open.length - 1].indent) open.pop();
+      const current = open[open.length - 1];
+
+      if (current && indent < current.indent + 2 && current.list.ordered === isOrdered) {
+        current.list.items.push(item);
+      } else {
+        const list: List = {
+          kind: "list",
+          ordered: isOrdered,
+          start: ordered ? Number(ordered[1]) : 1,
+          items: [item],
+        };
+        if (current && indent >= current.indent + 2) {
+          current.list.items[current.list.items.length - 1].children.push(list);
+          open.push({ list, indent });
+        } else if (open.length > 1) {
+          open.pop();
+          const parent = open[open.length - 1].list;
+          parent.items[parent.items.length - 1].children.push(list);
+          open.push({ list, indent });
+        } else {
+          blocks.push(list);
+          open = [{ list, indent }];
+        }
+      }
     } else if (!line.trim()) {
       // A blank line closes whatever block was open.
       if (last?.kind === "paragraph" && last.lines.length) blocks.push({ kind: "paragraph", lines: [] });
