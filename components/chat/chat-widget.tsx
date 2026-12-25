@@ -40,7 +40,6 @@ export function ChatWidget() {
   const send = (text: string) =>
     chat.send(text, {
       enabledTools: preferences.enabledTools,
-      autoSelect: preferences.autoSelect,
       model: preferences.model,
     });
 
@@ -165,8 +164,6 @@ export function ChatWidget() {
             disabledTools={preferences.disabledTools}
             onToggleTool={preferences.toggleTool}
             onToggleTools={preferences.toggleTools}
-            autoSelect={preferences.autoSelect}
-            onAutoSelectChange={preferences.setAutoSelect}
             model={preferences.model}
             onModelChange={preferences.setModel}
             sendBlocked={chat.isLoading}

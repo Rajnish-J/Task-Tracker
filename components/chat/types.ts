@@ -3,5 +3,4 @@ export type {
   ChatMessageView,
   ConversationSummary,
   ToolCallView,
-  ToolSelectionView,
 } from "@/lib/ai/chat-types";

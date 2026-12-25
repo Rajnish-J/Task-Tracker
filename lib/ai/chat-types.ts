@@ -14,15 +14,6 @@ export type ToolCallView = {
   durationMs: number | null;
 };
 
-// The trace behind "Selected 7 of 22 tools" when auto-select narrowed the list.
-// Live-stream only: it describes the request, not the conversation, so it is
-// not persisted and does not come back on replay.
-export type ToolSelectionView = {
-  selected: { name: string; label: string; category: string }[];
-  total: number;
-  reason: string;
-};
-
 // One piece of a reply, in the order it happened. A tool part names an entry of
 // toolCalls by id.
 export type ReplyPart = { type: "text"; text: string } | { type: "tool"; id: string };
@@ -35,7 +26,6 @@ export type ChatMessageView = {
   // Absent on user messages and on chats cached by an older version. `text` and
   // `toolCalls` hold the same content, for installed apps that know no parts.
   parts?: ReplyPart[];
-  selection?: ToolSelectionView;
   // On a saved user message, the id its client sent it under.
   turnId?: string;
   // A user message that never got a reply.

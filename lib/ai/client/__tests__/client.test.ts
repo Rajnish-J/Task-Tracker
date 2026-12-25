@@ -109,7 +109,6 @@ describe("message updater", () => {
     expect(chatRequest("hi", null, DEFAULT_PREFERENCES.chat, "t1")).toMatchObject({
       conversationId: undefined,
       enabledTools: undefined,
-      autoSelect: true,
       turnId: "t1",
     });
     const body = chatRequest("hi", "c1", { ...DEFAULT_PREFERENCES.chat, disabledTools: [ALL_TOOL_NAMES[0]] });

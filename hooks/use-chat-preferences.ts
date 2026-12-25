@@ -11,15 +11,11 @@ import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
 // in one applies to both, on every device.
 export function useChatPreferences() {
   const { preferences, setPreferences } = usePreferences();
-  const { model, autoSelect } = preferences.chat;
+  const { model } = preferences.chat;
   const disabledList = preferences.chat.disabledTools;
   const disabledTools = React.useMemo(() => new Set(disabledList), [disabledList]);
 
   const setModel = React.useCallback((next: string) => setPreferences({ chat: { model: next } }), [setPreferences]);
-  const setAutoSelect = React.useCallback(
-    (next: boolean) => setPreferences({ chat: { autoSelect: next } }),
-    [setPreferences],
-  );
   const setDisabledTools = React.useCallback(
     (next: Set<string>) => setPreferences({ chat: { disabledTools: [...next] } }),
     [setPreferences],
@@ -58,7 +54,5 @@ export function useChatPreferences() {
     toggleTool,
     toggleTools,
     setDisabledTools,
-    autoSelect,
-    setAutoSelect,
   };
 }

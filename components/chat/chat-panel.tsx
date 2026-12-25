@@ -10,7 +10,6 @@ import {
 } from "@/components/chat/chat-composer";
 import { Markdown } from "@/components/chat/markdown";
 import { ToolCallRow } from "@/components/chat/tool-call-row";
-import { ToolSelectionRow } from "@/components/chat/tool-selection-row";
 import type { ChatMessageView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
 import { replyPieces } from "@/lib/ai/client/messages";
@@ -57,7 +56,6 @@ const MessageBubble = React.memo(function MessageBubble({
         <Sparkles className="size-3.5" />
       </div>
       <div className="min-w-0 flex-1 space-y-1">
-        {message.selection ? <ToolSelectionRow selection={message.selection} /> : null}
         {pieces.map((piece, index) =>
           piece.type === "tool" ? (
             <ToolCallRow key={piece.call.id} call={piece.call} />

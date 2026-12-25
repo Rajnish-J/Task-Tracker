@@ -39,7 +39,7 @@ export type Preferences = {
   font: string;
   weekStartsOn: 0 | 1;
   taskDefaults: { priority: string; tagId: string | null };
-  chat: { model: string; disabledTools: string[]; autoSelect: boolean };
+  chat: { model: string; disabledTools: string[] };
   reminders: ReminderSettings;
 };
 
@@ -48,7 +48,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   font: "ubuntu",
   weekStartsOn: 1,
   taskDefaults: { priority: "MEDIUM", tagId: null },
-  chat: { model: DEFAULT_MODEL_ID, disabledTools: [], autoSelect: true },
+  chat: { model: DEFAULT_MODEL_ID, disabledTools: [] },
   reminders: DEFAULT_REMINDERS,
 };
 
@@ -69,6 +69,7 @@ export const preferencesPatchSchema = z
       .object({
         model: z.string().refine(isKnownModelId, "Unknown model."),
         disabledTools: z.array(z.string()).max(200),
+        // Still accepted from installed apps, and ignored.
         autoSelect: z.boolean(),
       })
       .partial()
@@ -109,7 +110,6 @@ export function resolvePreferences(data: unknown): Preferences {
   if (Array.isArray(chat.disabledTools)) {
     result.chat.disabledTools = cleanTools(chat.disabledTools.filter((name): name is string => typeof name === "string"));
   }
-  if (typeof chat.autoSelect === "boolean") result.chat.autoSelect = chat.autoSelect;
   const reminders = (stored.reminders ?? {}) as Record<string, unknown>;
   for (const key of Object.keys(reminderShapes) as (keyof ReminderSettings)[]) {
     const parsed = reminderShapes[key].safeParse(reminders[key]);

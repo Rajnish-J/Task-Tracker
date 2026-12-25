@@ -19,7 +19,6 @@ import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 // What the composer's settings contribute to one request.
 export type SendOptions = {
   enabledTools?: string[];
-  autoSelect?: boolean;
   model?: string;
   // The chat named by the address, which wins over the loaded one.
   conversationId?: string;
@@ -210,7 +209,6 @@ export class ChatSession {
           conversationId: targetId ?? undefined,
           message: trimmed,
           enabledTools: options.enabledTools,
-          autoSelect: options.autoSelect ?? false,
           model: options.model,
           turnId: turn.id,
         }),

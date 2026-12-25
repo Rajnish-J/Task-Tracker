@@ -36,8 +36,6 @@ export function readLegacyPreferences(read: (key: string) => string | null): Pre
   const chat: NonNullable<PreferencesPatch["chat"]> = {};
   const model = get("chat.model");
   if (model && isKnownModelId(model)) chat.model = model;
-  const auto = get("chat.autoSelect");
-  if (auto === "true" || auto === "false") chat.autoSelect = auto === "true";
   const tools = get("chat.disabledTools");
   if (tools) {
     try {

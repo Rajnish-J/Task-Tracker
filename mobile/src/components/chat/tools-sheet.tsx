@@ -6,9 +6,9 @@ import type { Preferences } from "@/lib/preferences";
 import { BottomSheet } from "~/components/ui/overlays";
 import { useTheme } from "~/theme/theme";
 
-export function ToolsSheet({ visible, onClose, chat, onAutoSelect, onToggle }: {
+export function ToolsSheet({ visible, onClose, chat, onToggle }: {
   visible: boolean; onClose: () => void; chat: Preferences["chat"];
-  onAutoSelect: (next: boolean) => void; onToggle: (names: string[], enabled: boolean) => void;
+  onToggle: (names: string[], enabled: boolean) => void;
 }) {
   const { colors, font } = useTheme();
   const [open, setOpen] = useState<string | null>(null);
@@ -20,13 +20,6 @@ export function ToolsSheet({ visible, onClose, chat, onAutoSelect, onToggle }: {
   return (
     <BottomSheet visible={visible} onClose={onClose} title="Tools">
       <Text style={muted}>{ALL_TOOL_NAMES.filter((n) => !off.has(n)).length} of {ALL_TOOL_NAMES.length} enabled</Text>
-      <View style={row}>
-        <View style={{ flex: 1 }}>
-          <Text style={title}>Auto-select tools</Text>
-          <Text style={muted}>The assistant picks what each message needs, from the tools enabled here.</Text>
-        </View>
-        <Switch accessibilityLabel="Auto-select tools" value={chat.autoSelect} onValueChange={onAutoSelect} />
-      </View>
       {TOOL_CATALOG.map((group) => {
         const names = group.tools.map((t) => t.name);
         const on = names.filter((n) => !off.has(n)).length;

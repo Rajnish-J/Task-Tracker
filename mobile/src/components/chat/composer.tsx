@@ -47,7 +47,6 @@ export function Composer({ draft, onDraft, onSend, onStop, isStreaming, disabled
         style={{ borderWidth: 1, borderColor: colors.input, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, minHeight: 48, maxHeight: 160, color: colors.foreground, fontFamily: font.regular, fontSize: 16 }}
       />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <Chip label="Auto" on={chat.autoSelect} onPress={() => save({ autoSelect: !chat.autoSelect })} />
         <Chip label={`Tools ${enabled}`} onPress={() => setSheet("tools")} />
         <Chip label={modelMetaFor(chat.model)?.label ?? "Model"} onPress={() => setSheet("model")} />
         <View style={{ flex: 1 }} />
@@ -62,7 +61,7 @@ export function Composer({ draft, onDraft, onSend, onStop, isStreaming, disabled
         </Pressable>
       </View>
       <ModelSheet visible={sheet === "model"} onClose={() => setSheet(null)} model={chat.model} onChange={(model) => save({ model })} />
-      <ToolsSheet visible={sheet === "tools"} onClose={() => setSheet(null)} chat={chat} onAutoSelect={(autoSelect) => save({ autoSelect })} onToggle={toggleTools} />
+      <ToolsSheet visible={sheet === "tools"} onClose={() => setSheet(null)} chat={chat} onToggle={toggleTools} />
     </View>
   );
 }

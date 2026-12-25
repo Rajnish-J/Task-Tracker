@@ -34,8 +34,7 @@ import { errorMessage, streamErrorCode } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { watchStop } from "@/lib/ai/stop-watch";
 import { deriveConversationTitle } from "@/lib/ai/title";
-import { ALL_TOOL_NAMES, clipArgs } from "@/lib/ai/tool-catalog";
-import { selectTools } from "@/lib/ai/tool-select";
+import { clipArgs } from "@/lib/ai/tool-catalog";
 import { createToolRuntime } from "@/lib/ai/tool-set";
 import { createTurnRecorder } from "@/lib/ai/turn-recorder";
 import {
@@ -62,7 +61,6 @@ const bodySchema = z.object({
   conversationId: z.string().min(1).optional(),
   message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
   enabledTools: z.array(z.string()).optional(),
-  autoSelect: z.boolean().optional().default(false),
   // Validated by catalog lookup in resolveModelId rather than z.enum: a stale
   // tab sending a retired id should fall back to the default, not 400.
   model: z.string().max(64).optional(),
@@ -318,11 +316,9 @@ export async function POST(req: Request) {
     throw error;
   });
 
-  // Auto-select only ever narrows what the user left enabled in the Tools
-  // dialog. A missing list means all tools; an empty one means none.
-  const pool = body.enabledTools ?? ALL_TOOL_NAMES;
-  const selection = body.autoSelect && pool.length ? selectTools(body.message, pool) : null;
-  const toolRuntime = createToolRuntime(uid, selection?.names ?? body.enabledTools, stopWatch.check);
+  // Every tool the user left on, every time: a follow-up such as "yes" needs the
+  // same actions as the request before it. Older apps' autoSelect is ignored.
+  const toolRuntime = createToolRuntime(uid, body.enabledTools, stopWatch.check);
   const canAct = Object.keys(toolRuntime.tools).length > 0;
   const system = buildSystemPrompt(snapshot, canAct);
   const model = getChatModel(body.model);
@@ -337,14 +333,6 @@ export async function POST(req: Request) {
       let errorCode: string | null = null;
       try {
         sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
-        if (selection) {
-          sse(controller, "selection", {
-            selected: selection.selected,
-            total: selection.total,
-            reason: selection.reason,
-          });
-        }
-
         // Text from a later step starts a new paragraph. Put in the stream so
         // that installed apps, which only append, show it too.
         let wrote = false;

@@ -42,8 +42,6 @@ type ToolsDialogProps = {
   disabledTools: Set<string>;
   onToggleTool: (name: string, enabled: boolean) => void;
   onToggleTools: (names: string[], enabled: boolean) => void;
-  autoSelect: boolean;
-  onAutoSelectChange: (next: boolean) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 };
@@ -142,14 +140,11 @@ function CategoryRow({
   );
 }
 
-// The tools surface: what the assistant is allowed to call, and whether it
-// narrows that list per message.
+// The tools surface: what the assistant is allowed to call.
 export function ToolsDialog({
   disabledTools,
   onToggleTool,
   onToggleTools,
-  autoSelect,
-  onAutoSelectChange,
   open,
   onOpenChange,
 }: ToolsDialogProps) {
@@ -183,20 +178,6 @@ export function ToolsDialog({
         <div className="thin-scrollbar max-h-[70svh] overflow-y-auto">
           <section>
             <SectionHeader title="Tools" count={enabledCount} detail={`of ${TOTAL_TOOLS} enabled`} />
-
-            <div className="flex items-start gap-3 rounded-lg px-1.5 py-2">
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium">Auto-select tools</p>
-                <p className="text-xs text-muted-foreground">
-                  The assistant picks what each message needs, from the tools enabled here.
-                </p>
-              </div>
-              <Switch
-                checked={autoSelect}
-                onCheckedChange={onAutoSelectChange}
-                aria-label="Auto-select tools"
-              />
-            </div>
 
             <div className="mt-1 space-y-0.5 border-t pt-2">
               {TOOL_CATALOG.map((group) => (

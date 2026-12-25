@@ -53,22 +53,20 @@ export function ChatPage() {
     }
   }, [chat.chat, chat.conversationId, conversationId, router]);
 
-  // Model, tool switches and auto-select, persisted per browser and shared with
+  // Model, tool switches, persisted per browser and shared with
   // the floating widget.
   const preferences = useChatPreferences();
-  const { enabledTools, autoSelect, model } = preferences;
+  const { enabledTools, model } = preferences;
 
   const send = React.useCallback(
-    (text: string) => chat.send(text, { enabledTools, autoSelect, model, conversationId }),
-    [chat, enabledTools, autoSelect, model, conversationId],
+    (text: string) => chat.send(text, { enabledTools, model, conversationId }),
+    [chat, enabledTools, model, conversationId],
   );
 
   const composerSettings = {
     disabledTools: preferences.disabledTools,
     onToggleTool: preferences.toggleTool,
     onToggleTools: preferences.toggleTools,
-    autoSelect: preferences.autoSelect,
-    onAutoSelectChange: preferences.setAutoSelect,
     model: preferences.model,
     onModelChange: preferences.setModel,
     draft: chat.draft,

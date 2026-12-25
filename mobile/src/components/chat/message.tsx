@@ -1,7 +1,7 @@
 import { memo, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
-import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/lib/ai/chat-types";
+import type { ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
 import { replyPieces } from "@/lib/ai/client/messages";
 import { formatToolSignature, toolMetaFor } from "@/lib/ai/tool-catalog";
 import { useTheme } from "~/theme/theme";
@@ -71,19 +71,6 @@ function ToolCall({ call }: { call: ToolCallView }) {
   );
 }
 
-function Selection({ selection }: { selection: ToolSelectionView }) {
-  const { colors } = useTheme();
-  return (
-    <Row dot={colors.mutedForeground} title={`Selected ${selection.selected.length} of ${selection.total} tools — ${selection.reason}`}>
-      {selection.selected.map((tool) => (
-        <Text key={tool.name} style={{ color: colors.foreground, fontFamily: "monospace", fontSize: 11 }}>
-          {tool.name} · {tool.category}
-        </Text>
-      ))}
-    </Row>
-  );
-}
-
 // Memoized: only the reply being streamed changes.
 export const Message = memo(function Message({ message, streaming }: { message: ChatMessageView; streaming: boolean }) {
   const { colors, font } = useTheme();
@@ -104,7 +91,6 @@ export const Message = memo(function Message({ message, streaming }: { message: 
   const thinking = streaming && (!last || (last.type === "tool" && last.call.state !== "running"));
   return (
     <View style={{ gap: 4 }}>
-      {message.selection ? <Selection selection={message.selection} /> : null}
       {replyPieces(message).map((piece, index) =>
         piece.type === "tool" ? <ToolCall key={piece.call.id} call={piece.call} /> : <Markdown key={`text-${index}`} text={piece.text} />,
       )}

@@ -1,7 +1,7 @@
 // What the web page, the widget and the Android app do with one reply. Pure: no
 // browser, Next.js or React Native imports.
 import type { SseEvent } from "@/lib/ai/client/sse";
-import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/lib/ai/chat-types";
+import type { ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
 import { ALL_TOOL_NAMES, MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
 import type { Preferences } from "@/lib/preferences";
 
@@ -22,7 +22,6 @@ export function chatRequest(
     conversationId: conversationId ?? undefined,
     message,
     enabledTools: off.size ? ALL_TOOL_NAMES.filter((name) => !off.has(name)) : undefined,
-    autoSelect: chat.autoSelect,
     model: chat.model,
     turnId,
   };
@@ -69,9 +68,6 @@ export function replyPieces({ parts, text, toolCalls }: ChatMessageView): ReplyP
 // nothing returns the same object, so memoized bubbles do not repaint.
 export function applyEvent(message: ChatMessageView, { event, data }: SseEvent): ChatMessageView {
   if (event === "text") return appendText(message, String(data.delta ?? ""));
-  if (event === "selection") {
-    return { ...message, selection: data as unknown as ToolSelectionView };
-  }
   if (event === "error") {
     return { ...message, status: "failed", error: String(data.message ?? "Something went wrong.") };
   }
