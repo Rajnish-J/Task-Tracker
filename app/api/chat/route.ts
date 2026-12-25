@@ -20,7 +20,7 @@ import {
   providerForModel,
   resolveModelId,
 } from "@/lib/ai/client";
-import { buildWorkspaceContext } from "@/lib/ai/context";
+import { buildWorkspaceContext, contextBlock, withContext } from "@/lib/ai/context";
 import {
   dropUnanswered,
   hasText,
@@ -67,6 +67,8 @@ const bodySchema = z.object({
   // Made by the client, so that sending the same request again runs nothing.
   // Installed apps send none.
   turnId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
+  // The client's time zone, so "today" is the user's today.
+  timeZone: z.string().max(64).optional(),
 });
 
 // The model sees up to MAX_TOOL_RESULT_CHARS (6k) of a tool result; the browser
@@ -320,7 +322,8 @@ export async function POST(req: Request) {
   // same actions as the request before it. Older apps' autoSelect is ignored.
   const toolRuntime = createToolRuntime(uid, body.enabledTools, stopWatch.check);
   const canAct = Object.keys(toolRuntime.tools).length > 0;
-  const system = buildSystemPrompt(snapshot, canAct);
+  const system = buildSystemPrompt(canAct);
+  const messages = withContext(history, contextBlock(snapshot, body.timeZone));
   const model = getChatModel(body.model);
 
   const stream = new ReadableStream({
@@ -341,7 +344,7 @@ export async function POST(req: Request) {
         const result = streamText({
           model,
           system,
-          messages: history,
+          messages,
           tools: canAct ? toolRuntime.tools : undefined,
           providerOptions: chatProviderOptions(modelId),
           // Zero temperature is load-bearing, not cosmetic: at the default the

@@ -1,6 +1,53 @@
+import type { ModelMessage } from "ai";
 import { asc } from "drizzle-orm";
 
 import { db } from "@/lib/db";
+
+// The snapshot is paid for on every message, so a large workspace is cut off
+// and the model is told to look the rest up.
+export const SNAPSHOT_SECTIONS = 30;
+export const SNAPSHOT_PROJECTS = 25;
+
+// Today where the user is, not where the server is. An unknown or missing zone
+// falls back to UTC.
+export function todayLine(timeZone?: string, now = new Date()) {
+  const format = (zone: string) =>
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      weekday: "long",
+    }).formatToParts(now);
+  let zone = timeZone || "UTC";
+  let parts;
+  try {
+    parts = format(zone);
+  } catch {
+    zone = "UTC";
+    parts = format(zone);
+  }
+  const part = (type: string) => parts.find((entry) => entry.type === type)?.value;
+  return `Today is ${part("weekday")} ${part("year")}-${part("month")}-${part("day")} (time zone ${zone}).`;
+}
+
+// What changes from one message to the next. It travels with the newest message,
+// not in the instructions, so the start of the prompt stays the same.
+export function contextBlock(snapshot: string, timeZone?: string, now?: Date) {
+  return `<context>\n${todayLine(timeZone, now)}\n\n${snapshot}\n</context>`;
+}
+
+// Puts the block in front of the newest user message, for this request only.
+export function withContext(messages: ModelMessage[], block: string): ModelMessage[] {
+  const at = messages.findLastIndex((message) => message.role === "user");
+  if (at === -1) return messages;
+  const { content } = messages[at];
+  const rest = typeof content === "string" ? [{ type: "text" as const, text: content }] : content;
+  return messages.with(at, {
+    role: "user",
+    content: [{ type: "text", text: block }, ...rest],
+  } as ModelMessage);
+}
 
 // Compact snapshot of the user's workspace injected as the volatile second
 // system block, so the model can resolve names → ids without a tool round-trip
@@ -37,18 +84,22 @@ export async function buildWorkspaceContext(uid: string): Promise<string> {
   if (sectionRows.length === 0) {
     lines.push("- (none)");
   }
-  for (const section of sectionRows) {
+  for (const section of sectionRows.slice(0, SNAPSHOT_SECTIONS)) {
     const parent = section.parentId
       ? sectionNameById.get(section.parentId) ?? section.parentId
       : "none";
     lines.push(`- ${section.id} "${section.name}" (parent: ${parent})`);
   }
 
+  if (sectionRows.length > SNAPSHOT_SECTIONS) {
+    lines.push(`- ${sectionRows.length - SNAPSHOT_SECTIONS} more, not shown: call list_sections`);
+  }
+
   lines.push("Projects (boards):");
   if (projectRows.length === 0) {
     lines.push("- (none)");
   }
-  for (const project of projectRows) {
+  for (const project of projectRows.slice(0, SNAPSHOT_PROJECTS)) {
     const sectionName = project.sectionId
       ? sectionNameById.get(project.sectionId) ?? project.sectionId
       : "none";
@@ -57,6 +108,10 @@ export async function buildWorkspaceContext(uid: string): Promise<string> {
       .map((column) => `${column.id} "${column.name}" (${column.position})`)
       .join(", ");
     lines.push(`  columns: ${cols || "(none)"}`);
+  }
+
+  if (projectRows.length > SNAPSHOT_PROJECTS) {
+    lines.push(`- ${projectRows.length - SNAPSHOT_PROJECTS} more, not shown: call list_projects`);
   }
 
   return lines.join("\n");

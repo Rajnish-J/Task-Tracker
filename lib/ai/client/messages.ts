@@ -9,6 +9,10 @@ import type { Preferences } from "@/lib/preferences";
 export const newTurnId = () =>
   `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
 
+// Undefined where the platform cannot say; the server then uses UTC.
+export const localTimeZone = (): string | undefined =>
+  Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+
 // The body of POST /api/chat. `enabledTools` is left out when nothing is off:
 // the server reads that as "no filter".
 export function chatRequest(
@@ -23,6 +27,7 @@ export function chatRequest(
     message,
     enabledTools: off.size ? ALL_TOOL_NAMES.filter((name) => !off.has(name)) : undefined,
     model: chat.model,
+    timeZone: localTimeZone(),
     turnId,
   };
 }

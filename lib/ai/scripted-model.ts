@@ -39,7 +39,11 @@ type StreamPart = Awaited<ReturnType<Model["doStream"]>>["stream"] extends Reada
 function userTexts(prompt: CallOptions["prompt"]): string[] {
   return prompt.flatMap((message) =>
     message.role === "user"
-      ? [message.content.map((part) => (part.type === "text" ? part.text : "")).join("")]
+      ? [
+          message.content
+            .map((part) => (part.type === "text" && !part.text.startsWith("<context>") ? part.text : ""))
+            .join(""),
+        ]
       : [],
   );
 }

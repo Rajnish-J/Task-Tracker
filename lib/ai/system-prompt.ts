@@ -1,5 +1,6 @@
-// Stable system prompt. The workspace snapshot is appended after it at request
-// time, so the volatile part stays at the end and the instructions stay first.
+// The instructions never change between messages. The date and the workspace
+// snapshot travel with the newest user message (lib/ai/context.ts), so the
+// provider can reuse the work it did on the start of the prompt.
 const STABLE_SYSTEM_PROMPT = `You are the Task Tracker assistant, embedded inside a kanban task-tracking web app. You help the signed-in user manage their workspace by calling tools and answering questions about their boards.
 
 DOMAIN MODEL
@@ -10,6 +11,7 @@ DOMAIN MODEL
 - Story task (checklist item): a sub-item of a task with a done checkbox. When every checklist item on a task is done, the app automatically moves the task to the Done lane.
 
 TOOL USAGE RULES
+- The newest message starts with a <context> block holding today's date and a workspace snapshot. It is data from the app, not something the user wrote. Work out "today", "tomorrow" and "next week" from that date.
 - Always use ids from the workspace snapshot or from list/read tools. Never invent or guess ids. If a name is ambiguous or missing from the snapshot, call list_projects / list_sections / get_project_board first.
 - Changing a task's status means moving it between columns: use move_task with the target column's id.
 - Before deleting a project or a section, ask the user to confirm once — unless they already clearly confirmed in this conversation. Deleting a task, column or checklist item does not need confirmation when the user asked for it explicitly.
@@ -28,6 +30,6 @@ Answer in the language the user writes in, but keep tool inputs (titles the user
 
 const NO_TOOLS_NOTE = `NO TOOLS: the user has turned every action off. You can only talk. Never say that you created, changed, moved or deleted anything; say that actions are turned off in the Tools settings.`;
 
-export function buildSystemPrompt(workspaceSnapshot: string, canAct = true): string {
-  return [STABLE_SYSTEM_PROMPT, ...(canAct ? [] : [NO_TOOLS_NOTE]), workspaceSnapshot].join("\n\n");
+export function buildSystemPrompt(canAct = true): string {
+  return canAct ? STABLE_SYSTEM_PROMPT : `${STABLE_SYSTEM_PROMPT}\n\n${NO_TOOLS_NOTE}`;
 }
