@@ -258,12 +258,27 @@ export {
 // constraint mid-transaction.
 const POSITION_OFFSET = 1_000_000;
 
+// A real calendar date as YYYY-MM-DD. `new Date` alone rolls 31 February over
+// into March, so the parts are compared with what came out.
 export function parseOptionalDate(value?: string) {
-  if (!value?.trim()) {
+  const text = value?.trim();
+  if (!text) {
     return null;
   }
 
-  return new Date(`${value}T00:00:00.000Z`);
+  const date = new Date(`${text}T00:00:00.000Z`);
+  const real =
+    /^\d{4}-\d{2}-\d{2}$/.test(text) &&
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().startsWith(text);
+  if (!real) {
+    throw new MutationError(
+      `"${text}" is not a real date. Use YYYY-MM-DD, for example 2027-02-28.`,
+      "invalid",
+    );
+  }
+
+  return date;
 }
 
 async function slugExists(slug: string, table: "projects" | "sections", space: MutationSpace) {
