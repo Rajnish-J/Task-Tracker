@@ -13,6 +13,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -175,7 +176,7 @@ export function ToolsDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="thin-scrollbar max-h-[70svh] overflow-y-auto">
+        <ScrollArea viewportClassName="max-h-[70svh]">
           <section>
             <SectionHeader title="Tools" count={enabledCount} detail={`of ${TOTAL_TOOLS} enabled`} />
 
@@ -192,7 +193,7 @@ export function ToolsDialog({
               ))}
             </div>
           </section>
-        </div>
+        </ScrollArea>
       </DialogContent>
     </Dialog>
   );

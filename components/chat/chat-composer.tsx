@@ -6,6 +6,7 @@ import { ArrowUp, Loader2, Square } from "lucide-react";
 import { ModelPicker } from "@/components/chat/model-picker";
 import { ToolsDialog } from "@/components/chat/tools-dialog";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import { MAX_MESSAGE_CHARS, MESSAGE_COUNT_FROM } from "@/lib/ai/limits";
 import { cn } from "@/lib/utils";
@@ -83,23 +84,26 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
           className,
         )}
       >
-        <Textarea
-          ref={textareaRef}
-          value={draft}
-          onChange={(event) => onDraftChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-          placeholder={placeholder}
-          rows={hero ? 2 : 1}
-          className={cn(
-            "resize-none border-0 bg-transparent shadow-none focus-visible:ring-0",
-            hero ? "p-2 text-base" : "max-h-48 min-h-9 p-1.5",
-          )}
-        />
+        {/* A long draft scrolls here rather than in the textarea itself. */}
+        <ScrollArea viewportClassName="max-h-48">
+          <Textarea
+            ref={textareaRef}
+            value={draft}
+            onChange={(event) => onDraftChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+            placeholder={placeholder}
+            rows={hero ? 2 : 1}
+            className={cn(
+              "resize-none border-0 bg-transparent shadow-none focus-visible:ring-0",
+              hero ? "p-2 text-base" : "min-h-9 p-1.5",
+            )}
+          />
+        </ScrollArea>
 
         {draft.length >= MESSAGE_COUNT_FROM ? (
           <p

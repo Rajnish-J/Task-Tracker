@@ -5,6 +5,7 @@ import { ChevronDown } from "lucide-react";
 
 import type { ToolCallView } from "@/components/chat/types";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { formatToolSignature, toolMetaFor } from "@/lib/ai/tool-catalog";
 import { cn } from "@/lib/utils";
 
@@ -39,9 +40,11 @@ function Pane({
         </span>
         {trailing}
       </div>
-      <pre className="thin-scrollbar max-h-56 overflow-auto rounded-md bg-muted/50 px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
-        {children}
-      </pre>
+      <ScrollArea className="rounded-md bg-muted/50" viewportClassName="max-h-56">
+        <pre className="px-2.5 py-2 font-mono text-[11px] leading-relaxed wrap-anywhere whitespace-pre-wrap">
+          {children}
+        </pre>
+      </ScrollArea>
     </div>
   );
 }

@@ -14,6 +14,7 @@ import { ToolCallRow } from "@/components/chat/tool-call-row";
 import type { ChatMessageView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
 import { allowanceText, backupText, busyText, secondsLeft, replyPieces } from "@/lib/ai/client/messages";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
 
 // How close to the bottom the user must be for the view to keep following a
@@ -158,6 +159,16 @@ export function ChatPanel({
   // jump-to-latest pill can render off it.
   const stickToBottomRef = React.useRef(true);
   const [atBottom, setAtBottom] = React.useState(true);
+  const lastTopRef = React.useRef(0);
+
+  // Any move up lets go, however small. Waiting for it to pass the snap distance,
+  // or for its scroll event, lets the next word of a reply pull the view back.
+  const readPosition = React.useCallback((node: HTMLDivElement) => {
+    const left = node.scrollHeight - node.scrollTop - node.clientHeight;
+    const movedUp = node.scrollTop < lastTopRef.current - 1;
+    lastTopRef.current = node.scrollTop;
+    return left <= 1 || (!movedUp && (left < SNAP_TO_BOTTOM_PX || stickToBottomRef.current));
+  }, []);
 
   const scrollToBottom = React.useCallback(() => {
     const node = scrollRef.current;
@@ -169,23 +180,29 @@ export function ChatPanel({
 
   React.useEffect(() => {
     const node = scrollRef.current;
-    if (node && stickToBottomRef.current) node.scrollTop = node.scrollHeight;
-  }, [messages, isStreaming]);
+    if (!node || !stickToBottomRef.current) return;
+    // Moved up, but its scroll event has not arrived yet.
+    if (node.scrollTop < lastTopRef.current - 1 && !readPosition(node)) {
+      stickToBottomRef.current = false;
+      return;
+    }
+    node.scrollTop = node.scrollHeight;
+    lastTopRef.current = node.scrollTop;
+  }, [messages, isStreaming, readPosition]);
 
   const lastMessage = messages[messages.length - 1];
 
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      <div
-        ref={scrollRef}
-        onScroll={(event) => {
-          const node = event.currentTarget;
-          const stuck =
-            node.scrollHeight - node.scrollTop - node.clientHeight < SNAP_TO_BOTTOM_PX;
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportRef={scrollRef}
+        viewportClassName="px-4 py-4"
+        onViewportScroll={(event) => {
+          const stuck = readPosition(event.currentTarget);
           stickToBottomRef.current = stuck;
           setAtBottom(stuck);
         }}
-        className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4"
       >
         {isLoading ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
@@ -212,7 +229,7 @@ export function ChatPanel({
             ))}
           </div>
         )}
-      </div>
+      </ScrollArea>
 
       {/* Not repeated when the reply it belongs to already shows it. */}
       {error && !messages.some((message) => message.error === error) ? (

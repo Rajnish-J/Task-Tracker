@@ -14,6 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
@@ -90,7 +91,7 @@ export function ConversationList({
               New chat
             </Button>
           </div>
-          <div className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+          <ScrollArea className="min-h-0 flex-1" viewportClassName="px-2 pb-3">
             {items === null ? (
               <div className="flex justify-center py-6 text-muted-foreground">
                 <Loader2 className="size-4 animate-spin" />
@@ -127,7 +128,7 @@ export function ConversationList({
                 ))}
               </ul>
             )}
-          </div>
+          </ScrollArea>
         </SheetContent>
       </Sheet>
 
