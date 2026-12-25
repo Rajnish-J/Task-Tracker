@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { PanelLeftIcon } from "lucide-react";
 
 import { ChatHero } from "@/components/chat/chat-hero";
@@ -13,18 +13,14 @@ import { Button } from "@/components/ui/button";
 import { useChatPreferences } from "@/hooks/use-chat-preferences";
 import { cn } from "@/lib/utils";
 
-type ChatPageProps = {
-  // Present on /chat/[conversationId]; absent on /chat, which is a new chat.
-  conversationId?: string;
-  openHistory?: boolean;
-};
-
 // The /chat page: message panel (hero when empty | conversation panel),
 // with past conversations in a full-height drawer opened via the top-right button.
-export function ChatPage({ conversationId, openHistory = false }: ChatPageProps) {
+export function ChatPage() {
   const router = useRouter();
+  // Present on /chat/[conversationId]; absent on /chat, which is a new chat.
+  const { conversationId } = useParams<{ conversationId?: string }>();
   const [listRefreshKey, setListRefreshKey] = React.useState(0);
-  const [historyOpen, setHistoryOpen] = React.useState(openHistory);
+  const [historyOpen, setHistoryOpen] = React.useState(false);
   const chat = useChat({
     onConversationCreated: (id) => {
       setListRefreshKey((key) => key + 1);
@@ -37,21 +33,22 @@ export function ChatPage({ conversationId, openHistory = false }: ChatPageProps)
     },
   });
 
-  // Sync the route into the hook: load the conversation named by the URL, and
-  // clear back to a blank chat on /chat.
-  //
-  // The `chat.conversationId` guard is load-bearing. Sending the first message
-  // sets the id from the SSE `meta` frame and then replaces the URL, so without
-  // it this effect would fire mid-stream and refetch the conversation from the
-  // server, wiping the reply as it was still arriving.
-  const { loadConversation, reset, conversationId: activeId } = chat;
+  // Load the conversation the address names, and clear back to a blank chat on
+  // /chat. Runs only when the address changes: a new chat learns its id from the
+  // reply stream before the address does, and reacting to that would cancel the
+  // reply being streamed.
+  const { loadConversation, reset } = chat;
+  const activeIdRef = React.useRef(chat.conversationId);
+  React.useEffect(() => {
+    activeIdRef.current = chat.conversationId;
+  });
   React.useEffect(() => {
     if (conversationId) {
-      if (conversationId !== activeId) void loadConversation(conversationId);
-    } else if (activeId) {
+      if (conversationId !== activeIdRef.current) void loadConversation(conversationId);
+    } else if (activeIdRef.current) {
       reset();
     }
-  }, [conversationId, activeId, loadConversation, reset]);
+  }, [conversationId, loadConversation, reset]);
 
   // Model, tool switches and auto-select, persisted per browser and shared with
   // the floating widget.
@@ -107,8 +104,14 @@ export function ChatPage({ conversationId, openHistory = false }: ChatPageProps)
         refreshKey={listRefreshKey}
         // Navigate rather than swapping state directly — the URL is the source
         // of truth and the effect above does the loading.
-        onSelect={(id) => router.push(`/chat/${id}`)}
-        onNew={() => router.push("/chat")}
+        onSelect={(id) => {
+          setHistoryOpen(false);
+          router.push(`/chat/${id}`);
+        }}
+        onNew={() => {
+          setHistoryOpen(false);
+          router.push("/chat");
+        }}
         open={historyOpen}
         onOpenChange={setHistoryOpen}
       />

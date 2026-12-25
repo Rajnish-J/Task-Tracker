@@ -230,8 +230,13 @@ export function useChat(options: UseChatOptions = {}) {
     [conversationId, isStreaming, router, updateAssistant],
   );
 
+  // The load asked for last wins: switching chats twice must not let the slower
+  // answer replace the chosen one.
+  const loadRef = React.useRef<string | null>(null);
+
   const loadConversation = React.useCallback(async (id: string) => {
     abortRef.current?.abort();
+    loadRef.current = id;
     setIsLoading(true);
     setError(null);
     try {
@@ -240,14 +245,16 @@ export function useChat(options: UseChatOptions = {}) {
       // The replay route now rebuilds the full call shape — arguments, result
       // and real ok/error state — so it is used as-is.
       const payload = (await response.json()) as { messages: ChatMessageView[] };
+      if (loadRef.current !== id) return;
       setConversationId(id);
       setMessages(payload.messages);
     } catch (cause) {
+      if (loadRef.current !== id) return;
       const message = cause instanceof Error ? cause.message : "Could not load this conversation.";
       setError(message);
       toast.error(message);
     } finally {
-      setIsLoading(false);
+      if (loadRef.current === id) setIsLoading(false);
     }
   }, []);
 
@@ -260,6 +267,8 @@ export function useChat(options: UseChatOptions = {}) {
 
   const reset = React.useCallback(() => {
     abortRef.current?.abort();
+    loadRef.current = null;
+    setIsLoading(false);
     setMessages([]);
     setConversationId(null);
     setError(null);

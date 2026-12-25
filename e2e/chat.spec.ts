@@ -3,12 +3,34 @@ import { expect, test } from "@playwright/test";
 import { composer, createChat, openChat, replies, scripted, send, unique, userMessages } from "./helpers";
 
 test("the first message in a new chat gets its reply", async ({ page }) => {
-  test.fail(true, "CHAT-SEND-01 (#410)");
   const message = unique("first");
+  await page.goto("/dashboard");
   await page.goto("/chat");
+  // Records a flash of the start page or the loader, however brief.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      const sent = document.querySelector('[data-role="user"]');
+      if (sent) document.body.dataset.sent = "yes";
+      if (
+        document.body.dataset.sent &&
+        /Loading conversation…|Quick start with popular actions/.test(document.body.innerText)
+      ) {
+        document.body.dataset.flashed = "yes";
+      }
+    }).observe(document.body, { subtree: true, childList: true, characterData: true });
+  });
   await send(page, message);
   await expect(replies(page)).toContainText(`I received: ${message}`);
   await expect(page).toHaveURL(/\/chat\/.+/);
+  await expect(page.locator("body")).not.toHaveAttribute("data-flashed", "yes");
+
+  await page.reload();
+  await expect(userMessages(page)).toHaveText([message]);
+  await expect(replies(page)).toContainText(`I received: ${message}`);
+
+  // Back leaves the chat rather than returning to an empty one.
+  await page.goBack();
+  await expect(page).toHaveURL(/\/dashboard$/);
 });
 
 test("a follow-up is answered and survives a refresh", async ({ page, request }) => {
