@@ -148,6 +148,7 @@ export async function listTurns(conversationId: string) {
       status: chatTurns.status,
       errorCode: chatTurns.errorCode,
       model: chatTurns.model,
+      backupModel: chatTurns.backupModel,
     })
     .from(chatTurns)
     .where(eq(chatTurns.conversationId, conversationId));

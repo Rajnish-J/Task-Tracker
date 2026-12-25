@@ -2,7 +2,7 @@ import { Fragment, memo, useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import type { ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
-import { allowanceText, busyText, replyPieces, secondsLeft } from "@/lib/ai/client/messages";
+import { allowanceText, backupText, busyText, replyPieces, secondsLeft } from "@/lib/ai/client/messages";
 import { formatToolSignature, toolMetaFor } from "@/lib/ai/tool-catalog";
 import { useTheme } from "~/theme/theme";
 
@@ -128,6 +128,9 @@ export const Message = memo(function Message({ message, streaming, busy, onDecid
         ),
       )}
       {streaming ? <Progress key={message.waitingUntil ?? 0} until={message.waitingUntil} thinking={thinking} /> : null}
+      {message.answeredBy ? (
+        <Text style={{ color: colors.mutedForeground, fontFamily: font.regular, fontSize: 12 }}>{backupText(message.answeredBy)}</Text>
+      ) : null}
       {message.allowance ? (
         <Text style={{ color: colors.mutedForeground, fontFamily: font.regular, fontSize: 12 }}>{allowanceText(message.allowance)}</Text>
       ) : null}

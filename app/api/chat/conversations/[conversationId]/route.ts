@@ -93,6 +93,7 @@ export async function GET(req: Request, context: RouteContext) {
     status?: "running" | "stopped" | "failed";
     error?: string;
     turnId?: string;
+    answeredBy?: string;
   };
 
   // One assistant turn spans several stored rows (a tool-call row per step, the
@@ -184,7 +185,9 @@ export async function GET(req: Request, context: RouteContext) {
     if (message.role !== "user") delete message.turnId;
     if (!turn || (message.role === "user" && replied)) return;
     if (turn.status !== "done") message.status = turn.status;
-    if (turn.errorCode) message.error = errorMessage(turn.errorCode, providerForModel(turn.model));
+    const model = turn.backupModel ?? turn.model;
+    if (message.role !== "user" && turn.backupModel) message.answeredBy = turn.backupModel;
+    if (turn.errorCode) message.error = errorMessage(turn.errorCode, providerForModel(model));
   });
 
   return NextResponse.json({

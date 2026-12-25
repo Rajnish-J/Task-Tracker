@@ -2,6 +2,7 @@
 // browser, Next.js or React Native imports.
 import type { SseEvent } from "@/lib/ai/client/sse";
 import type { ApprovalView, ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
+import { modelMetaFor } from "@/lib/ai/model-catalog";
 import { ALL_TOOL_NAMES, MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
 import type { Preferences } from "@/lib/preferences";
 
@@ -75,6 +76,7 @@ export function replyPieces({ parts, text, toolCalls }: ChatMessageView): ReplyP
 // nothing returns the same object, so memoized bubbles do not repaint.
 export function applyEvent(message: ChatMessageView, { event, data }: SseEvent): ChatMessageView {
   if (event === "text") return appendText(message, String(data.delta ?? ""));
+  if (event === "model") return { ...message, answeredBy: String(data.model) };
   if (event === "allowance") {
     const { remaining, resetsAt } = data as { remaining: number; resetsAt: string };
     return { ...message, allowance: { remaining, resetsAt } };
@@ -135,6 +137,9 @@ export const secondsLeft = (until: number | undefined, now = Date.now()) =>
   until ? Math.max(0, Math.ceil((until - now) / 1000)) : 0;
 
 export const busyText = (seconds: number) => `The AI is busy, continuing in ${seconds} s`;
+
+export const backupText = (modelId: string) =>
+  `Answered by ${modelMetaFor(modelId)?.label ?? modelId}, the backup model`;
 
 export function allowanceText({ remaining, resetsAt }: { remaining: number; resetsAt: string }) {
   const at = new Date(resetsAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });

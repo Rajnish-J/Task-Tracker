@@ -70,3 +70,25 @@ test("giving up says what was and was not done", async ({ page, request }) => {
     `Done before it stopped: Create or edit project “${name}-one”. Anything else you asked for was not done.`,
   );
 });
+
+test("a limited model hands over to the backup, which says so", async ({ page, request }) => {
+  const name = unique("backup");
+  const chatId = await createChat(request, name);
+  await openChat(page, chatId, name);
+
+  await send(
+    page,
+    scripted("make one", [
+      { tool: "save_project", input: { name: `${name}-made` } },
+      { error: 429, retryAfter: 600, on: "openai/gpt-oss-120b", text: "Made it." },
+    ]),
+  );
+  const answered = page.getByText("Answered by Gemini 3.5 Flash-Lite, the backup model");
+  await expect(replies(page).last()).toContainText("Made it.");
+  await expect(answered).toBeVisible();
+
+  // It ran once, and the note is still there after a refresh.
+  expect((await toolCalls(request, chatId)).filter((call) => call.name === "save_project")).toHaveLength(1);
+  await page.reload();
+  await expect(answered).toBeVisible();
+});

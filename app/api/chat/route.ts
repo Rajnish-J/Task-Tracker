@@ -27,6 +27,7 @@ import {
 } from "@/lib/ai/approvals";
 import type { ApprovalView } from "@/lib/ai/chat-types";
 import {
+  backupFor,
   chatProviderOptions,
   getChatModel,
   isChatConfigured,
@@ -469,6 +470,7 @@ async function reply(req: Request, timing: ReplyTiming) {
       );
       let status: TurnEnd["status"] = "failed";
       let errorCode: string | null = null;
+      let answeredBy: string | null = null;
       try {
         sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
         timing.mark("firstEvent");
@@ -479,9 +481,12 @@ async function reply(req: Request, timing: ReplyTiming) {
         let newStep = false;
 
         const model = resilientModel(getChatModel(body.model), {
-          backup: null,
+          backup: backupFor(modelId),
           onWaiting: (seconds) => sse(controller, "waiting", { seconds }),
-          onSwitch: () => {},
+          onSwitch: (id) => {
+            answeredBy = id;
+            sse(controller, "model", { model: id });
+          },
         });
         const result = streamText({
           model,
@@ -588,7 +593,7 @@ async function reply(req: Request, timing: ReplyTiming) {
       } catch (error) {
         status = abort.signal.aborted ? "stopped" : "failed";
         if (status === "failed") {
-          errorCode = streamErrorCode(error, provider);
+          errorCode = streamErrorCode(error, providerForModel(answeredBy ?? modelId));
           console.error("Chat stream failed:", error);
         }
         // A running action finishes first, so that it is saved with the rest.
@@ -596,17 +601,17 @@ async function reply(req: Request, timing: ReplyTiming) {
         await recorder.interrupt().catch((cause) => console.error("Could not save the reply:", cause));
         if (errorCode) {
           const busy = errorCode === "rate_limit" || errorCode === "overloaded";
-          const message = errorMessage(errorCode, provider);
+          const message = errorMessage(errorCode, providerForModel(answeredBy ?? modelId));
           sse(controller, "error", {
             message: busy ? `${message} ${doneSummary(toolRuntime.calls)}` : message,
           });
         }
         sse(controller, "done", { mutated: toolRuntime.didMutate(), status });
       } finally {
-        await finishTurn(turnId, { status, errorCode, ...recorder.usage }).catch((cause) =>
+        await finishTurn(turnId, { status, errorCode, backupModel: answeredBy, ...recorder.usage }).catch((cause) =>
           console.error("Could not close the chat turn:", cause),
         );
-        console.log(timing.line({ turnId, model: modelId, status }));
+        console.log(timing.line({ turnId, model: answeredBy ?? modelId, status }));
         stopWatch.end();
         finished();
         try {
