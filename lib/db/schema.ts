@@ -552,7 +552,11 @@ export const chatTurns = pgTable(
     // A code (lib/ai/stream-error.ts), never the provider's message.
     errorCode: text("errorCode"),
     inputTokens: integer("inputTokens"),
+    // The part of the input the provider had already seen (and charges less for).
+    cachedInputTokens: integer("cachedInputTokens"),
     outputTokens: integer("outputTokens"),
+    // Set when the backup model took over part way (CHAT-LIMIT-05).
+    backupModel: text("backupModel"),
     stopRequestedAt: timestamp("stopRequestedAt", { mode: "date" }),
     startedAt: timestamp("startedAt", { mode: "date" }).notNull().defaultNow(),
     endedAt: timestamp("endedAt", { mode: "date" }),

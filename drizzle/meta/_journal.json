@@ -141,6 +141,13 @@
       "when": 1798212392141,
       "tag": "0019_chat_approval",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798216603324,
+      "tag": "0020_chat_usage",
+      "breakpoints": true
     }
   ]
 }

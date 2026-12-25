@@ -111,7 +111,9 @@ export type TurnEnd = {
   status: "done" | "stopped" | "failed";
   errorCode?: string | null;
   inputTokens?: number;
+  cachedInputTokens?: number;
   outputTokens?: number;
+  backupModel?: string | null;
 };
 
 export async function finishTurn(turnId: string, end: TurnEnd) {

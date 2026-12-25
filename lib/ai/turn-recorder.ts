@@ -12,7 +12,11 @@ export type SaveMessages = (messages: NewMessage[]) => Promise<unknown>;
 type FinishedStep = {
   stepNumber: number;
   response: { messages: readonly { role: string; content: ModelMessage["content"] }[] };
-  usage?: { inputTokens?: number; outputTokens?: number };
+  usage?: {
+    inputTokens?: number;
+    inputTokenDetails?: { cacheReadTokens?: number };
+    outputTokens?: number;
+  };
 };
 
 export function createTurnRecorder(save: SaveMessages, calls: ReadonlyMap<string, ToolCallRecord>) {
@@ -20,7 +24,7 @@ export function createTurnRecorder(save: SaveMessages, calls: ReadonlyMap<string
   const savedCalls = new Set<string>();
   // Streamed text by step, for the steps that never finish.
   const streamed: string[] = [];
-  const usage = { inputTokens: 0, outputTokens: 0 };
+  const usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
   let reading = 0;
   let closed = false;
   // One write at a time, so the messages keep their order.
@@ -63,6 +67,7 @@ export function createTurnRecorder(save: SaveMessages, calls: ReadonlyMap<string
     if (closed || savedSteps.has(step.stepNumber)) return queue;
     savedSteps.add(step.stepNumber);
     usage.inputTokens += step.usage?.inputTokens ?? 0;
+    usage.cachedInputTokens += step.usage?.inputTokenDetails?.cacheReadTokens ?? 0;
     usage.outputTokens += step.usage?.outputTokens ?? 0;
     const messages = step.response.messages.map((message) => {
       if (Array.isArray(message.content)) {
