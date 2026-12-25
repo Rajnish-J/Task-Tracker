@@ -99,8 +99,6 @@ test("an AI error is explained", async ({ page, request }) => {
   await expect(composer(page)).toHaveValue(/^limit /);
 });
 
-// Open bugs. Each is unmarked by the sub-issue that fixes it.
-
 test("nothing can be sent while a chat is loading", async ({ page, request }) => {
   const first = unique("seed");
   const id = await createChat(request, first);
@@ -166,8 +164,24 @@ test("offline and over-long messages stay in the box", async ({ page }) => {
 });
 
 test("a missing chat says so", async ({ page }) => {
-  test.fail(true, "CHAT-SEND-05 (#414)");
   await page.goto("/chat/does-not-exist");
   await expect(page.getByRole("heading", { name: "Chat not found" })).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveCount(0);
+  await page.getByRole("button", { name: "New chat", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ask anything" })).toBeVisible();
+});
+
+test("a chat that fails to load can be retried", async ({ page, request }) => {
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  let down = true;
+  await page.route(`**/api/chat/conversations/${id}`, (route) =>
+    down ? route.fulfill({ status: 500, json: {} }) : route.continue(),
+  );
+  await page.goto(`/chat/${id}`);
+  await expect(page.getByRole("heading", { name: "Could not load this chat" })).toBeVisible();
+  await expect(page.getByRole("textbox")).toHaveCount(0);
+  down = false;
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(userMessages(page)).toHaveText([first]);
 });

@@ -39,6 +39,8 @@ export function useChat(options: UseChatOptions = {}) {
   const [isStreaming, setIsStreaming] = React.useState(false);
   const [isLoading, setIsLoading] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  // Why the chat that was asked for is not on screen.
+  const [loadError, setLoadError] = React.useState<"not-found" | "failed" | null>(null);
   // The composer's text. It lives here because the composer is remounted when
   // the start screen gives way to the conversation, and a failed send must still
   // have it.
@@ -282,20 +284,25 @@ export function useChat(options: UseChatOptions = {}) {
     if (chatIdRef.current && chatIdRef.current !== id) setDraft("");
     setIsLoading(true);
     setError(null);
+    setLoadError(null);
     try {
       const response = await fetch(`/api/chat/conversations/${id}`);
-      if (!response.ok) throw new Error("Could not load this conversation.");
+      if (response.status === 404) {
+        if (loadRef.current === id) setLoadError("not-found");
+        return;
+      }
+      if (!response.ok) throw new Error();
       // The replay route now rebuilds the full call shape — arguments, result
       // and real ok/error state — so it is used as-is.
       const payload = (await response.json()) as { messages: ChatMessageView[] };
       if (loadRef.current !== id) return;
       setConversationId(id);
       setMessages(payload.messages);
-    } catch (cause) {
+    } catch {
       if (loadRef.current !== id) return;
-      const message = cause instanceof Error ? cause.message : "Could not load this conversation.";
-      setError(message);
-      toast.error(message);
+      setLoadError("failed");
+      // The widget has no screen of its own for this, so it shows the line.
+      setError("Could not load this conversation.");
     } finally {
       if (loadRef.current === id) setIsLoading(false);
     }
@@ -316,6 +323,7 @@ export function useChat(options: UseChatOptions = {}) {
     setMessages([]);
     setConversationId(null);
     setError(null);
+    setLoadError(null);
     setIsStreaming(false);
   }, []);
 
@@ -327,6 +335,7 @@ export function useChat(options: UseChatOptions = {}) {
     isStreaming,
     isLoading,
     error,
+    loadError,
     send,
     stop,
     loadConversation,

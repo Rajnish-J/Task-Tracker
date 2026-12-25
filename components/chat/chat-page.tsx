@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { PanelLeftIcon } from "lucide-react";
 
 import { ChatHero } from "@/components/chat/chat-hero";
+import { ChatLoadError } from "@/components/chat/chat-load-error";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { ConversationList } from "@/components/chat/conversation-list";
 import { useChat } from "@/components/chat/use-chat";
@@ -80,6 +81,12 @@ export function ChatPage() {
   const showHero =
     !conversationId && chat.messages.length === 0 && !chat.isLoading && !chat.conversationId;
 
+  // Only for the chat in the address, and only while it is not on screen.
+  const loadError =
+    conversationId && conversationId !== chat.conversationId && !chat.isLoading
+      ? chat.loadError
+      : null;
+
   return (
     // overflow-hidden here matches every sibling page (dashboard-shell,
     // settings-view, project-board-view, …): a flex item's default
@@ -120,7 +127,14 @@ export function ChatPage() {
         open={historyOpen}
         onOpenChange={setHistoryOpen}
       />
-      {showHero ? (
+      {loadError && conversationId ? (
+        <ChatLoadError
+          kind={loadError}
+          onRetry={() => void loadConversation(conversationId)}
+          onNewChat={() => router.push("/chat")}
+          onAllChats={() => router.push("/chats")}
+        />
+      ) : showHero ? (
         <ChatHero onSubmit={send} {...composerSettings} />
       ) : (
         <ChatPanel
