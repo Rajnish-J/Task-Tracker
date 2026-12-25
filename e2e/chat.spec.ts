@@ -401,10 +401,20 @@ test("the sidebar is right after Stop", async ({ page, request, isMobile }) => {
     ]),
   );
   await expect(replies(page).last()).toContainText("create_section");
+  // Stop is held back, so the reply cannot end. The sidebar must not wait for it.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route("**/api/chat/turns/*/stop", async (route) => {
+    await held;
+    await route.continue();
+  });
   await page.getByRole("button", { name: "Stop generating" }).click();
   await expect(page.locator('[data-slot="sidebar"]').getByText(section)).toBeVisible({
-    timeout: 5_000,
+    timeout: 15_000,
   });
+  // Let Stop through, and leave no reply running behind the test.
+  release();
+  await expect(page.getByRole("button", { name: "Stop generating" })).toHaveCount(0);
 });
 
 test("the full page finds a widget chat that got its address on the way", async ({ page }) => {

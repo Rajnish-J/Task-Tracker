@@ -4,6 +4,7 @@ import type { ChatMessageView } from "@/components/chat/types";
 import {
   applyEvent,
   changedData,
+  countChanges,
   CONNECTION_LOST,
   markInterrupted,
   newTurnId,
@@ -89,7 +90,8 @@ export class ChatSession {
   private abort: AbortController | null = null;
   // The reply being written. known: the server has its turn, so it can be asked
   // to stop. Stop pressed before then is passed on as soon as it is.
-  private turn: { id: string; known: boolean; stopping: boolean } | null = null;
+  // shown: how many of its changes the pages behind the chat were refreshed for.
+  private turn: { id: string; known: boolean; stopping: boolean; shown: number } | null = null;
   private loads = 0;
   private disposed = false;
   // The message whose stream broke off, or that may not have arrived at all.
@@ -147,7 +149,7 @@ export class ChatSession {
     // message, so it keeps its id and cannot run twice.
     const reused = retryId ?? (this.lost?.text === trimmed ? this.lost.turnId : undefined);
     this.lost = null;
-    const turn = { id: reused ?? newTurnId(), known: false, stopping: false };
+    const turn = { id: reused ?? newTurnId(), known: false, stopping: false, shown: 0 };
     this.turn = turn;
     const controller = new AbortController();
     this.abort = controller;
@@ -243,11 +245,10 @@ export class ChatSession {
         toast.error(message);
       }
     } finally {
-      // Once per reply, however it ended. Server actions already revalidated;
-      // this re-renders the boards and sidebar behind the chat.
-      if (mutated || changedData(this.state.messages.find((message) => message.id === replyId))) {
-        this.store.refresh();
-      }
+      // However the reply ended. Server actions already revalidated; this
+      // re-renders the boards and sidebar behind the chat.
+      const changes = countChanges(this.state.messages.find((message) => message.id === replyId));
+      this.showChanges(turn, changes || (mutated ? 1 : 0));
       // A stream that ends without saying it is done was cut off.
       if (accepted && !ended && !controller.signal.aborted) {
         this.lost = { turnId: turn.id, text: trimmed, options };
@@ -337,7 +338,7 @@ export class ChatSession {
   // A reply this tab is not streaming (the page was closed, or another tab sent
   // it): show each step as it is saved, until it ends.
   private async watch(chatId: string, turnId: string) {
-    const turn = { id: turnId, known: true, stopping: false };
+    const turn = { id: turnId, known: true, stopping: false, shown: 0 };
     this.turn = turn;
     this.set({ isStreaming: true });
     while (this.turn === turn && !this.disposed) {
@@ -351,7 +352,7 @@ export class ChatSession {
       if (payload.activeTurnId !== turnId) break;
     }
     this.set({ isStreaming: false });
-    if (changedData(this.state.messages.at(-1))) this.store.refresh();
+    this.showChanges(turn, countChanges(this.state.messages.at(-1)));
   }
 
   // Asks the server to stop. The stream stays open until it has, so the screen
@@ -360,11 +361,21 @@ export class ChatSession {
     const turn = this.turn;
     if (!turn) return;
     turn.stopping = true;
+    // What has already worked is shown now, not after the server has wound the
+    // reply up. An action still running is picked up when it ends.
+    this.showChanges(turn, countChanges(this.state.messages.at(-1)));
     if (!turn.known) return;
     void requestStop(turn.id).then((asked) => {
       if (!asked) toast.error("Could not stop the reply. Check your connection and try again.");
     });
   };
+
+  // Refreshes only for changes not yet shown, so most replies refresh once.
+  private showChanges(turn: { shown: number }, changes: number) {
+    if (changes <= turn.shown) return;
+    turn.shown = changes;
+    this.store.refresh();
+  }
 
   // Stops reading, on sign-out. The server finishes the reply regardless.
   dispose() {
