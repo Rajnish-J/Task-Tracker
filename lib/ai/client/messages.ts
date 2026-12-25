@@ -75,11 +75,18 @@ export function replyPieces({ parts, text, toolCalls }: ChatMessageView): ReplyP
 // nothing returns the same object, so memoized bubbles do not repaint.
 export function applyEvent(message: ChatMessageView, { event, data }: SseEvent): ChatMessageView {
   if (event === "text") return appendText(message, String(data.delta ?? ""));
+  if (event === "waiting") {
+    return { ...message, waitingUntil: Date.now() + Number(data.seconds ?? 0) * 1000 };
+  }
   if (event === "error") {
-    return { ...message, status: "failed", error: String(data.message ?? "Something went wrong.") };
+    const error = String(data.message ?? "Something went wrong.");
+    return { ...message, status: "failed", error, waitingUntil: undefined };
   }
   if (event === "done") {
-    return data.status === "stopped" ? { ...message, status: "stopped" } : message;
+    const ended: ChatMessageView = message.waitingUntil
+      ? { ...message, waitingUntil: undefined }
+      : message;
+    return data.status === "stopped" ? { ...ended, status: "stopped" } : ended;
   }
   if (event !== "tool") return message;
   if (data.state === "start") {
@@ -118,6 +125,12 @@ export function applyEvent(message: ChatMessageView, { event, data }: SseEvent):
     ),
   };
 }
+
+// Seconds left of a wait for a busy AI; 0 once it is over.
+export const secondsLeft = (until: number | undefined, now = Date.now()) =>
+  until ? Math.max(0, Math.ceil((until - now) / 1000)) : 0;
+
+export const busyText = (seconds: number) => `The AI is busy, continuing in ${seconds} s`;
 
 export const CONNECTION_LOST = "Connection lost";
 

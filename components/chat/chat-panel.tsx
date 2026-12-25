@@ -13,12 +13,30 @@ import { Markdown } from "@/components/chat/markdown";
 import { ToolCallRow } from "@/components/chat/tool-call-row";
 import type { ChatMessageView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
-import { replyPieces } from "@/lib/ai/client/messages";
+import { busyText, secondsLeft, replyPieces } from "@/lib/ai/client/messages";
 import { cn } from "@/lib/utils";
 
 // How close to the bottom the user must be for the view to keep following a
 // streaming reply.
 const SNAP_TO_BOTTOM_PX = 80;
+
+// Counts down a wait for a busy AI, then goes back to "Thinking…".
+function Progress({ until, thinking }: { until?: number; thinking: boolean }) {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!until) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [until]);
+
+  const seconds = secondsLeft(until, now);
+  if (!seconds && !thinking) return null;
+  return (
+    <p role="status" className="animate-pulse px-1.5 pt-1 text-sm text-muted-foreground">
+      {seconds ? busyText(seconds) : "Thinking…"}
+    </p>
+  );
+}
 
 // Memoized: a paced stream re-renders on every word, and updateAssistant keeps
 // object identity for untouched messages, so only the streaming bubble repaints.
@@ -79,11 +97,9 @@ const MessageBubble = React.memo(function MessageBubble({
             </div>
           ),
         )}
-        {thinking ? (
-          // The model reasons for a second or two before the first token; an
-          // empty bubble with a caret reads as frozen.
-          <p className="animate-pulse px-1.5 pt-1 text-sm text-muted-foreground">Thinking…</p>
-        ) : null}
+        {/* The model reasons for a second or two before the first token; an
+            empty bubble with a caret reads as frozen. */}
+        {streaming ? <Progress key={message.waitingUntil ?? 0} until={message.waitingUntil} thinking={thinking} /> : null}
         {message.error ? (
           <p className="px-1.5 text-xs text-destructive">{message.error}</p>
         ) : message.status === "stopped" ? (

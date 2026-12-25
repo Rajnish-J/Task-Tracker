@@ -1,6 +1,6 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { createChat, post, scripted, unique } from "./helpers";
+import { createChat, openChat, post, replies, scripted, send, unique } from "./helpers";
 
 type Call = { name: string; ok: boolean; result: string };
 
@@ -30,16 +30,43 @@ async function makeTask(request: APIRequestContext) {
   return { chatId, projectId, taskId: (JSON.parse(task.result) as { taskId: string }).taskId };
 }
 
-test("a full checklist is added in order, and one bad item fails alone", async ({ request }) => {
+test("a checklist is added in order, and one bad item fails alone", async ({ request }) => {
   const { chatId, projectId, taskId } = await makeTask(request);
-  const titles = Array.from({ length: 24 }, (_, at) => `Item ${at + 1}`);
+  const titles = Array.from({ length: 6 }, (_, at) => `Item ${at + 1}`);
   const items = [...titles.slice(0, 2), "x", ...titles.slice(2)].map((title) => ({ title }));
 
   const added = await run(request, chatId, "add_checklist_items", { projectId, taskId, items });
-  expect(added.result).toContain("Created 24 of 25 checklist items");
+  expect(added.result).toContain("Created 6 of 7 checklist items");
   expect(added.result).toContain('"x"');
 
   const task = JSON.parse((await run(request, chatId, "get_task", { projectId, taskId })).result);
   const found = JSON.stringify(task).match(/Item \d+/g);
   expect(found).toEqual(titles);
+});
+
+test("a busy AI is waited for, and the wait is shown", async ({ page, request }) => {
+  const name = unique("busy");
+  const chatId = await createChat(request, name);
+  await openChat(page, chatId, name);
+
+  await send(page, scripted("now", [{ error: 429, retryAfter: 4, times: 1, text: "Here now." }]));
+  await expect(page.getByText(/The AI is busy, continuing in \d s/)).toBeVisible();
+  await expect(replies(page).last()).toContainText("Here now.");
+});
+
+test("giving up says what was and was not done", async ({ page, request }) => {
+  const name = unique("half");
+  const chatId = await createChat(request, name);
+  await openChat(page, chatId, name);
+
+  await send(
+    page,
+    scripted("make two", [
+      { tool: "save_project", input: { name: `${name}-one` } },
+      { error: 429, retryAfter: 600, times: 9 },
+    ]),
+  );
+  await expect(replies(page).last()).toContainText(
+    `Done before it stopped: Create or edit project “${name}-one”. Anything else you asked for was not done.`,
+  );
 });

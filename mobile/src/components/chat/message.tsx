@@ -1,8 +1,8 @@
-import { Fragment, memo, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import type { ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
-import { replyPieces } from "@/lib/ai/client/messages";
+import { busyText, replyPieces, secondsLeft } from "@/lib/ai/client/messages";
 import { formatToolSignature, toolMetaFor } from "@/lib/ai/tool-catalog";
 import { useTheme } from "~/theme/theme";
 
@@ -72,6 +72,25 @@ function ToolCall({ call }: { call: ToolCallView }) {
   );
 }
 
+// Counts down a wait for a busy AI, then goes back to "Thinking…".
+function Progress({ until, thinking }: { until?: number; thinking: boolean }) {
+  const { colors, font } = useTheme();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!until) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [until]);
+
+  const seconds = secondsLeft(until, now);
+  if (!seconds && !thinking) return null;
+  return (
+    <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground, fontFamily: font.regular }}>
+      {seconds ? busyText(seconds) : "Thinking…"}
+    </Text>
+  );
+}
+
 // Memoized: only the reply being streamed changes.
 export const Message = memo(function Message({ message, streaming, busy, onDecide }: {
   message: ChatMessageView;
@@ -108,7 +127,7 @@ export const Message = memo(function Message({ message, streaming, busy, onDecid
           <Markdown key={`text-${index}`} text={piece.text} />
         ),
       )}
-      {thinking ? <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>Thinking…</Text> : null}
+      {streaming ? <Progress key={message.waitingUntil ?? 0} until={message.waitingUntil} thinking={thinking} /> : null}
       {note}
     </View>
   );

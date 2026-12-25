@@ -46,6 +46,8 @@ export type ChatMessageView = {
   // nothing came back.
   status?: "running" | "stopped" | "failed";
   error?: string;
+  // While the reply waits for a busy AI: when it tries again.
+  waitingUntil?: number;
 };
 
 export type ConversationSummary = {

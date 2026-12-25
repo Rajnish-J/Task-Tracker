@@ -42,6 +42,8 @@ import {
 } from "@/lib/ai/history";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
+import { doneSummary } from "@/lib/ai/done-summary";
+import { resilientModel } from "@/lib/ai/resilient-model";
 import { createReplyTiming, type ReplyTiming } from "@/lib/ai/reply-timing";
 import { errorMessage, streamErrorCode } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
@@ -446,8 +448,6 @@ async function reply(req: Request, timing: ReplyTiming) {
   const canAct = Object.keys(toolRuntime.tools).length > 0;
   const system = buildSystemPrompt(canAct);
   const messages = withContext(history, contextBlock(snapshot, body.timeZone));
-  const model = getChatModel(body.model);
-
   const stream = new ReadableStream({
     async start(controller) {
       const recorder = createTurnRecorder(
@@ -464,8 +464,15 @@ async function reply(req: Request, timing: ReplyTiming) {
         let wrote = false;
         let newStep = false;
 
+        const model = resilientModel(getChatModel(body.model), {
+          backup: null,
+          onWaiting: (seconds) => sse(controller, "waiting", { seconds }),
+          onSwitch: () => {},
+        });
         const result = streamText({
           model,
+          // Retries are ours (lib/ai/resilient-model.ts), so they can be shown.
+          maxRetries: 0,
           system,
           messages,
           tools: canAct ? toolRuntime.tools : undefined,
@@ -573,7 +580,13 @@ async function reply(req: Request, timing: ReplyTiming) {
         // A running action finishes first, so that it is saved with the rest.
         await toolRuntime.settled();
         await recorder.interrupt().catch((cause) => console.error("Could not save the reply:", cause));
-        if (errorCode) sse(controller, "error", { message: errorMessage(errorCode, provider) });
+        if (errorCode) {
+          const busy = errorCode === "rate_limit" || errorCode === "overloaded";
+          const message = errorMessage(errorCode, provider);
+          sse(controller, "error", {
+            message: busy ? `${message} ${doneSummary(toolRuntime.calls)}` : message,
+          });
+        }
         sse(controller, "done", { mutated: toolRuntime.didMutate(), status });
       } finally {
         await finishTurn(turnId, { status, errorCode, ...recorder.usage }).catch((cause) =>

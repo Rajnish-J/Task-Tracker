@@ -437,13 +437,14 @@ test("the full page finds a widget chat that got its address on the way", async 
   await page.getByRole("button", { name: "Open assistant chat" }).click();
   // The page is slow to arrive, so the chat has its id by the time it does.
   await page.route((url) => url.pathname === "/chat", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 8_000));
+    // Only the page itself. Server actions post to the same address, and holding
+    // those back one after another keeps the navigation from ever finishing.
+    if (route.request().method() === "GET") await new Promise((resolve) => setTimeout(resolve, 8_000));
     await route.continue();
   });
   await send(page, message);
   await page.getByLabel("Open full chat page").click();
-  // The delayed page can be fetched twice, when the chat list refreshes on the way.
-  await expect(page).toHaveURL(/\/chat\/.+/, { timeout: 45_000 });
+  await expect(page).toHaveURL(/\/chat\/.+/);
   await expect(userMessages(page)).toContainText([message]);
   await expect(replies(page).last()).toContainText(`I received: ${message}`);
 });
