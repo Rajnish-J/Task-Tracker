@@ -27,6 +27,8 @@ export function chatRequest(
     message,
     enabledTools: off.size ? ALL_TOOL_NAMES.filter((name) => !off.has(name)) : undefined,
     model: chat.model,
+    // This client can show a Delete button.
+    approvals: true,
     timeZone: localTimeZone(),
     turnId,
   };
@@ -143,6 +145,17 @@ export const countChanges = (message: ChatMessageView | undefined) =>
       // A held delete has changed nothing until it is approved.
       (!call.approval || call.approval.status === "approved"),
   ).length ?? 0;
+
+// Still waiting for an answer, and in time to give one.
+export const isOpen = (approval: ApprovalView, now = Date.now()) =>
+  approval.status === "pending" && !(Date.parse(approval.expiresAt) <= now);
+
+export function approvalOutcome(approval: ApprovalView) {
+  if (approval.status === "approved") return "Deleted";
+  if (approval.status === "cancelled") return "Cancelled — nothing was deleted";
+  if (approval.status === "failed") return "Could not be deleted";
+  return "Expired — ask again to delete it";
+}
 
 // Puts an approval's new state on whichever reply asked for it.
 export function applyApproval(messages: ChatMessageView[], approval: ApprovalView) {

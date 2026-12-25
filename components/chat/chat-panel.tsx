@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ArrowDown, CircleAlert, Loader2, Sparkles } from "lucide-react";
 
+import { ApprovalCard, type Decide } from "@/components/chat/approval-card";
 import {
   ChatComposer,
   type ChatComposerHandle,
@@ -24,9 +25,14 @@ const SNAP_TO_BOTTOM_PX = 80;
 const MessageBubble = React.memo(function MessageBubble({
   message,
   streaming,
+  busy,
+  onDecide,
 }: {
   message: ChatMessageView;
   streaming: boolean;
+  // Some reply in this chat is being written.
+  busy: boolean;
+  onDecide: Decide;
 }) {
   if (message.role === "user") {
     return (
@@ -58,7 +64,12 @@ const MessageBubble = React.memo(function MessageBubble({
       <div className="min-w-0 flex-1 space-y-1">
         {pieces.map((piece, index) =>
           piece.type === "tool" ? (
-            <ToolCallRow key={piece.call.id} call={piece.call} />
+            <React.Fragment key={piece.call.id}>
+              <ToolCallRow call={piece.call} />
+              {piece.call.approval ? (
+                <ApprovalCard approval={piece.call.approval} disabled={busy} onDecide={onDecide} />
+              ) : null}
+            </React.Fragment>
           ) : (
             <div key={`text-${index}`} className="px-1.5 pt-1 text-sm leading-relaxed">
               <Markdown text={piece.text} />
@@ -92,6 +103,7 @@ type ChatPanelProps = ComposerSettings & {
   onStop?: () => void;
   // Given while a message that lost its connection can be retried.
   onRetry?: () => void;
+  onDecide: Decide;
   placeholder?: string;
   emptyState?: React.ReactNode;
   // Lets the caller prefill the composer — used by the widget's quick-start
@@ -110,6 +122,7 @@ export function ChatPanel({
   onSend,
   onStop,
   onRetry,
+  onDecide,
   placeholder = "Ask about your workspace…",
   emptyState,
   composerRef,
@@ -170,6 +183,9 @@ export function ChatPanel({
                 key={message.id}
                 message={message}
                 streaming={isStreaming && message === lastMessage && message.role === "assistant"}
+                // Only replies with a card repaint when a reply starts or ends.
+                busy={isStreaming && message.toolCalls.some((call) => call.approval)}
+                onDecide={onDecide}
               />
             ))}
           </div>

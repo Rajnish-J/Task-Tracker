@@ -150,6 +150,7 @@ export function ChatPage() {
           error={elsewhere ? null : chat.error}
           onSend={send}
           onStop={chat.stop}
+          onDecide={chat.decide}
           onRetry={chat.canRetry ? () => void chat.retry() : undefined}
           {...composerSettings}
         />

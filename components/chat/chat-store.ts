@@ -1,9 +1,11 @@
 import { toast } from "sonner";
 
 import type { ChatMessageView } from "@/components/chat/types";
+import type { ApprovalView } from "@/lib/ai/chat-types";
 import {
   applyEvent,
   changedData,
+  applyApproval,
   countChanges,
   localTimeZone,
   CONNECTION_LOST,
@@ -169,6 +171,10 @@ export class ChatSession {
     const handle = (event: SseEvent) => {
       const { data } = event;
       switch (event.event) {
+        // A typed "yes" or "no" answered a card further up.
+        case "approval":
+          this.setMessages((current) => applyApproval(current, data as unknown as ApprovalView));
+          return;
         case "meta": {
           turn.known = true;
           if (turn.stopping) void requestStop(turn.id);
@@ -212,6 +218,7 @@ export class ChatSession {
           enabledTools: options.enabledTools,
           model: options.model,
           timeZone: localTimeZone(),
+          approvals: true,
           turnId: turn.id,
         }),
         signal: controller.signal,
@@ -376,6 +383,34 @@ export class ChatSession {
     turn.shown = changes;
     this.store.refresh();
   }
+
+  // The Delete and Cancel buttons.
+  decide = async (approval: ApprovalView, decision: "approve" | "cancel") => {
+    const chatId = this.state.conversationId;
+    const response = await fetch(`/api/chat/approvals/${approval.id}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ decision }),
+    }).catch(() => null);
+    const payload = await response?.json().catch(() => null);
+
+    if (response?.ok && payload) {
+      this.setMessages((current) => [
+        ...applyApproval(current, payload.approval),
+        { id: payload.message.id, role: "assistant", text: payload.message.text, toolCalls: [] },
+      ]);
+      if (payload.approval.status === "approved") this.store.refresh();
+      return;
+    }
+
+    toast.error(payload?.error ?? "Could not reach the server. Nothing was deleted.");
+    // Answered in another tab, or expired: show what the server has.
+    if (response?.status !== 409 || !chatId || this.state.isStreaming) return;
+    const saved: SavedChat | null = await fetch(`/api/chat/conversations/${chatId}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .catch(() => null);
+    if (saved && !this.state.isStreaming) this.set({ messages: withPlaceholder(saved) });
+  };
 
   // Stops reading, on sign-out. The server finishes the reply regardless.
   dispose() {
