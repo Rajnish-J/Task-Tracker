@@ -42,6 +42,7 @@ import {
 } from "@/lib/ai/history";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
+import { createReplyTiming, type ReplyTiming } from "@/lib/ai/reply-timing";
 import { errorMessage, streamErrorCode } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { watchStop } from "@/lib/ai/stop-watch";
@@ -63,6 +64,7 @@ import {
 } from "@/lib/ai/turn-store";
 import { db } from "@/lib/db";
 import { chatMessages, conversations } from "@/lib/db/schema";
+import { countTrips } from "@/lib/db/trips";
 
 // Node runtime is required: the Neon driver needs ws for transactions, and the
 // agentic loop can stream for a while.
@@ -220,6 +222,7 @@ async function answerApprovals(
   model: string,
   waiting: ApprovalView[],
   decision: Decision,
+  timing: ReplyTiming,
   end: () => void,
 ) {
   const outcomes: NonNullable<Awaited<ReturnType<typeof decideApproval>>>[] = [];
@@ -234,6 +237,7 @@ async function answerApprovals(
       "That request has expired. Ask again to delete it.";
     await saveMessage(uid, conversationId, turnId, "assistant", [{ type: "text", text: reply }], reply);
     await finishTurn(turnId, { status: "done" });
+    console.log(timing.line({ turnId, model, status: "done" }));
 
     const stream = new ReadableStream({
       start(controller) {
@@ -253,8 +257,13 @@ async function answerApprovals(
   }
 }
 
-export async function POST(req: Request) {
+export function POST(req: Request) {
+  return countTrips((trips) => reply(req, createReplyTiming(trips)));
+}
+
+async function reply(req: Request, timing: ReplyTiming) {
   const session = await getScopedSession(req.headers);
+  timing.mark("auth");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -379,9 +388,10 @@ export async function POST(req: Request) {
     await finishTurn(turnId, { status: "failed", errorCode: "unknown" });
     throw error;
   });
+  timing.mark("load");
 
   if (answering) {
-    return answerApprovals(uid, convId, turnId, modelId, waiting, answer, () => {
+    return answerApprovals(uid, convId, turnId, modelId, waiting, answer, timing, () => {
       stopWatch.end();
       finished();
     });
@@ -427,6 +437,7 @@ export async function POST(req: Request) {
       let errorCode: string | null = null;
       try {
         sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
+        timing.mark("firstEvent");
         // Text from a later step starts a new paragraph. Put in the stream so
         // that installed apps, which only append, show it too.
         let wrote = false;
@@ -465,6 +476,7 @@ export async function POST(req: Request) {
           switch (part.type) {
             case "text-delta":
               recorder.text(part.text);
+              timing.mark("firstWord");
               sse(controller, "text", { delta: wrote && newStep ? `\n\n${part.text}` : part.text });
               wrote = true;
               newStep = false;
@@ -491,6 +503,7 @@ export async function POST(req: Request) {
               const raw =
                 record?.result ?? (part.type === "tool-error" ? String(part.error) : "");
               const result = raw.slice(0, MAX_TOOL_RESULT_UI_CHARS);
+              if (record) timing.action(record.name, record.durationMs);
               sse(controller, "tool", {
                 state: "end",
                 id: part.toolCallId,
@@ -544,6 +557,7 @@ export async function POST(req: Request) {
         await finishTurn(turnId, { status, errorCode, ...recorder.usage }).catch((cause) =>
           console.error("Could not close the chat turn:", cause),
         );
+        console.log(timing.line({ turnId, model: modelId, status }));
         stopWatch.end();
         finished();
         try {
