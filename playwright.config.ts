@@ -1,12 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 
-import { APP_ENV, BASE_URL, PORT } from "./e2e/env";
+import { APP_ENV, BASE_URL, PORT, STORAGE_STATE } from "./e2e/env";
 
 // Run through `npm run test:e2e`, which prepares the database first.
-const storageState = "e2e/.auth/user.json";
+const storageState = STORAGE_STATE;
 
 export default defineConfig({
   testDir: "./e2e",
+  outputDir: `test-results/${PORT}`,
   // One test user and one database: tests take turns.
   workers: 1,
   forbidOnly: Boolean(process.env.CI),

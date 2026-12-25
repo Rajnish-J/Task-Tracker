@@ -114,3 +114,90 @@ test("tasks found are shown as cards that open the task", async ({ page, request
   await expect(page).toHaveURL(new RegExp(`/projects/${projectId}\\?task=`));
   await expect(page.getByRole("dialog")).toContainText(title);
 });
+
+test("Copy keeps a reply's lists and tables readable", async ({ page, request, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  const name = unique("copy");
+  await openChat(page, await createChat(request, name), name);
+  const text = "Two things:\n- one\n- two\n\n| a | b |\n|---|---|\n| 1 | 2 |";
+  await send(page, scripted("list", [{ text }]));
+  const reply = replies(page).last();
+  await expect(reply.getByRole("table")).toBeVisible();
+  await reply.getByRole("button", { name: "Copy" }).click();
+  await expect(reply.getByRole("button", { name: "Copied" })).toBeVisible();
+  const copied = await page.evaluate(() => navigator.clipboard.readText());
+  expect(copied.replace(/\r\n/g, "\n")).toBe(text);
+});
+
+test("Retry says what is done and does not do it twice", async ({ page, request }) => {
+  const name = unique("again");
+  const chatId = await createChat(request, name);
+  await openChat(page, chatId, name);
+  const made = unique("only-once");
+  await send(page, scripted("make", [{ tool: "save_project", input: { name: made } }, { error: 400 }]));
+
+  const retry = page.getByRole("button", { name: "Retry" });
+  await expect(replies(page).last()).toContainText("1 action is already done and will not be repeated.");
+
+  // The script starts over, asking for the same project a second and a third time.
+  for (const attempt of [2, 3]) {
+    await retry.click();
+    await expect(replies(page)).toHaveCount(attempt + 1);
+    await expect(retry).toBeVisible();
+  }
+  const list = await (
+    await post(request, { conversationId: chatId, message: scripted("list", [{ tool: "list_workspace", input: {} }]) })
+  ).text();
+  expect(list.length).toBeGreaterThan(0);
+  await page.goto("/dashboard");
+  // The sidebar links to it too.
+  await expect(page.getByRole("main").getByRole("link", { name: made })).toHaveCount(1);
+});
+
+test("scrolling up stops the following, and Jump to latest starts it again", async ({ page, request }) => {
+  const name = unique("scroll");
+  await openChat(page, await createChat(request, name), name);
+  const text = Array.from({ length: 160 }, (_, at) => `Line ${at + 1} of it.`).join("\n\n");
+  await send(page, scripted("long", [{ text }]));
+
+  const reply = replies(page).last();
+  await expect(reply).toContainText("Line 40 of it.");
+  const list = page.locator('[data-slot="scroll-area-viewport"]', { has: reply });
+  const fromEnd = () => list.evaluate((node) => node.scrollHeight - node.scrollTop - node.clientHeight);
+  expect(await fromEnd()).toBeLessThan(120);
+  // The themed bar is used, not the browser's own.
+  expect(await list.evaluate((node) => getComputedStyle(node).scrollbarWidth)).toBe("none");
+
+  await list.evaluate((node) => (node.scrollTop = 0));
+  const jump = page.getByRole("button", { name: "Jump to latest" });
+  await expect(jump).toBeVisible();
+  await expect(reply).toContainText("Line 160 of it.");
+  expect(await list.evaluate((node) => node.scrollTop)).toBe(0);
+
+  await jump.click();
+  await expect.poll(fromEnd).toBeLessThan(5);
+});
+
+test("a reply's formatting is shown, and its HTML is not run", async ({ page, request }, info) => {
+  const name = unique("format");
+  await openChat(page, await createChat(request, name), name);
+  const text = [
+    "**Bold**, *italic*, ~~gone~~ and one<br>two <b>raw</b>",
+    "1. First\n   - inner\n2. Second",
+    "---",
+    "```\nconst a = 1;\n```",
+    "| Task | Due |\n|---|---|\n| Pay rent | Friday |",
+  ].join("\n\n");
+  await send(page, scripted("style", [{ text }]));
+
+  const reply = replies(page).last();
+  await expect(reply.getByRole("cell", { name: "Friday" })).toBeVisible();
+  await expect(reply.locator("em")).toHaveText("italic");
+  await expect(reply.locator("del, s")).toHaveText("gone");
+  await expect(reply.locator("ol ul li")).toHaveText("inner");
+  await expect(reply.locator("hr")).toHaveCount(1);
+  await expect(reply.locator("pre")).toContainText("const a = 1;");
+  await expect(reply).toContainText("<b>raw</b>");
+  await expect(reply).not.toContainText("<br>");
+  await info.attach("formatting", { body: await page.screenshot(), contentType: "image/png" });
+});

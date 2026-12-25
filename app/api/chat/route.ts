@@ -44,6 +44,7 @@ import {
 } from "@/lib/ai/history";
 import { MAX_MESSAGE_CHARS, resultLimit } from "@/lib/ai/limits";
 import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
+import { finishedBefore, repeatGuard, retryNote } from "@/lib/ai/done-actions";
 import { doneSummary } from "@/lib/ai/done-summary";
 import { resilientModel } from "@/lib/ai/resilient-model";
 import { createReplyTiming, type ReplyTiming } from "@/lib/ai/reply-timing";
@@ -87,6 +88,8 @@ const bodySchema = z.object({
   turnId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
   // Sent by clients that can show a Delete button. Others are asked in words.
   approvals: z.boolean().optional(),
+  // Asks again for a message whose reply was cut short.
+  retry: z.boolean().optional(),
   // The client's time zone, so "today" is the user's today.
   timeZone: z.string().max(64).optional(),
 });
@@ -168,6 +171,42 @@ async function loadHistory(
   }
 
   return trimmed;
+}
+
+// What earlier attempts at this message had already changed. Further back than
+// the history above, since one reply can take many rows.
+const RETRY_ROWS = 120;
+
+async function loadFinished(
+  tx: UserTx,
+  cipher: Awaited<ReturnType<typeof userCipher>>,
+  conversationId: string,
+  message: string,
+) {
+  const rows = await tx
+    .select({
+      role: chatMessages.role,
+      content: chatMessages.content,
+      contentEnc: chatMessages.contentEnc,
+      text: chatMessages.text,
+      textEnc: chatMessages.textEnc,
+      status: chatTurns.status,
+      errorCode: chatTurns.errorCode,
+    })
+    .from(chatMessages)
+    .leftJoin(chatTurns, eq(chatTurns.id, chatMessages.turnId))
+    .where(eq(chatMessages.conversationId, conversationId))
+    .orderBy(desc(chatMessages.idx))
+    .limit(RETRY_ROWS);
+  return finishedBefore(
+    rows.map((row) => ({
+      role: row.role,
+      content: cipher.openJson(MESSAGE, "content", row.contentEnc, row.content) ?? row.content,
+      text: cipher.openText(MESSAGE, "text", row.textEnc, row.text),
+      cutShort: row.status === "stopped" || row.status === "failed" || Boolean(row.errorCode),
+    })),
+    message,
+  );
 }
 
 // A client that left reads nothing more; the reply carries on without it.
@@ -359,6 +398,12 @@ async function reply(req: Request, timing: ReplyTiming) {
       const answering = answer !== null && waiting.length > 0;
       if (!answering && waiting.length) await cancelPending(convId, tx);
 
+      // Read before this message joins the chat.
+      const finishedEarlier =
+        body.retry && body.conversationId
+          ? await loadFinished(tx, cipher, convId, body.message)
+          : [];
+
       await saveMessages(
         uid,
         convId,
@@ -376,6 +421,7 @@ async function reply(req: Request, timing: ReplyTiming) {
         turnId: started.id,
         waiting,
         answering,
+        finishedEarlier,
         history: answering ? [] : await loadHistory(tx, cipher, convId),
         snapshot: answering ? "" : await buildWorkspaceContext(uid, tx),
       };
@@ -403,7 +449,8 @@ async function reply(req: Request, timing: ReplyTiming) {
   if (!opened) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
   }
-  const { allowance, convId, turnId, waiting, answering, history, snapshot } = opened;
+  const { allowance, convId, turnId, waiting, answering, finishedEarlier, history, snapshot } =
+    opened;
   timing.mark("load");
 
   // The reply ends on Stop, not when the page closes. Installed apps send no
@@ -430,7 +477,10 @@ async function reply(req: Request, timing: ReplyTiming) {
   }
 
   let taskDeletes = 0;
+  const alreadyDone = repeatGuard(finishedEarlier);
   const gate: Gate = async (name, input) => {
+    const before = alreadyDone(name, input);
+    if (before !== null) return { content: before };
     const earlier = name === "delete_task" ? taskDeletes++ : 0;
     if (!needsApproval(name, earlier)) return null;
     const args = input as Record<string, unknown>;
@@ -456,7 +506,11 @@ async function reply(req: Request, timing: ReplyTiming) {
   );
   const canAct = Object.keys(toolRuntime.tools).length > 0;
   const system = buildSystemPrompt(canAct);
-  const messages = withContext(history, contextBlock(snapshot, { timeZone: body.timeZone, cards: body.approvals }));
+  const messages = withContext(history, contextBlock(snapshot, {
+      timeZone: body.timeZone,
+      cards: body.approvals,
+      note: retryNote(finishedEarlier),
+    }));
   const stream = new ReadableStream({
     async start(controller) {
       const recorder = createTurnRecorder(

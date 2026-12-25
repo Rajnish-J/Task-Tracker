@@ -73,12 +73,12 @@ export type ToolCallRecord = {
   approval?: ApprovalView;
 };
 
-// Holds a call back for the user's approval: the model is told so, and nothing
-// runs. Null lets the call through.
+// Answers a call without running it: a delete held back for the user's approval,
+// or something a retry had already done. Null lets the call through.
 export type Gate = (
   name: string,
   input: unknown,
-) => Promise<{ content: string; approval: ApprovalView } | null>;
+) => Promise<{ content: string; approval?: ApprovalView } | null>;
 
 export type ToolRuntime = {
   tools: ToolSet;

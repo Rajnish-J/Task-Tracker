@@ -41,7 +41,13 @@ export function todayLine(timeZone?: string, now = new Date()) {
 export function contextBlock(
   snapshot: string,
   // cards: this client draws the tasks find_tasks returns. Older apps do not.
-  { timeZone, cards, now }: { timeZone?: string; cards?: boolean; now?: Date } = {},
+  // note: anything else to say about this message.
+  {
+    timeZone,
+    cards,
+    note,
+    now,
+  }: { timeZone?: string; cards?: boolean; note?: string; now?: Date } = {},
 ) {
   const parts = [todayLine(timeZone, now), snapshot];
   if (cards) {
@@ -49,6 +55,7 @@ export function contextBlock(
       "The user sees the tasks find_tasks returns as cards with links. Do not list them again: say in a sentence how many there are and what stands out.",
     );
   }
+  if (note) parts.push(note);
   return `<context>\n${parts.join("\n\n")}\n</context>`;
 }
 

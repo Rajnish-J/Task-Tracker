@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDown, CircleAlert, Loader2, Sparkles } from "lucide-react";
+import { ArrowDown, Check, CircleAlert, Copy, Loader2, RotateCcw, Sparkles } from "lucide-react";
+import { toast } from "sonner";
 
 import { ApprovalCard, type Decide } from "@/components/chat/approval-card";
 import {
@@ -11,12 +12,19 @@ import {
 } from "@/components/chat/chat-composer";
 import { Markdown } from "@/components/chat/markdown";
 import { TaskCards } from "@/components/chat/task-cards";
-import { foundTasks } from "@/lib/ai/found-tasks";
 import { ToolCallRow } from "@/components/chat/tool-call-row";
 import type { ChatMessageView, ToolCallView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
-import { allowanceText, backupText, busyText, secondsLeft, replyPieces } from "@/lib/ai/client/messages";
 import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  allowanceText,
+  backupText,
+  busyText,
+  countChanges,
+  replyPieces,
+  secondsLeft,
+} from "@/lib/ai/client/messages";
+import { foundTasks } from "@/lib/ai/found-tasks";
 import { cn } from "@/lib/utils";
 
 // How close to the bottom the user must be for the view to keep following a
@@ -46,6 +54,55 @@ function Progress({ until, thinking }: { until?: number; thinking: boolean }) {
   );
 }
 
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = React.useState(false);
+  React.useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2_000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const copy = async () => {
+    try {
+      // As written: lists and tables stay readable as plain text.
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      toast.error("Could not copy. Select the text and copy it instead.");
+    }
+  };
+  const Icon = copied ? Check : Copy;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="h-7 gap-1.5 px-1.5 text-xs text-muted-foreground"
+      onClick={() => void copy()}
+    >
+      <Icon aria-hidden className="size-3.5" />
+      <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+    </Button>
+  );
+}
+
+// Offered where a reply stopped or failed. Says first what will not run again.
+function RetryRow({ message, onAgain }: { message: ChatMessageView; onAgain: () => void }) {
+  const done = countChanges(message);
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-1.5 text-xs text-muted-foreground">
+      <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={onAgain}>
+        <RotateCcw aria-hidden className="size-3.5" />
+        Retry
+      </Button>
+      {done ? (
+        <span>
+          {done === 1 ? "1 action is" : `${done} actions are`} already done and will not be repeated.
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 // Memoized: a paced stream re-renders on every word, and updateAssistant keeps
 // object identity for untouched messages, so only the streaming bubble repaints.
 const MessageBubble = React.memo(function MessageBubble({
@@ -53,12 +110,15 @@ const MessageBubble = React.memo(function MessageBubble({
   streaming,
   busy,
   onDecide,
+  onAgain,
 }: {
   message: ChatMessageView;
   streaming: boolean;
   // Some reply in this chat is being written.
   busy: boolean;
   onDecide: Decide;
+  // Given on the last message when its reply was cut short.
+  onAgain?: () => void;
 }) {
   if (message.role === "user") {
     return (
@@ -73,6 +133,7 @@ const MessageBubble = React.memo(function MessageBubble({
           <span className="text-xs text-muted-foreground">Not answered</span>
         ) : null}
         {message.error ? <span className="text-xs text-destructive">{message.error}</span> : null}
+        {onAgain ? <RetryRow message={message} onAgain={onAgain} /> : null}
       </div>
     );
   }
@@ -120,6 +181,8 @@ const MessageBubble = React.memo(function MessageBubble({
         ) : message.status === "stopped" ? (
           <p className="px-1.5 text-xs text-muted-foreground">Stopped</p>
         ) : null}
+        {onAgain ? <RetryRow message={message} onAgain={onAgain} /> : null}
+        {message.text && !streaming ? <CopyButton text={message.text} /> : null}
       </div>
     </div>
   );
@@ -134,6 +197,8 @@ type ChatPanelProps = ComposerSettings & {
   onStop?: () => void;
   // Given while a message that lost its connection can be retried.
   onRetry?: () => void;
+  // Asks again for the last message after its reply stopped or failed.
+  onAgain?: () => void;
   onDecide: Decide;
   placeholder?: string;
   emptyState?: React.ReactNode;
@@ -153,6 +218,7 @@ export function ChatPanel({
   onSend,
   onStop,
   onRetry,
+  onAgain,
   onDecide,
   placeholder = "Ask about your workspace…",
   emptyState,
@@ -240,6 +306,14 @@ export function ChatPanel({
                 // Only replies with a card repaint when a reply starts or ends.
                 busy={isStreaming && message.toolCalls.some((call) => call.approval)}
                 onDecide={onDecide}
+                onAgain={
+                  message === lastMessage &&
+                  !isStreaming &&
+                  !onRetry &&
+                  (message.status === "stopped" || message.status === "failed" || message.error)
+                    ? onAgain
+                    : undefined
+                }
               />
             ))}
           </div>

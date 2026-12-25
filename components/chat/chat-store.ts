@@ -21,6 +21,8 @@ import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
 
 // What the composer's settings contribute to one request.
 export type SendOptions = {
+  // Asks again for the last message, whose reply was cut short.
+  retry?: boolean;
   enabledTools?: string[];
   model?: string;
   // The chat named by the address, which wins over the loaded one.
@@ -96,6 +98,12 @@ export class ChatSession {
   private turn: { id: string; known: boolean; stopping: boolean; shown: number } | null = null;
   private loads = 0;
   private disposed = false;
+  // Retry on a stopped or failed reply. The server repeats nothing it finished.
+  again = (options: SendOptions = {}) => {
+    const last = this.state.messages.findLast((message) => message.role === "user");
+    if (last) void this.send(last.text, { ...options, retry: true });
+  };
+
   // The message whose stream broke off, or that may not have arrived at all.
   private lost: { turnId: string; text: string; options: SendOptions } | null = null;
 
@@ -219,6 +227,7 @@ export class ChatSession {
           model: options.model,
           timeZone: localTimeZone(),
           approvals: true,
+          retry: options.retry,
           turnId: turn.id,
         }),
         signal: controller.signal,
