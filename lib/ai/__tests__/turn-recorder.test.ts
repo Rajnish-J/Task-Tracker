@@ -8,8 +8,8 @@ type Saved = { role: string; content: unknown; text: string | null };
 
 function setup(calls = new Map<string, ToolCallRecord>()) {
   const rows: Saved[] = [];
-  const recorder = createTurnRecorder(async (role, content, text) => {
-    rows.push({ role, content, text });
+  const recorder = createTurnRecorder(async (messages) => {
+    rows.push(...messages);
   }, calls);
   return { rows, recorder, calls };
 }

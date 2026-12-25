@@ -2,11 +2,12 @@ import type { ModelMessage } from "ai";
 
 import { messageText } from "@/lib/ai/history";
 import type { ToolCallRecord } from "@/lib/ai/tool-set";
+import type { NewMessage } from "@/lib/ai/turn-store";
 
 // Saves a reply as it happens (CHAT-TURN-02): each step when it ends, and, when
 // the reply is cut short, whatever the unfinished step had produced.
 
-export type SaveMessage = (role: string, content: unknown, text: string | null) => Promise<unknown>;
+export type SaveMessages = (messages: NewMessage[]) => Promise<unknown>;
 
 type FinishedStep = {
   stepNumber: number;
@@ -14,7 +15,7 @@ type FinishedStep = {
   usage?: { inputTokens?: number; outputTokens?: number };
 };
 
-export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string, ToolCallRecord>) {
+export function createTurnRecorder(save: SaveMessages, calls: ReadonlyMap<string, ToolCallRecord>) {
   const savedSteps = new Set<number>();
   const savedCalls = new Set<string>();
   // Streamed text by step, for the steps that never finish.
@@ -26,9 +27,9 @@ export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string,
   let queue = Promise.resolve();
   let failure: unknown;
 
-  const write = (role: string, content: unknown, text: string | null) => {
+  const write = (messages: NewMessage[]) => {
     queue = queue
-      .then(async () => void (await save(role, content, text)))
+      .then(async () => void (await save(messages)))
       .catch((error) => {
         failure ??= error;
       });
@@ -63,14 +64,16 @@ export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string,
     savedSteps.add(step.stepNumber);
     usage.inputTokens += step.usage?.inputTokens ?? 0;
     usage.outputTokens += step.usage?.outputTokens ?? 0;
-    for (const message of step.response.messages) {
+    const messages = step.response.messages.map((message) => {
       if (Array.isArray(message.content)) {
         for (const part of message.content) {
           if (part.type === "tool-call") savedCalls.add(part.toolCallId);
         }
       }
-      write(message.role, stamp(message.content), messageText(message as ModelMessage) || null);
-    }
+      const text = messageText(message as ModelMessage) || null;
+      return { role: message.role, content: stamp(message.content), text };
+    });
+    if (messages.length) write(messages);
     return queue;
   };
 
@@ -108,21 +111,17 @@ export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string,
           input: call.input,
         })),
       ];
-      if (content.length) write("assistant", content, partial || null);
-      if (open.length) {
-        write(
-          "tool",
-          stamp(
-            open.map(([id, call]) => ({
-              type: "tool-result",
-              toolCallId: id,
-              toolName: call.name,
-              output: { type: "text", value: call.result },
-            })),
-          ),
-          null,
-        );
-      }
+      const results = open.map(([id, call]) => ({
+        type: "tool-result",
+        toolCallId: id,
+        toolName: call.name,
+        output: { type: "text", value: call.result },
+      }));
+      const messages: NewMessage[] = content.length
+        ? [{ role: "assistant", content, text: partial || null }]
+        : [];
+      if (results.length) messages.push({ role: "tool", content: stamp(results), text: null });
+      if (messages.length) write(messages);
       await settle();
     },
   };

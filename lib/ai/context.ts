@@ -1,7 +1,7 @@
 import type { ModelMessage } from "ai";
 import { asc } from "drizzle-orm";
 
-import { db } from "@/lib/db";
+import { db, type UserTx } from "@/lib/db";
 
 // The snapshot is paid for on every message, so a large workspace is cut off
 // and the model is told to look the rest up.
@@ -59,14 +59,17 @@ export function withContext(messages: ModelMessage[], block: string): ModelMessa
 // for common requests. Queries db directly with the given uid — never call the
 // lib/data.ts readers here (they resolve the session and redirect() on miss,
 // which is unsupported inside a route handler).
-export async function buildWorkspaceContext(uid: string): Promise<string> {
-  const [sectionRows, projectRows] = await Promise.all([
-    db.query.sections.findMany({
+export async function buildWorkspaceContext(
+  uid: string,
+  tx: typeof db | UserTx = db,
+): Promise<string> {
+  // One after the other: a transaction has one connection.
+  const sectionRows = await tx.query.sections.findMany({
       where: (sections, { eq }) => eq(sections.userId, uid),
       orderBy: (sections) => [asc(sections.position), asc(sections.name)],
       columns: { id: true, name: true, parentId: true },
-    }),
-    db.query.projects.findMany({
+  });
+  const projectRows = await tx.query.projects.findMany({
       where: (projects, { eq }) => eq(projects.userId, uid),
       orderBy: (projects) => [asc(projects.position), asc(projects.name)],
       columns: { id: true, name: true, sectionId: true },
@@ -76,8 +79,7 @@ export async function buildWorkspaceContext(uid: string): Promise<string> {
           columns: { id: true, name: true, position: true },
         },
       },
-    }),
-  ]);
+  });
 
   const sectionNameById = new Map(sectionRows.map((s) => [s.id, s.name]));
 

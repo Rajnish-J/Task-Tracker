@@ -1,6 +1,6 @@
-import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 
-import { db } from "@/lib/db";
+import { db, type UserTx } from "@/lib/db";
 import { chatMessages, chatTurns, conversations } from "@/lib/db/schema";
 import { uniqueViolation } from "@/lib/db/unique-violation";
 import { userCipher } from "@/lib/security/cipher";
@@ -9,29 +9,26 @@ import { MESSAGE } from "@/lib/security/task-tree";
 // The database side of a chat turn. Callers check that the signed-in user owns
 // the conversation; row-level security checks it again.
 
-async function nextIdx(conversationId: string) {
-  const [last] = await db
-    .select({ idx: chatMessages.idx })
-    .from(chatMessages)
-    .where(eq(chatMessages.conversationId, conversationId))
-    .orderBy(desc(chatMessages.idx))
-    .limit(1);
-  return (last?.idx ?? -1) + 1;
-}
+// The pool, or a transaction the caller has open.
+export type Executor = typeof db | UserTx;
+
+export type NewMessage = { role: string; content: unknown; text: string | null };
 
 // Messages are stored encrypted beside the plaintext columns (AND-SEC-06),
-// under the signed-in user's key.
-export async function saveMessage(
+// under the signed-in user's key. All of them go in one insert, numbered after
+// the chat's last message by the same statement.
+export async function saveMessages(
   uid: string,
   conversationId: string,
   // Null for a message that answers no request, such as an approval's outcome.
   turnId: string | null,
-  role: string,
-  content: unknown,
-  text: string | null,
-): Promise<string> {
+  messages: NewMessage[],
+  tx: Executor = db,
+): Promise<string[]> {
+  if (!messages.length) return [];
   const cipher = await userCipher(uid);
-  const values = {
+  const last = sql`(select coalesce(max(${chatMessages.idx}), -1) from ${chatMessages} where ${chatMessages.conversationId} = ${conversationId})`;
+  const values = messages.map(({ role, content, text }, at) => ({
     conversationId,
     turnId,
     role,
@@ -39,19 +36,31 @@ export async function saveMessage(
     contentEnc: cipher.json(MESSAGE, "content", content),
     text,
     textEnc: cipher.text(MESSAGE, "text", text),
-  };
+    idx: sql`${last} + ${at + 1}`,
+  }));
   for (let attempt = 1; ; attempt += 1) {
     try {
-      const [row] = await db
-        .insert(chatMessages)
-        .values({ ...values, idx: await nextIdx(conversationId) })
-        .returning({ id: chatMessages.id });
-      return row.id;
+      const rows = await tx.insert(chatMessages).values(values).returning({ id: chatMessages.id });
+      return rows.map((row) => row.id);
     } catch (error) {
-      // Another writer took this number first; take the next one.
-      if (attempt >= 5 || uniqueViolation(error) !== "ChatMessage_conversationId_idx_key") throw error;
+      // Another writer took these numbers first; take the next ones. A caller's
+      // transaction is over after an error, so it is left to the caller.
+      const taken = uniqueViolation(error) === "ChatMessage_conversationId_idx_key";
+      if (tx !== db || attempt >= 5 || !taken) throw error;
     }
   }
+}
+
+export async function saveMessage(
+  uid: string,
+  conversationId: string,
+  turnId: string | null,
+  role: string,
+  content: unknown,
+  text: string | null,
+): Promise<string> {
+  const [id] = await saveMessages(uid, conversationId, turnId, [{ role, content, text }]);
+  return id;
 }
 
 // A turn of the user's, by the id their client gave it.
@@ -82,9 +91,10 @@ export async function startTurn(
   conversationId: string,
   model: string,
   id?: string,
+  tx: Executor = db,
 ): Promise<StartedTurn> {
   try {
-    const [turn] = await db
+    const [turn] = await tx
       .insert(chatTurns)
       .values({ id, conversationId, model })
       .returning({ id: chatTurns.id });
@@ -115,8 +125,8 @@ export async function finishTurn(turnId: string, end: TurnEnd) {
 const STALE_AFTER_SECONDS = 150;
 
 // A turn still "running" after that lost its server: a crash or a timeout.
-export async function expireStaleTurns(conversationId: string) {
-  await db
+export async function expireStaleTurns(conversationId: string, tx: Executor = db) {
+  await tx
     .update(chatTurns)
     .set({ status: "failed", errorCode: "interrupted", endedAt: new Date() })
     .where(
@@ -139,16 +149,6 @@ export async function listTurns(conversationId: string) {
     })
     .from(chatTurns)
     .where(eq(chatTurns.conversationId, conversationId));
-}
-
-// The turns among `turnIds` that were cut short.
-export async function unfinishedTurns(turnIds: string[]) {
-  if (!turnIds.length) return new Map<string, "stopped" | "failed">();
-  const rows = await db
-    .select({ id: chatTurns.id, status: chatTurns.status })
-    .from(chatTurns)
-    .where(and(inArray(chatTurns.id, turnIds), inArray(chatTurns.status, ["stopped", "failed"])));
-  return new Map(rows.map((row) => [row.id, row.status as "stopped" | "failed"]));
 }
 
 export async function requestStop(turnId: string) {

@@ -2,6 +2,7 @@ import { and, eq, gt, sql } from "drizzle-orm";
 
 import type { ApprovalView } from "@/lib/ai/chat-types";
 import { executeTool } from "@/lib/ai/tools";
+import type { Executor } from "@/lib/ai/turn-store";
 import { db } from "@/lib/db";
 import { chatApprovals, conversations } from "@/lib/db/schema";
 import { userCipher } from "@/lib/security/cipher";
@@ -119,8 +120,8 @@ export async function createApproval(
   return toView(uid, row);
 }
 
-export async function listApprovals(uid: string, conversationId: string) {
-  const rows = await db
+export async function listApprovals(uid: string, conversationId: string, tx: Executor = db) {
+  const rows = await tx
     .select()
     .from(chatApprovals)
     .where(eq(chatApprovals.conversationId, conversationId))
@@ -128,12 +129,12 @@ export async function listApprovals(uid: string, conversationId: string) {
   return Promise.all(rows.map((row) => toView(uid, row)));
 }
 
-export const pendingApprovals = async (uid: string, conversationId: string) =>
-  (await listApprovals(uid, conversationId)).filter((a) => a.status === "pending");
+export const pendingApprovals = async (uid: string, conversationId: string, tx?: Executor) =>
+  (await listApprovals(uid, conversationId, tx)).filter((a) => a.status === "pending");
 
 // A new message moves the conversation on: an unanswered delete is dropped.
-export async function cancelPending(conversationId: string) {
-  await db
+export async function cancelPending(conversationId: string, tx: Executor = db) {
+  await tx
     .update(chatApprovals)
     .set({ status: "cancelled", decidedAt: new Date() })
     .where(and(eq(chatApprovals.conversationId, conversationId), eq(chatApprovals.status, "pending")));
