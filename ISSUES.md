@@ -693,7 +693,7 @@ Spec document: [`spec/chat/spec 1 - sending-and-tests.md`](spec/chat/spec%201%20
 
 ### [Chat Spec 2 · Reliable Replies](https://github.com/Rajnish-J/Task-Tracker/issues/399) · #399 · ⬜ Open
 
-Spec document: [`spec/chat/spec 2 - reliable-replies.md`](spec/chat/spec%202%20-%20reliable-replies.md) · Branch: `feat/chat-replies`
+Spec document: [`spec/chat/spec 2 - reliable-replies.md`](spec/chat/spec%202%20-%20reliable-replies.md) · Branch: `feat/chat-replies` · Built, in review for `develop`. Not yet checked with an installed Android build.
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |

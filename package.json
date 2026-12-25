@@ -28,6 +28,8 @@
     "db:data-key": "node --env-file=.env scripts/apply-data-key-schema.mjs",
     "db:rls": "node --env-file=.env scripts/apply-rls.mjs",
     "db:rls:down": "node --env-file=.env scripts/apply-rls.mjs --down",
+    "db:chat-turns": "node --env-file=.env scripts/apply-chat-turn-schema.mjs",
+    "db:chat-turns:down": "node --env-file=.env scripts/apply-chat-turn-schema.mjs --down",
     "db:security:rls": "tsx --env-file=.env scripts/check-rls.ts",
     "db:security:verify": "tsx --env-file=.env scripts/verify-security.ts",
     "db:security:bench": "tsx scripts/bench-decrypt.ts",

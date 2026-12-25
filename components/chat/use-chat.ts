@@ -1,343 +1,69 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
-import { toast } from "sonner";
 
-import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/components/chat/types";
-import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
+import { useChatStore } from "@/components/chat/chat-provider";
+import type { SendOptions } from "@/components/chat/chat-store";
 
-// What the composer's settings contribute to one request.
-export type SendOptions = {
-  enabledTools?: string[];
-  autoSelect?: boolean;
-  model?: string;
-  // The chat named by the address, which wins over the loaded one.
-  conversationId?: string;
-};
+export type { SendOptions };
 
-type UseChatOptions = {
-  // Fired when the server assigns an id to a brand-new conversation (so the
-  // conversation list can refresh/select it).
-  onConversationCreated?: (conversationId: string) => void;
-};
+type UseChatOptions =
+  // The floating widget shows whichever chat was opened last.
+  | { surface: "widget" }
+  // The /chat page shows the chat its address names, or a new one.
+  | { surface: "page"; conversationId?: string };
 
-// Abort reason for switching or clearing the chat, as opposed to pressing Stop.
-const LEFT_CHAT = "left-chat";
+// One chat surface's view of the shared store.
+export function useChat(options: UseChatOptions) {
+  const store = useChatStore();
+  const active = React.useSyncExternalStore(store.subscribe, () => store.active, () => store.active);
+  const listVersion = React.useSyncExternalStore(
+    store.subscribe,
+    () => store.listVersion,
+    () => store.listVersion,
+  );
+  const address = options.surface === "page" ? options.conversationId : undefined;
+  const onPage = options.surface === "page";
+  const [handedOver] = React.useState(() => (onPage && !address ? store.handedOver : null));
+  const [own, setOwn] = React.useState(() =>
+    address ? store.open(address) : (handedOver ?? store.blank),
+  );
+  const chat = onPage ? own : active;
+  const state = React.useSyncExternalStore(chat.subscribe, chat.get, chat.get);
 
-let clientMessageId = 0;
-const nextId = () => `local-${++clientMessageId}`;
-
-// Client state machine for one chat surface. Streams POST /api/chat (SSE over
-// fetch), appends text deltas and tool chips to the in-flight assistant
-// message, and refreshes server-rendered data when the assistant mutated the
-// workspace.
-export function useChat(options: UseChatOptions = {}) {
-  const router = useRouter();
-  const [messages, setMessages] = React.useState<ChatMessageView[]>([]);
-  const [conversationId, setConversationId] = React.useState<string | null>(null);
-  const [isStreaming, setIsStreaming] = React.useState(false);
-  const [isLoading, setIsLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
-  // Why the chat that was asked for is not on screen.
-  const [loadError, setLoadError] = React.useState<"not-found" | "failed" | null>(null);
-  // The composer's text. It lives here because the composer is remounted when
-  // the start screen gives way to the conversation, and a failed send must still
-  // have it.
-  const [draft, setDraft] = React.useState("");
-  const chatIdRef = React.useRef(conversationId);
+  // What the page shows is what the widget opens with afterwards.
   React.useEffect(() => {
-    chatIdRef.current = conversationId;
-  });
-  const abortRef = React.useRef<AbortController | null>(null);
-  const onCreatedRef = React.useRef(options.onConversationCreated);
-  onCreatedRef.current = options.onConversationCreated;
+    if (!onPage) return;
+    store.handOver(null);
+    store.show(own);
+  }, [onPage, own, store]);
 
-  React.useEffect(() => () => abortRef.current?.abort(), []);
-
-  const updateAssistant = React.useCallback(
-    (id: string, updater: (message: ChatMessageView) => ChatMessageView) => {
-      setMessages((current) =>
-        current.map((message) => (message.id === id ? updater(message) : message)),
-      );
+  const loadConversation = React.useCallback(
+    (id: string) => {
+      const next = store.open(id);
+      setOwn(next);
+      store.show(next);
+      return next.load(id);
     },
-    [],
+    [store],
   );
 
-  const send = React.useCallback(
-    async (text: string, options: SendOptions = {}) => {
-      const trimmed = text.trim();
-      if (!trimmed || isStreaming) return;
+  // Called as the widget's link to the full page is followed.
+  const handOver = React.useCallback(() => store.handOver(chat), [store, chat]);
 
-      // Text that did not get through goes back into an empty box.
-      const keepText = () => setDraft((current) => current || trimmed);
-
-      // Caught here so a long paste fails instantly with a useful message
-      // instead of a round trip.
-      if (trimmed.length > MAX_MESSAGE_CHARS) {
-        const message = `That message is too long (${trimmed.length.toLocaleString()} characters) — trim it to ${MAX_MESSAGE_CHARS.toLocaleString()}, or split it across two messages.`;
-        setError(message);
-        toast.error(message);
-        keepText();
-        return;
-      }
-
-      const targetId = options.conversationId ?? conversationId;
-      setError(null);
-      const userId = nextId();
-      const assistantId = nextId();
-      // accepted: the server has the message. replied: something came back.
-      // saved: the reply is stored.
-      let accepted = false;
-      let replied = false;
-      let failed = false;
-      let saved = false;
-      setMessages((current) => [
-        ...current,
-        { id: userId, role: "user", text: trimmed, toolCalls: [] },
-        { id: assistantId, role: "assistant", text: "", toolCalls: [] },
-      ]);
-      setIsStreaming(true);
-
-      const controller = new AbortController();
-      abortRef.current = controller;
-
-      try {
-        const response = await fetch("/api/chat", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            conversationId: targetId ?? undefined,
-            message: trimmed,
-            enabledTools: options.enabledTools,
-            autoSelect: options.autoSelect ?? false,
-            model: options.model,
-          }),
-          signal: controller.signal,
-        });
-
-        if (!response.ok || !response.body) {
-          const payload = await response.json().catch(() => null);
-          throw new Error(payload?.error ?? `Request failed (${response.status})`);
-        }
-
-        // Only now is the box cleared, and only if nothing else was typed.
-        accepted = true;
-        setDraft((current) => (current.trim() === trimmed ? "" : current));
-
-        const reader = response.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
-
-        const handleEvent = (event: string, data: Record<string, unknown>) => {
-          switch (event) {
-            case "meta": {
-              const id = data.conversationId as string;
-              if (!targetId && id) {
-                setConversationId(id);
-                if (onCreatedRef.current) {
-                  onCreatedRef.current(id);
-                } else {
-                  // No owner callback (the floating widget) — still refresh so
-                  // the new chat appears in the server-rendered sidebar.
-                  router.refresh();
-                }
-              }
-              break;
-            }
-            case "text":
-              replied = true;
-              updateAssistant(assistantId, (message) => ({
-                ...message,
-                text: message.text + ((data.delta as string) ?? ""),
-              }));
-              break;
-            case "selection":
-              updateAssistant(assistantId, (message) => ({
-                ...message,
-                selection: {
-                  selected: (data.selected as ToolSelectionView["selected"]) ?? [],
-                  total: (data.total as number) ?? 0,
-                  reason: (data.reason as string) ?? "",
-                },
-              }));
-              break;
-            case "tool":
-              replied = true;
-              if (data.state === "start") {
-                updateAssistant(assistantId, (message) => ({
-                  ...message,
-                  toolCalls: [
-                    ...message.toolCalls,
-                    {
-                      id: data.id as string,
-                      name: data.name as string,
-                      args: (data.args as Record<string, unknown>) ?? {},
-                      argsTruncated: Boolean(data.argsTruncated),
-                      result: null,
-                      resultTruncated: false,
-                      state: "running" as const,
-                      durationMs: null,
-                    },
-                  ],
-                }));
-              } else {
-                // Matched by tool call id: a step can run two calls of the same
-                // tool in parallel, and matching by name resolved the wrong one.
-                updateAssistant(assistantId, (message) => ({
-                  ...message,
-                  toolCalls: message.toolCalls.map((call): ToolCallView =>
-                    call.id === data.id
-                      ? {
-                          ...call,
-                          state: data.ok ? "ok" : "error",
-                          result: (data.result as string) ?? "",
-                          resultTruncated: Boolean(data.resultTruncated),
-                          durationMs: (data.durationMs as number | null) ?? null,
-                        }
-                      : call,
-                  ),
-                }));
-              }
-              break;
-            case "error": {
-              const message = (data.message as string) ?? "Something went wrong.";
-              failed = true;
-              setError(message);
-              toast.error(message);
-              break;
-            }
-            case "done":
-              saved = Boolean(data.saved);
-              if (data.mutated) {
-                // Server actions already revalidated; refresh re-renders the
-                // boards/sidebar from fresh data behind the chat.
-                router.refresh();
-              }
-              break;
-          }
-        };
-
-        for (;;) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          let boundary = buffer.indexOf("\n\n");
-          while (boundary !== -1) {
-            const frame = buffer.slice(0, boundary);
-            buffer = buffer.slice(boundary + 2);
-            boundary = buffer.indexOf("\n\n");
-
-            let eventName = "message";
-            let dataLine = "";
-            for (const line of frame.split("\n")) {
-              if (line.startsWith("event: ")) eventName = line.slice(7).trim();
-              else if (line.startsWith("data: ")) dataLine += line.slice(6);
-            }
-            if (!dataLine) continue;
-            try {
-              handleEvent(eventName, JSON.parse(dataLine));
-            } catch {
-              // Malformed frame — skip.
-            }
-          }
-        }
-      } catch (cause) {
-        if (!controller.signal.aborted) {
-          failed = true;
-          const message = cause instanceof Error ? cause.message : "Something went wrong.";
-          setError(message);
-          toast.error(message);
-        }
-      } finally {
-        setIsStreaming(false);
-        // Leaving for another chat is not a failure to hand the text back for.
-        const left = controller.signal.reason === LEFT_CHAT;
-        if (!left && (!accepted || (failed && !replied))) keepText();
-        setMessages((current) =>
-          current
-            // A message the server never accepted is only in the box. An
-            // assistant bubble that ended up completely empty is dropped.
-            .filter((message) =>
-              message.id === userId
-                ? accepted
-                : message.id !== assistantId || message.text || message.toolCalls.length > 0,
-            )
-            .map((message) =>
-              message.id === userId && !saved ? { ...message, unanswered: true } : message,
-            ),
-        );
-      }
-    },
-    [conversationId, isStreaming, router, updateAssistant],
-  );
-
-  // The load asked for last wins: switching chats twice must not let the slower
-  // answer replace the chosen one.
-  const loadRef = React.useRef<string | null>(null);
-
-  const loadConversation = React.useCallback(async (id: string) => {
-    abortRef.current?.abort(LEFT_CHAT);
-    loadRef.current = id;
-    // Text typed for another chat does not follow into this one.
-    if (chatIdRef.current && chatIdRef.current !== id) setDraft("");
-    setIsLoading(true);
-    setError(null);
-    setLoadError(null);
-    try {
-      const response = await fetch(`/api/chat/conversations/${id}`);
-      if (response.status === 404) {
-        if (loadRef.current === id) setLoadError("not-found");
-        return;
-      }
-      if (!response.ok) throw new Error();
-      // The replay route now rebuilds the full call shape — arguments, result
-      // and real ok/error state — so it is used as-is.
-      const payload = (await response.json()) as { messages: ChatMessageView[] };
-      if (loadRef.current !== id) return;
-      setConversationId(id);
-      setMessages(payload.messages);
-    } catch {
-      if (loadRef.current !== id) return;
-      setLoadError("failed");
-      // The widget has no screen of its own for this, so it shows the line.
-      setError("Could not load this conversation.");
-    } finally {
-      if (loadRef.current === id) setIsLoading(false);
-    }
-  }, []);
-
-  // Abort an in-flight reply. Whatever streamed so far stays on screen, and the
-  // server has already persisted each completed step.
-  const stop = React.useCallback(() => {
-    abortRef.current?.abort();
-    setIsStreaming(false);
-  }, []);
-
-  const reset = React.useCallback(() => {
-    abortRef.current?.abort(LEFT_CHAT);
-    loadRef.current = null;
-    setDraft("");
-    setIsLoading(false);
-    setMessages([]);
-    setConversationId(null);
-    setError(null);
-    setLoadError(null);
-    setIsStreaming(false);
-  }, []);
+  const reset = React.useCallback(() => setOwn(store.startNew()), [store]);
 
   return {
-    draft,
-    setDraft,
-    messages,
-    conversationId,
-    isStreaming,
-    isLoading,
-    error,
-    loadError,
-    send,
-    stop,
+    ...state,
+    // The chat object itself, to tell one new chat from another.
+    chat,
+    handedOver,
+    handOver,
+    listVersion,
+    send: chat.send,
+    stop: chat.stop,
+    retry: chat.retry,
+    setDraft: chat.setDraft,
     loadConversation,
     reset,
   };

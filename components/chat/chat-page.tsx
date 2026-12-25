@@ -20,36 +20,38 @@ export function ChatPage() {
   const router = useRouter();
   // Present on /chat/[conversationId]; absent on /chat, which is a new chat.
   const { conversationId } = useParams<{ conversationId?: string }>();
-  const [listRefreshKey, setListRefreshKey] = React.useState(0);
   const [historyOpen, setHistoryOpen] = React.useState(false);
-  const chat = useChat({
-    onConversationCreated: (id) => {
-      setListRefreshKey((key) => key + 1);
-      // Give the new conversation a URL so a refresh returns to it, and
-      // re-render the server layout so it appears in the sidebar. `replace`,
-      // not `push`: Back should leave /chat, not return to the blank page we
-      // were just on.
-      router.replace(`/chat/${id}`);
-      router.refresh();
-    },
-  });
+  const chat = useChat({ surface: "page", conversationId });
 
   // Load the conversation the address names, and clear back to a blank chat on
   // /chat. Runs only when the address changes: a new chat learns its id from the
-  // reply stream before the address does, and reacting to that would cancel the
-  // reply being streamed.
+  // reply stream before the address does, and must not be cleared by that.
   const { loadConversation, reset } = chat;
-  const activeIdRef = React.useRef(chat.conversationId);
+  const activeRef = React.useRef({ id: chat.conversationId, chat: chat.chat });
   React.useEffect(() => {
-    activeIdRef.current = chat.conversationId;
+    activeRef.current = { id: chat.conversationId, chat: chat.chat };
   });
+  // The chat on this page that is still waiting for its address.
+  const pendingRef = React.useRef<unknown>(chat.handedOver);
+  React.useEffect(() => {
+    if (conversationId) void loadConversation(conversationId);
+    else if (activeRef.current.id && activeRef.current.chat !== pendingRef.current) reset();
+  }, [conversationId, loadConversation, reset]);
+
+  // Give a new conversation a URL once it has one, so a refresh returns to it,
+  // and re-render the server layout so it appears in the sidebar. `replace`, not
+  // `push`: Back should leave /chat, not return to the blank page we were on.
   React.useEffect(() => {
     if (conversationId) {
-      if (conversationId !== activeIdRef.current) void loadConversation(conversationId);
-    } else if (activeIdRef.current) {
-      reset();
+      pendingRef.current = null;
+    } else if (!chat.conversationId) {
+      pendingRef.current = chat.chat;
+    } else if (pendingRef.current === chat.chat) {
+      pendingRef.current = null;
+      router.replace(`/chat/${chat.conversationId}`);
+      router.refresh();
     }
-  }, [conversationId, loadConversation, reset]);
+  }, [chat.chat, chat.conversationId, conversationId, router]);
 
   // Model, tool switches and auto-select, persisted per browser and shared with
   // the floating widget.
@@ -75,6 +77,11 @@ export function ChatPage() {
     sendBlocked:
       chat.isLoading || Boolean(conversationId && conversationId !== chat.conversationId),
   };
+
+  // The address has moved on and its chat is not here yet.
+  const elsewhere = Boolean(
+    conversationId && chat.conversationId && conversationId !== chat.conversationId,
+  );
 
   // `!conversationId` covers the first render of /chat/[id], before the load
   // effect has run — without it the hero flashes on the way into a saved chat.
@@ -113,7 +120,7 @@ export function ChatPage() {
       </HeaderTrailing>
       <ConversationList
         activeId={chat.conversationId}
-        refreshKey={listRefreshKey}
+        refreshKey={chat.listVersion}
         // Navigate rather than swapping state directly — the URL is the source
         // of truth and the effect above does the loading.
         onSelect={(id) => {
@@ -138,12 +145,14 @@ export function ChatPage() {
         <ChatHero onSubmit={send} {...composerSettings} />
       ) : (
         <ChatPanel
-          messages={chat.messages}
+          // Another chat's messages never show under this address.
+          messages={elsewhere ? [] : chat.messages}
           isStreaming={chat.isStreaming}
-          isLoading={chat.isLoading}
-          error={chat.error}
+          isLoading={chat.isLoading || elsewhere}
+          error={elsewhere ? null : chat.error}
           onSend={send}
           onStop={chat.stop}
+          onRetry={chat.canRetry ? () => void chat.retry() : undefined}
           {...composerSettings}
         />
       )}

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Poppins, Ubuntu } from "next/font/google";
 
 import { FontProvider } from "@/components/font-provider";
+import { ChatProvider } from "@/components/chat/chat-provider";
 import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -49,7 +50,9 @@ export default function RootLayout({
           disableTransitionOnChange
         >
           <FontProvider>
-            <TooltipProvider>{children}</TooltipProvider>
+            <TooltipProvider>
+              <ChatProvider>{children}</ChatProvider>
+            </TooltipProvider>
             <Toaster />
           </FontProvider>
         </ThemeProvider>

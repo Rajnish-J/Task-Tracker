@@ -6,6 +6,7 @@ import {
   hasToolCall,
   messageText,
   normalizeStoredMessages,
+  noteUnfinished,
   storedToolCalls,
   storedToolNames,
   storedToolResults,
@@ -90,6 +91,20 @@ describe("reading stored messages", () => {
   });
 });
 
+describe("the saved success flag", () => {
+  const plain = { ...result, output: { type: "text", value: "No such task" } };
+  const failed = { ...plain, _ok: false };
+
+  it("marks a failed action when the chat is reloaded", () => {
+    expect(storedToolResults([failed])[0].isError).toBe(true);
+    expect(storedToolResults([{ ...plain, _ok: true }, plain]).map((r) => r.isError)).toEqual([false, false]);
+  });
+
+  it("never reaches the provider", () => {
+    expect(JSON.stringify(normalizeStoredMessages([{ role: "tool", content: [failed] }]))).not.toContain("_ok");
+  });
+});
+
 describe("dropUnanswered", () => {
   it("leaves out a message that got no reply, keeping the newest", () => {
     const user = (content: string) => ({ role: "user" as const, content });
@@ -97,5 +112,28 @@ describe("dropUnanswered", () => {
     expect(
       dropUnanswered([user("a"), reply, user("create task A"), user("create task B")]),
     ).toEqual([user("a"), reply, user("create task B")]);
+  });
+});
+
+describe("noteUnfinished", () => {
+  const user = (content: string, turnId?: string) => ({ role: "user", content, turnId });
+
+  it("tells the model not to continue a stopped or failed request", () => {
+    const rows = [
+      user("delete everything", "t1"),
+      user("make A", "t2"),
+      { role: "assistant", content: "half", turnId: "t2" },
+      user("hello", "t3"),
+    ];
+    const noted = noteUnfinished(rows, new Map([["t1", "stopped"], ["t2", "failed"]]));
+    const messages = dropUnanswered(normalizeStoredMessages(noted));
+    expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "assistant", "user"]);
+    expect(JSON.stringify(messages[1])).toContain("stopped by the user");
+    expect(JSON.stringify(messages[4])).toContain("failed");
+  });
+
+  it("leaves finished and untracked messages alone", () => {
+    const rows = [user("old"), user("new", "t1")];
+    expect(noteUnfinished(rows, new Map())).toEqual(rows);
   });
 });

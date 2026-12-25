@@ -9,12 +9,12 @@ export const scripted = (label: string, steps: object[]) =>
 // Unique per test, so chats left by earlier tests never match.
 export const unique = (label: string) => `${label}-${Math.random().toString(36).slice(2, 8)}`;
 
+export const post = (request: APIRequestContext, data: object) =>
+  request.post("/api/chat", { headers: { origin: BASE_URL }, data });
+
 // A saved chat made through the API, for tests that start from one.
 export async function createChat(request: APIRequestContext, message: string) {
-  const response = await request.post("/api/chat", {
-    headers: { origin: BASE_URL },
-    data: { message },
-  });
+  const response = await post(request, { message });
   expect(response.ok()).toBeTruthy();
   const id = /"conversationId":"([^"]+)"/.exec(await response.text())?.[1];
   expect(id).toBeTruthy();

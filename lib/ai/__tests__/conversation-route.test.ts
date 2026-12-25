@@ -6,6 +6,12 @@ const state = vi.hoisted(() => ({
   signedIn: true,
   owned: true,
   rows: [] as unknown[],
+  turns: [] as unknown[],
+}));
+
+vi.mock("@/lib/ai/turn-store", () => ({
+  expireStaleTurns: async () => {},
+  listTurns: async () => state.turns,
 }));
 
 vi.mock("@/lib/auth-scope", () => ({
@@ -50,9 +56,55 @@ beforeEach(() => {
   state.signedIn = true;
   state.owned = true;
   state.rows = [];
+  state.turns = [];
 });
 
 describe("GET /api/chat/conversations/[id]", () => {
+  it("returns text and actions in the order they happened", async () => {
+    state.rows = [
+      row("m1", "assistant", [{ type: "text", text: "Looking." }, call("a", "list_sections")], "Looking."),
+      row("m2", "tool", [result("a", "text", "none")]),
+      row("m3", "assistant", [{ type: "text", text: "Done." }], "Done."),
+    ];
+    const [reply] = (await (await load()).json()).messages;
+    expect(reply.text).toBe("Looking.\n\nDone.");
+    expect(reply.parts).toEqual([
+      { type: "text", text: "Looking." },
+      { type: "tool", id: "a" },
+      { type: "text", text: "Done." },
+    ]);
+  });
+
+  it("names the reply still being written", async () => {
+    state.turns = [{ id: "t1", status: "running", errorCode: null, model: "openai/gpt-oss-120b" }];
+    state.rows = [{ ...row("m1", "user", null, "one"), turnId: "t1" }];
+    const body = await (await load()).json();
+    expect(body.activeTurnId).toBe("t1");
+    expect(body.messages[0]).toMatchObject({ status: "running" });
+    expect(body.messages[0].unanswered).toBeUndefined();
+  });
+
+  it("says how each reply ended", async () => {
+    const turn = (id: string, status: string, errorCode: string | null = null) => ({
+      id,
+      status,
+      errorCode,
+      model: "openai/gpt-oss-120b",
+    });
+    state.turns = [turn("t1", "failed", "rate_limit"), turn("t2", "stopped"), turn("t3", "done")];
+    state.rows = [
+      { ...row("m1", "user", null, "one"), turnId: "t1" },
+      { ...row("m2", "assistant", [{ type: "text", text: "half" }], "half"), turnId: "t1" },
+      { ...row("m3", "user", null, "two"), turnId: "t2" },
+      { ...row("m4", "user", null, "three"), turnId: "t3" },
+      { ...row("m5", "assistant", [{ type: "text", text: "ok" }], "ok"), turnId: "t3" },
+    ];
+    const { messages } = await (await load()).json();
+    expect(messages.map((m: { status?: string }) => m.status ?? null)).toEqual([null, "failed", "stopped", null, null]);
+    expect(messages[1].error).toContain("Groq rate-limited");
+    expect(messages[2].unanswered).toBe(true);
+  });
+
   it("returns messages and their actions in order, one bubble per turn", async () => {
     state.rows = [
       row("m1", "user", [{ type: "text", text: "make A" }], "make A"),

@@ -4,8 +4,12 @@ import { userCipher } from "@/lib/security/cipher";
 import { and, asc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { storedToolCalls, storedToolResults } from "@/lib/ai/history";
+import type { ReplyPart } from "@/lib/ai/chat-types";
+import { storedParts, storedToolCalls, storedToolResults } from "@/lib/ai/history";
+import { providerForModel } from "@/lib/ai/client";
+import { errorMessage } from "@/lib/ai/stream-error";
 import { clipArgs } from "@/lib/ai/tool-catalog";
+import { expireStaleTurns, listTurns } from "@/lib/ai/turn-store";
 import { db } from "@/lib/db";
 import { chatMessages, conversations } from "@/lib/db/schema";
 
@@ -35,6 +39,8 @@ export async function GET(req: Request, context: RouteContext) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
   }
 
+  await expireStaleTurns(conversationId);
+  const turns = new Map((await listTurns(conversationId)).map((turn) => [turn.id, turn]));
   const stored = await db
     .select({
       id: chatMessages.id,
@@ -43,6 +49,7 @@ export async function GET(req: Request, context: RouteContext) {
       contentEnc: chatMessages.contentEnc,
       text: chatMessages.text,
       textEnc: chatMessages.textEnc,
+      turnId: chatMessages.turnId,
     })
     .from(chatMessages)
     .where(eq(chatMessages.conversationId, conversationId))
@@ -51,6 +58,7 @@ export async function GET(req: Request, context: RouteContext) {
   const rows = stored.map((row) => ({
     id: row.id,
     role: row.role,
+    turnId: row.turnId,
     content: cipher.openJson("ChatMessage", "content", row.contentEnc, row.content) ?? row.content,
     text: cipher.openText("ChatMessage", "text", row.textEnc, row.text),
   }));
@@ -75,7 +83,11 @@ export async function GET(req: Request, context: RouteContext) {
     role: "user" | "assistant";
     text: string;
     toolCalls: RenderToolCall[];
+    parts?: ReplyPart[];
     unanswered?: boolean;
+    status?: "running" | "stopped" | "failed";
+    error?: string;
+    turnId?: string;
   };
 
   // One assistant turn spans several stored rows (a tool-call row per step, the
@@ -132,12 +144,15 @@ export async function GET(req: Request, context: RouteContext) {
       return view;
     });
 
+    const parts = row.role === "assistant" ? storedParts(row.content, text) : undefined;
+
     const previous = messages[messages.length - 1];
     if (row.role === "assistant" && previous?.role === "assistant") {
       // push preserves object identity, so `pending` still points at these.
+      previous.turnId = row.turnId ?? previous.turnId;
       previous.toolCalls.push(...toolCalls);
-      previous.text = previous.text ? `${previous.text}
-${text}` : text;
+      previous.parts?.push(...(parts ?? []));
+      previous.text = [previous.text, text].filter(Boolean).join("\n\n");
       continue;
     }
 
@@ -146,13 +161,24 @@ ${text}` : text;
       role: row.role as "user" | "assistant",
       text,
       toolCalls,
+      parts,
+      turnId: row.turnId ?? undefined,
     });
   }
 
   messages.forEach((message, index) => {
-    if (message.role === "user" && messages[index + 1]?.role !== "assistant") {
-      message.unanswered = true;
-    }
+    const replied = messages[index + 1]?.role === "assistant";
+    const running = message.turnId && turns.get(message.turnId)?.status === "running";
+    if (message.role === "user" && !replied && !running) message.unanswered = true;
+
+    // A turn's outcome goes on its reply, or on the question if there is none.
+    const turn = message.turnId ? turns.get(message.turnId) : undefined;
+    // Kept on the question, so a client that lost the connection can tell
+    // whether its message arrived.
+    if (message.role !== "user") delete message.turnId;
+    if (!turn || (message.role === "user" && replied)) return;
+    if (turn.status !== "done") message.status = turn.status;
+    if (turn.errorCode) message.error = errorMessage(turn.errorCode, providerForModel(turn.model));
   });
 
   return NextResponse.json({
@@ -161,6 +187,8 @@ ${text}` : text;
       title: cipher.openText("Conversation", "title", conversation.titleEnc, conversation.title) ?? conversation.title,
     },
     messages,
+    // A reply still being written, possibly by a page that has since closed.
+    activeTurnId: [...turns.values()].find((turn) => turn.status === "running")?.id ?? null,
   });
 }
 

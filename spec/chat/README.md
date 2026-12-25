@@ -62,6 +62,7 @@ Decided:
 - **[Rewrite the chat or rebuild the middle](https://github.com/Rajnish-J/Task-Tracker/issues/388):** keep the tools, ownership checks, encryption, saved chats and shared API; rebuild replies, tool selection, speed and limits.
 - **[Who owns a reply](https://github.com/Rajnish-J/Task-Tracker/issues/389):** the server; each message is a saved turn with a status, and every step is saved as it finishes.
 - **[How tools are offered and deletes confirmed](https://github.com/Rajnish-J/Task-Tracker/issues/390):** a fixed, shorter tool list with no guessing, and a Delete / Cancel card enforced by the server.
+- **[Reply when the page closes](https://github.com/Rajnish-J/Task-Tracker/issues/393):** the server finishes it; only Stop stops it. Installed Android apps, which send no turn id, still stop by disconnecting.
 
 Still open. Each has a recommended default, except the one that needs real numbers:
 
@@ -69,7 +70,6 @@ Still open. Each has a recommended default, except the one that needs real numbe
 |---|---|---|
 | [AI provider plan and allowance](https://github.com/Rajnish-J/Task-Tracker/issues/391) | move to a higher plan if real users depend on chat, and decide the allowance from the numbers collected in CHAT-LIMIT-03 ([#444](https://github.com/Rajnish-J/Task-Tracker/issues/444)). | CHAT-LIMIT-04 ([#445](https://github.com/Rajnish-J/Task-Tracker/issues/445)) |
 | [Backup model](https://github.com/Rajnish-J/Task-Tracker/issues/392) | GPT-OSS 20B. No new company receives user data. | CHAT-LIMIT-05 ([#446](https://github.com/Rajnish-J/Task-Tracker/issues/446)) |
-| [Reply when the page closes](https://github.com/Rajnish-J/Task-Tracker/issues/393) | finish. Only the Stop button stops it. | CHAT-TURN-05 ([#419](https://github.com/Rajnish-J/Task-Tracker/issues/419)) |
 | [Live site timing](https://github.com/Rajnish-J/Task-Tracker/issues/394) | none; this needs real numbers. | CHAT-SPEED-04 ([#441](https://github.com/Rajnish-J/Task-Tracker/issues/441)) |
 | [One-trip queries with row-level security](https://github.com/Rajnish-J/Task-Tracker/issues/395) | Neon’s batch transactions for single queries; interactive transactions stay as they are. | CHAT-SPEED-04 ([#441](https://github.com/Rajnish-J/Task-Tracker/issues/441)) |
 | [Look of action rows and task cards](https://github.com/Rajnish-J/Task-Tracker/issues/396) | one-line action rows with an Open link, and compact cards that reuse the board’s status and priority styles. | CHAT-UI-02 ([#448](https://github.com/Rajnish-J/Task-Tracker/issues/448)) |

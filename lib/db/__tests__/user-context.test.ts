@@ -44,6 +44,7 @@ const ALLOWED_DB_IMPORTERS = new Set([
   "app/finance-actions.ts",
   "lib/ai/context.ts",
   "lib/ai/tools.ts",
+  "lib/ai/turn-store.ts",
   "lib/data.ts",
   "lib/db/mutations.ts",
   "lib/db/permissions.ts",

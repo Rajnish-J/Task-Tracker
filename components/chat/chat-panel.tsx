@@ -13,6 +13,7 @@ import { ToolCallRow } from "@/components/chat/tool-call-row";
 import { ToolSelectionRow } from "@/components/chat/tool-selection-row";
 import type { ChatMessageView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
+import { replyPieces } from "@/lib/ai/client/messages";
 import { cn } from "@/lib/utils";
 
 // How close to the bottom the user must be for the view to keep following a
@@ -40,9 +41,15 @@ const MessageBubble = React.memo(function MessageBubble({
         {message.unanswered ? (
           <span className="text-xs text-muted-foreground">Not answered</span>
         ) : null}
+        {message.error ? <span className="text-xs text-destructive">{message.error}</span> : null}
       </div>
     );
   }
+
+  const pieces = replyPieces(message);
+  const last = pieces.at(-1);
+  // Nothing yet, or an action has ended and the next words are not here.
+  const thinking = streaming && (!last || (last.type === "tool" && last.call.state !== "running"));
 
   return (
     <div data-role="assistant" className="flex gap-2.5">
@@ -51,20 +58,27 @@ const MessageBubble = React.memo(function MessageBubble({
       </div>
       <div className="min-w-0 flex-1 space-y-1">
         {message.selection ? <ToolSelectionRow selection={message.selection} /> : null}
-        {message.toolCalls.map((call) => (
-          <ToolCallRow key={call.id} call={call} />
-        ))}
-        {streaming && !message.text ? (
+        {pieces.map((piece, index) =>
+          piece.type === "tool" ? (
+            <ToolCallRow key={piece.call.id} call={piece.call} />
+          ) : (
+            <div key={`text-${index}`} className="px-1.5 pt-1 text-sm leading-relaxed">
+              <Markdown text={piece.text} />
+              {streaming && index === pieces.length - 1 ? (
+                <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse rounded-full bg-foreground/70 align-text-bottom" />
+              ) : null}
+            </div>
+          ),
+        )}
+        {thinking ? (
           // The model reasons for a second or two before the first token; an
           // empty bubble with a caret reads as frozen.
           <p className="animate-pulse px-1.5 pt-1 text-sm text-muted-foreground">Thinking…</p>
-        ) : message.text ? (
-          <div className="px-1.5 pt-1 text-sm leading-relaxed">
-            <Markdown text={message.text} />
-            {streaming ? (
-              <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse rounded-full bg-foreground/70 align-text-bottom" />
-            ) : null}
-          </div>
+        ) : null}
+        {message.error ? (
+          <p className="px-1.5 text-xs text-destructive">{message.error}</p>
+        ) : message.status === "stopped" ? (
+          <p className="px-1.5 text-xs text-muted-foreground">Stopped</p>
         ) : null}
       </div>
     </div>
@@ -78,6 +92,8 @@ type ChatPanelProps = ComposerSettings & {
   error: string | null;
   onSend: (text: string) => void;
   onStop?: () => void;
+  // Given while a message that lost its connection can be retried.
+  onRetry?: () => void;
   placeholder?: string;
   emptyState?: React.ReactNode;
   // Lets the caller prefill the composer — used by the widget's quick-start
@@ -95,6 +111,7 @@ export function ChatPanel({
   error,
   onSend,
   onStop,
+  onRetry,
   placeholder = "Ask about your workspace…",
   emptyState,
   composerRef,
@@ -161,10 +178,16 @@ export function ChatPanel({
         )}
       </div>
 
-      {error ? (
+      {/* Not repeated when the reply it belongs to already shows it. */}
+      {error && !messages.some((message) => message.error === error) ? (
         <div className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
           <CircleAlert className="size-3.5 shrink-0" />
           <span>{error}</span>
+          {onRetry ? (
+            <Button size="sm" variant="outline" className="ml-auto h-7" onClick={onRetry}>
+              Retry
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

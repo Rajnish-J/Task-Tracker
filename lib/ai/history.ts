@@ -234,7 +234,9 @@ export function storedToolResults(content: unknown): StoredToolResult[] {
       results.push({
         id: String(block.toolCallId ?? ""),
         text: outputText(block.output),
-        isError: isErrorOutput(block.output),
+        // The executor reports failure as ordinary text, so the chat route
+        // records it as _ok. Rows without the flag are read from the output.
+        isError: block._ok === false || isErrorOutput(block.output),
         // Written by the chat route for the UI only; absent on older rows.
         durationMs: typeof block._durationMs === "number" ? block._durationMs : null,
       });
@@ -245,4 +247,44 @@ export function storedToolResults(content: unknown): StoredToolResult[] {
 
 export function storedToolNames(content: unknown): string[] {
   return storedToolCalls(content).map((call) => call.name);
+}
+
+// Replayed history must say which requests were cut short. Without this the
+// model sees an unfinished request and carries it out with the next one.
+export const UNFINISHED_NOTE_MARK = "Do not continue or retry that request";
+
+const unfinishedNote = (status: "stopped" | "failed") =>
+  `[The reply to the message above ${status === "stopped" ? "was stopped by the user" : "failed"}. ${UNFINISHED_NOTE_MARK} unless the user asks for it.]`;
+
+// Adds the note after the last row of each stopped or failed turn.
+export function noteUnfinished(
+  rows: (StoredRow & { turnId?: string | null })[],
+  unfinished: ReadonlyMap<string, "stopped" | "failed">,
+): StoredRow[] {
+  return rows.flatMap((row, index) => {
+    const status = row.turnId ? unfinished.get(row.turnId) : undefined;
+    if (!status || rows[index + 1]?.turnId === row.turnId) return [row];
+    return [row, { role: "assistant", content: [{ type: "text", text: unfinishedNote(status) }] }];
+  });
+}
+
+// A stored reply's text and tool calls in the order the model produced them.
+export function storedParts(
+  content: unknown,
+  text: string,
+): ({ type: "text"; text: string } | { type: "tool"; id: string })[] {
+  const parts: ({ type: "text"; text: string } | { type: "tool"; id: string })[] = [];
+  let hasStoredText = false;
+  for (const block of Array.isArray(content) ? (content as AnyBlock[]) : []) {
+    if (block?.type === "text" && typeof block.text === "string" && block.text.trim()) {
+      parts.push({ type: "text", text: block.text.trim() });
+      hasStoredText = true;
+    } else {
+      const [call] = storedToolCalls([block]);
+      if (call) parts.push({ type: "tool", id: call.id });
+    }
+  }
+  // Rows whose content carries no text of its own, such as a plain string.
+  if (!hasStoredText && text) parts.unshift({ type: "text", text });
+  return parts;
 }

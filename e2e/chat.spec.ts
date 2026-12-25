@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
-import { composer, createChat, openChat, replies, scripted, send, unique, userMessages } from "./helpers";
+import { BASE_URL } from "./env";
+import { composer, createChat, openChat, post, replies, scripted, send, unique, userMessages } from "./helpers";
 
 test("the first message in a new chat gets its reply", async ({ page }) => {
   const message = unique("first");
@@ -133,7 +134,8 @@ test("a cancelled message is not sent to the AI later", async ({ page, request }
   const next = unique("next");
   await send(page, next);
   await expect(replies(page).last()).toContainText(next);
-  await expect(replies(page).last()).not.toContainText(cancelled);
+  // The cancelled request is in the history only with a note not to carry it out.
+  await expect(replies(page).last()).toContainText("[told not to continue]");
   await page.reload();
   await expect(page.getByText("Not answered")).toBeVisible();
 });
@@ -184,4 +186,253 @@ test("a chat that fails to load can be retried", async ({ page, request }) => {
   down = false;
   await page.getByRole("button", { name: "Retry" }).click();
   await expect(userMessages(page)).toHaveText([first]);
+});
+
+const turnId = () => unique("turn-test");
+
+test("the same message sent twice creates one task", async ({ request }) => {
+  const section = unique("once");
+  const data = {
+    turnId: turnId(),
+    message: scripted("make", [{ tool: "create_section", input: { name: section } }]),
+  };
+  // Both at once, as with a double tap, then once more, as with a retry.
+  const [first, second] = await Promise.all([post(request, data), post(request, data)]);
+  const third = await post(request, data);
+  for (const response of [first, second, third]) expect(response.status()).toBe(200);
+  const bodies = await Promise.all([first, second, third].map((response) => response.text()));
+  expect(bodies.filter((body) => body.includes('"state":"end"'))).toHaveLength(1);
+  expect(bodies.filter((body) => body.includes('"duplicate":true'))).toHaveLength(2);
+});
+
+test("a second message to a chat that is replying is turned away", async ({ request }) => {
+  const id = await createChat(request, unique("seed"));
+  const slow = post(request, {
+    conversationId: id,
+    message: scripted("slow", [{ delayMs: 8_000, text: "first done" }]),
+  });
+  await expect
+    .poll(async () => {
+      const chat = await request.get(`/api/chat/conversations/${id}`);
+      return ((await chat.json()) as { messages: unknown[] }).messages.length;
+    })
+    .toBe(3);
+  const second = await post(request, { conversationId: id, message: "me too" });
+  expect(second.status()).toBe(409);
+  expect((await second.json()).error).toContain("still being written");
+  expect(await (await slow).text()).toContain('"saved":true');
+});
+
+test("closing the page does not stop the reply", async ({ page, context, request }) => {
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  await openChat(page, id, first);
+  const section = unique("left");
+  const accepted = page.waitForResponse("**/api/chat");
+  await send(
+    page,
+    scripted("leave", [
+      { delayMs: 12_000, tool: "create_section", input: { name: section } },
+      { text: "all finished" },
+    ]),
+  );
+  await accepted;
+  await page.close();
+
+  // Reopened while it is still running, then watched to the end.
+  const again = await context.newPage();
+  await again.goto(`/chat/${id}`);
+  await expect(again.getByRole("button", { name: "Stop generating" })).toBeVisible();
+  await expect(replies(again).last()).toContainText("all finished");
+  await expect(again.getByRole("button", { name: "Send message" })).toBeVisible();
+});
+
+test("Stop keeps what was written and starts no more actions", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  const section = unique("never");
+  await send(
+    page,
+    scripted("halt", [
+      { text: "Looking now.", tool: "list_sections", input: {} },
+      { delayMs: 30_000, tool: "create_section", input: { name: section } },
+    ]),
+  );
+  await expect(replies(page).last()).toContainText("Looking now.");
+  await page.getByRole("button", { name: "Stop generating" }).click();
+  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
+
+  await page.reload();
+  await expect(replies(page).last()).toContainText("Looking now.");
+  await expect(page.getByText("Stopped", { exact: true })).toBeVisible();
+});
+
+test("an older app stops a reply by disconnecting", async ({ request, playwright }) => {
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  const client = await playwright.request.newContext({
+    storageState: "e2e/.auth/user.json",
+  });
+  const message = scripted("old", [{ delayMs: 30_000, text: "too late" }]);
+  // No turn id, and the connection is dropped after a moment.
+  await client
+    .post(`${BASE_URL}/api/chat`, {
+      headers: { origin: BASE_URL },
+      data: { conversationId: id, message },
+      timeout: 3_000,
+    })
+    .catch(() => undefined);
+  await client.dispose();
+  await expect
+    .poll(async () => {
+      const chat = await request.get(`/api/chat/conversations/${id}`);
+      return (await chat.json()) as { activeTurnId: string | null };
+    })
+    .toMatchObject({ activeTurnId: null });
+});
+
+test("text and actions keep their order, live and after a refresh", async ({ page, request }) => {
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  await send(
+    page,
+    scripted("order", [
+      { text: "Looking first.", tool: "list_sections", input: {} },
+      { text: "All done." },
+    ]),
+  );
+  const inOrder = /Looking first\.[\s\S]*list_sections[\s\S]*All done\./;
+  await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
+  await page.reload();
+  await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
+});
+
+test("a reply started in the widget continues on the full page", async ({ page }) => {
+  const message = unique("carry");
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Open assistant chat" }).click();
+  await send(page, scripted(message, [{ delayMs: 6_000, text: "carried over" }]));
+  await expect(page.getByRole("button", { name: "Stop generating" })).toBeVisible();
+  await page.getByLabel("Open full chat page").click();
+  await expect(page).toHaveURL(/\/chat\/.+/);
+  await expect(userMessages(page)).toContainText([message]);
+  await expect(replies(page).last()).toContainText("carried over");
+});
+
+test("switching chats does not lose the reply being written", async ({ page, request }) => {
+  const other = unique("other");
+  const otherId = await createChat(request, other);
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  await send(page, scripted("away", [{ delayMs: 6_000, text: "still here" }]));
+  const history = () => page.getByRole("button", { name: "Conversation history" }).click();
+  const pick = (title: string) =>
+    page.getByRole("dialog").getByRole("button", { name: title, exact: true }).click();
+  await history();
+  await pick(other);
+  await expect(page).toHaveURL(new RegExp(otherId));
+  await expect(userMessages(page)).toHaveText([other]);
+  await history();
+  await pick(first);
+  await expect(userMessages(page)).toHaveCount(2);
+  await expect(replies(page).last()).toContainText("still here");
+});
+
+test("a dropped connection says so, and Retry repeats nothing", async ({ page, request }) => {
+  // Cuts the first reply off in the browser as its action starts. The server
+  // carries on, as it would with a real network drop.
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window);
+    let cut = false;
+    window.fetch = async (input, init) => {
+      const response = await real(input, init);
+      if (cut || input !== "/api/chat" || !String(init?.body).includes("[script]")) return response;
+      cut = true;
+      const reader = response.body!.getReader();
+      const decoder = new TextDecoder();
+      const body = new ReadableStream({
+        async pull(controller) {
+          const { value, done } = await reader.read();
+          if (done) return controller.close();
+          controller.enqueue(value);
+          if (decoder.decode(value).includes('"state":"start"')) {
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            controller.error(new TypeError("network error"));
+            void reader.cancel();
+          }
+        },
+      });
+      return new Response(body, { status: response.status, headers: response.headers });
+    };
+  });
+
+  const first = unique("seed");
+  const id = await createChat(request, first);
+  await openChat(page, id, first);
+  const section = unique("dropped");
+  await send(
+    page,
+    scripted("drop", [
+      { text: "Half a", tool: "create_section", input: { name: section } },
+      { delayMs: 4_000, text: "finished" },
+    ]),
+  );
+  await expect(page.getByText("Connection lost", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Creating section…")).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Retry" }).click();
+  await expect(replies(page).last()).toContainText("finished");
+  await expect(userMessages(page)).toHaveCount(2);
+  const chat = await (await request.get(`/api/chat/conversations/${id}`)).json();
+  const actions = (chat.messages as { toolCalls: { state: string }[] }[]).flatMap((m) => m.toolCalls);
+  expect(actions.map((call) => call.state)).toEqual(["ok"]);
+});
+
+test("the sidebar is right after Stop", async ({ page, request, isMobile }) => {
+  test.skip(isMobile, "Phones have no sidebar");
+  const first = unique("seed");
+  await openChat(page, await createChat(request, first), first);
+  const section = unique("counted");
+  await send(
+    page,
+    scripted("count", [
+      { tool: "create_section", input: { name: section } },
+      { delayMs: 30_000, text: "too late" },
+    ]),
+  );
+  await expect(replies(page).last()).toContainText("create_section");
+  await page.getByRole("button", { name: "Stop generating" }).click();
+  await expect(page.locator('[data-slot="sidebar"]').getByText(section)).toBeVisible({
+    timeout: 5_000,
+  });
+});
+
+test("the full page finds a widget chat that got its address on the way", async ({ page }) => {
+  // Holds the message in the browser until Open full chat has been pressed, so
+  // the link pressed still points at /chat.
+  await page.addInitScript(() => {
+    const real = window.fetch.bind(window);
+    const held = new Promise<void>((resolve) => {
+      addEventListener("click", (event) => {
+        if ((event.target as Element).closest('[aria-label="Open full chat page"]')) resolve();
+      });
+    });
+    window.fetch = async (input, init) => {
+      if (input === "/api/chat") await held;
+      return real(input, init);
+    };
+  });
+  const message = unique("slowpage");
+  await page.goto("/dashboard");
+  await page.getByRole("button", { name: "Open assistant chat" }).click();
+  // The page is slow to arrive, so the chat has its id by the time it does.
+  await page.route((url) => url.pathname === "/chat", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 8_000));
+    await route.continue();
+  });
+  await send(page, message);
+  await page.getByLabel("Open full chat page").click();
+  await expect(page).toHaveURL(/\/chat\/.+/);
+  await expect(userMessages(page)).toContainText([message]);
+  await expect(replies(page).last()).toContainText(`I received: ${message}`);
 });

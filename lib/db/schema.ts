@@ -508,6 +508,39 @@ export const conversations = pgTable(
   (table) => [index("Conversation_userId_idx").on(table.userId)],
 );
 
+// One reply: what the server did with one user message. Holds no message text,
+// only its state.
+export const CHAT_TURN_STATUSES = ["running", "done", "stopped", "failed"] as const;
+
+export const chatTurns = pgTable(
+  "ChatTurn",
+  {
+    // Created by the client, so a repeated request is recognised.
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    conversationId: text("conversationId")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    status: text("status", { enum: CHAT_TURN_STATUSES }).notNull().default("running"),
+    model: text("model").notNull(),
+    // A code (lib/ai/stream-error.ts), never the provider's message.
+    errorCode: text("errorCode"),
+    inputTokens: integer("inputTokens"),
+    outputTokens: integer("outputTokens"),
+    stopRequestedAt: timestamp("stopRequestedAt", { mode: "date" }),
+    startedAt: timestamp("startedAt", { mode: "date" }).notNull().defaultNow(),
+    endedAt: timestamp("endedAt", { mode: "date" }),
+  },
+  (table) => [
+    index("ChatTurn_conversationId_idx").on(table.conversationId),
+    // One running reply per chat.
+    uniqueIndex("ChatTurn_one_running_idx")
+      .on(table.conversationId)
+      .where(sql`${table.status} = 'running'`),
+  ],
+);
+
 export const chatMessages = pgTable(
   "ChatMessage",
   {
@@ -517,6 +550,8 @@ export const chatMessages = pgTable(
     conversationId: text("conversationId")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
+    // Null on messages saved before turns existed.
+    turnId: text("turnId").references(() => chatTurns.id, { onDelete: "set null" }),
     // Deterministic ordering within a conversation (0, 1, 2, …).
     idx: integer("idx").notNull(),
     role: text("role").notNull(), // "user" | "assistant"

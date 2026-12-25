@@ -3,6 +3,8 @@ import type { LanguageModel } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { z } from "zod";
 
+import { UNFINISHED_NOTE_MARK } from "@/lib/ai/history";
+
 // A test-only stand-in for the AI provider (CHAT-TEST-01). It follows the script
 // written into the user's message, so browser tests get the same reply every
 // time and never touch the network. See lib/ai/scripted-model.md.
@@ -55,7 +57,8 @@ export function nextStep(prompt: CallOptions["prompt"]): ScriptStep {
   if (at === -1) {
     // No script: repeat every user message the model was given, so a test can
     // see exactly which history reached the provider.
-    return { text: `Scripted reply. I received: ${users.join(" | ")}` };
+    const held = JSON.stringify(prompt).includes(UNFINISHED_NOTE_MARK) ? " [told not to continue]" : "";
+    return { text: `Scripted reply. I received: ${users.join(" | ")}${held}` };
   }
   const steps = z.array(stepSchema).parse(JSON.parse(latest.slice(at + SCRIPT_MARKER.length)));
   return steps[done] ?? { text: "Script finished." };
