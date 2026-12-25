@@ -1,4 +1,4 @@
-import { memo, useState, type ReactNode } from "react";
+import { Fragment, memo, useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import type { ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
@@ -6,6 +6,7 @@ import { replyPieces } from "@/lib/ai/client/messages";
 import { formatToolSignature, toolMetaFor } from "@/lib/ai/tool-catalog";
 import { useTheme } from "~/theme/theme";
 
+import { ApprovalCard, type Decide } from "./approval-card";
 import { Markdown } from "./markdown";
 
 // A collapsible monospace row: one line closed, the detail open.
@@ -72,7 +73,13 @@ function ToolCall({ call }: { call: ToolCallView }) {
 }
 
 // Memoized: only the reply being streamed changes.
-export const Message = memo(function Message({ message, streaming }: { message: ChatMessageView; streaming: boolean }) {
+export const Message = memo(function Message({ message, streaming, busy, onDecide }: {
+  message: ChatMessageView;
+  streaming: boolean;
+  // A reply is being written in this chat.
+  busy?: boolean;
+  onDecide: Decide;
+}) {
   const { colors, font } = useTheme();
   const outcome = message.error ?? (message.status === "stopped" ? "Stopped" : null);
   const note = outcome ? (
@@ -92,7 +99,14 @@ export const Message = memo(function Message({ message, streaming }: { message: 
   return (
     <View style={{ gap: 4 }}>
       {replyPieces(message).map((piece, index) =>
-        piece.type === "tool" ? <ToolCall key={piece.call.id} call={piece.call} /> : <Markdown key={`text-${index}`} text={piece.text} />,
+        piece.type === "tool" ? (
+          <Fragment key={piece.call.id}>
+            <ToolCall call={piece.call} />
+            {piece.call.approval ? <ApprovalCard approval={piece.call.approval} disabled={!!busy} onDecide={onDecide} /> : null}
+          </Fragment>
+        ) : (
+          <Markdown key={`text-${index}`} text={piece.text} />
+        ),
       )}
       {thinking ? <Text style={{ color: colors.mutedForeground, fontFamily: font.regular }}>Thinking…</Text> : null}
       {note}

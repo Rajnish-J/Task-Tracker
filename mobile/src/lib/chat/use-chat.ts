@@ -2,8 +2,9 @@ import { useQueryClient } from "@tanstack/react-query";
 import { fetch as streamingFetch } from "expo/fetch";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import type { ChatMessageView } from "@/lib/ai/chat-types";
+import type { ApprovalView, ChatMessageView } from "@/lib/ai/chat-types";
 import {
+  applyApproval,
   applyEvent,
   changedData,
   chatRequest,
@@ -117,7 +118,12 @@ export function useChat(savedId: string | null) {
                 ended = true;
                 mutated = Boolean(event.data.mutated);
               }
-              if (event.event === "tool" && event.data.ok && MUTATION_TOOL_NAMES.has(String(event.data.name))) mutated = true;
+              // A typed "yes" or "no" answered a card further up.
+              if (event.event === "approval") {
+                setLive((current) => current && applyApproval(current, event.data as unknown as ApprovalView));
+                continue;
+              }
+              if (event.event === "tool" && event.data.ok && !event.data.approval && MUTATION_TOOL_NAMES.has(String(event.data.name))) mutated = true;
               if (event.event === "error") setError(String(event.data.message ?? "Something went wrong."));
               setLive((current) => current && current.map((m) => (m.id === replyId ? applyEvent(m, event) : m)));
             }
@@ -171,6 +177,31 @@ export function useChat(savedId: string | null) {
     await send(lost.text, lost.chat, lost.turnId);
   }, [conversationId, lost, queryClient, send]);
 
+  // The Delete and Cancel buttons.
+  const decide = useCallback(
+    async (approval: ApprovalView, decision: "approve" | "cancel") => {
+      try {
+        const outcome = await chatApi<{ approval: ApprovalView; message: { id: string; text: string } }>(
+          `/approvals/${approval.id}`,
+          { method: "POST", body: { decision } },
+        );
+        setError(null);
+        setLive((current) => [
+          ...applyApproval(current ?? history ?? [], outcome.approval),
+          { id: outcome.message.id, role: "assistant", text: outcome.message.text, toolCalls: [] },
+        ]);
+        if (outcome.approval.status === "approved") void queryClient.invalidateQueries({ queryKey: ["space"] });
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Could not reach the server. Nothing was deleted.");
+        // Answered elsewhere, or expired: show what the server has.
+        setLive(null);
+        setLoadedId(conversationId);
+      }
+      if (conversationId) void queryClient.invalidateQueries({ queryKey: conversationKey(conversationId) });
+    },
+    [conversationId, history, queryClient],
+  );
+
   // A reply this screen is not streaming: the app was closed while it was written.
   const activeTurnId = live ? null : (saved.data?.activeTurnId ?? null);
 
@@ -194,5 +225,5 @@ export function useChat(savedId: string | null) {
     } else if (activeTurnId) void requestStop(activeTurnId);
   }, [activeTurnId]);
 
-  return { messages, saved, isLoading, isStreaming: isStreaming || !!activeTurnId, error, send, stop, retry: lost ? retry : undefined };
+  return { messages, saved, isLoading, isStreaming: isStreaming || !!activeTurnId, error, send, stop, decide, retry: lost ? retry : undefined };
 }
