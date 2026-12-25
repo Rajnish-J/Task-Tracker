@@ -13,7 +13,7 @@ import { Markdown } from "@/components/chat/markdown";
 import { ToolCallRow } from "@/components/chat/tool-call-row";
 import type { ChatMessageView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
-import { busyText, secondsLeft, replyPieces } from "@/lib/ai/client/messages";
+import { allowanceText, busyText, secondsLeft, replyPieces } from "@/lib/ai/client/messages";
 import { cn } from "@/lib/utils";
 
 // How close to the bottom the user must be for the view to keep following a
@@ -100,6 +100,9 @@ const MessageBubble = React.memo(function MessageBubble({
         {/* The model reasons for a second or two before the first token; an
             empty bubble with a caret reads as frozen. */}
         {streaming ? <Progress key={message.waitingUntil ?? 0} until={message.waitingUntil} thinking={thinking} /> : null}
+        {message.allowance ? (
+          <p className="px-1.5 text-xs text-muted-foreground">{allowanceText(message.allowance)}</p>
+        ) : null}
         {message.error ? (
           <p className="px-1.5 text-xs text-destructive">{message.error}</p>
         ) : message.status === "stopped" ? (

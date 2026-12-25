@@ -11,8 +11,8 @@ import * as core from "../schema";
 const AUTH_TABLES = new Set(["user", "session", "account", "verification"]);
 // Tables added after 0017 bring their policies in their own migration.
 const read = (...files: string[]) => files.map((file) => readFileSync(file, "utf8")).join("\n");
-const up = read("drizzle/0017_row_level_security.sql", "drizzle/0018_chat_turn.sql", "drizzle/0019_chat_approval.sql");
-const down = read("drizzle/rls/0017_row_level_security_down.sql", "drizzle/rls/0018_chat_turn_down.sql", "drizzle/rls/0019_chat_approval_down.sql");
+const up = read("drizzle/0017_row_level_security.sql", "drizzle/0018_chat_turn.sql", "drizzle/0019_chat_approval.sql", "drizzle/0021_chat_allowance.sql");
+const down = read("drizzle/rls/0017_row_level_security_down.sql", "drizzle/rls/0018_chat_turn_down.sql", "drizzle/rls/0019_chat_approval_down.sql", "drizzle/rls/0021_chat_allowance_down.sql");
 
 const tables = [core, health, finance]
   .flatMap((m) => Object.values(m))

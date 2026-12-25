@@ -75,6 +75,10 @@ export function replyPieces({ parts, text, toolCalls }: ChatMessageView): ReplyP
 // nothing returns the same object, so memoized bubbles do not repaint.
 export function applyEvent(message: ChatMessageView, { event, data }: SseEvent): ChatMessageView {
   if (event === "text") return appendText(message, String(data.delta ?? ""));
+  if (event === "allowance") {
+    const { remaining, resetsAt } = data as { remaining: number; resetsAt: string };
+    return { ...message, allowance: { remaining, resetsAt } };
+  }
   if (event === "waiting") {
     return { ...message, waitingUntil: Date.now() + Number(data.seconds ?? 0) * 1000 };
   }
@@ -131,6 +135,12 @@ export const secondsLeft = (until: number | undefined, now = Date.now()) =>
   until ? Math.max(0, Math.ceil((until - now) / 1000)) : 0;
 
 export const busyText = (seconds: number) => `The AI is busy, continuing in ${seconds} s`;
+
+export function allowanceText({ remaining, resetsAt }: { remaining: number; resetsAt: string }) {
+  const at = new Date(resetsAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const left = remaining === 0 ? "No messages" : `${remaining} message${remaining === 1 ? "" : "s"}`;
+  return `${left} left today · resets at ${at}`;
+}
 
 export const CONNECTION_LOST = "Connection lost";
 

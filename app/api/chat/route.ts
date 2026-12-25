@@ -13,6 +13,7 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { countReply, dailyLimit, runningLow, usedUpMessage } from "@/lib/ai/allowance";
 import {
   cancelPending,
   createApproval,
@@ -232,6 +233,8 @@ class TurnConflict extends Error {
   }
 }
 
+class AllowanceUsed extends Error {}
+
 // Runs the user's typed answer and saves it as the reply to their message.
 async function answerApprovals(
   uid: string,
@@ -325,6 +328,8 @@ async function reply(req: Request, timing: ReplyTiming) {
   const cipher = await userCipher(uid);
   const answer = typedAnswer(body.message);
 
+  const limit = dailyLimit();
+
   // Everything the reply needs before the model is called, in one transaction:
   // fewer database trips, and a refused request leaves nothing behind. Null when
   // the chat is not the user's.
@@ -365,7 +370,12 @@ async function reply(req: Request, timing: ReplyTiming) {
         [{ role: "user", content: [{ type: "text", text: body.message }], text: body.message }],
         tx,
       );
+      // An answer to a waiting delete asks nothing of the AI.
+      const used = answering ? 0 : await countReply(tx, uid);
+      if (limit && used > limit) throw new AllowanceUsed();
+
       return {
+        allowance: runningLow(used, limit),
         convId,
         turnId: started.id,
         waiting,
@@ -381,6 +391,9 @@ async function reply(req: Request, timing: ReplyTiming) {
       opened = await open();
       break;
     } catch (error) {
+      if (error instanceof AllowanceUsed) {
+        return NextResponse.json({ error: usedUpMessage(limit) }, { status: 429 });
+      }
       if (!(error instanceof TurnConflict)) throw error;
       // The same request again: answer with the turn it already made.
       const turn = body.turnId ? await findTurn(uid, body.turnId) : undefined;
@@ -394,7 +407,7 @@ async function reply(req: Request, timing: ReplyTiming) {
   if (!opened) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
   }
-  const { convId, turnId, waiting, answering, history, snapshot } = opened;
+  const { allowance, convId, turnId, waiting, answering, history, snapshot } = opened;
   timing.mark("load");
 
   // The reply ends on Stop, not when the page closes. Installed apps send no
@@ -459,6 +472,7 @@ async function reply(req: Request, timing: ReplyTiming) {
       try {
         sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
         timing.mark("firstEvent");
+        if (allowance) sse(controller, "allowance", allowance);
         // Text from a later step starts a new paragraph. Put in the stream so
         // that installed apps, which only append, show it too.
         let wrote = false;

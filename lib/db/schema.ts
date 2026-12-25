@@ -537,6 +537,21 @@ export const chatApprovals = pgTable(
 
 export const CHAT_TURN_STATUSES = ["running", "done", "stopped", "failed"] as const;
 
+// Replies asked for by each user each day (CHAT-LIMIT-04). Kept apart from the
+// chats, so deleting one does not give the allowance back.
+export const chatUsage = pgTable(
+  "ChatUsage",
+  {
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // "YYYY-MM-DD" in UTC.
+    day: text("day").notNull(),
+    replies: integer("replies").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day] })],
+);
+
 export const chatTurns = pgTable(
   "ChatTurn",
   {
