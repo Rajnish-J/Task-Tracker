@@ -20,8 +20,8 @@ export function createOneTrip(connectionString: string) {
       [
         sql(scopeStatement(uid)),
         // The driver reads `types` only here, on the query itself. Given to
-        // neon() or transaction() it is ignored, and Drizzle's dates come back
-        // shifted by the server's time zone.
+        // neon() or transaction() it is ignored: times then lose their
+        // milliseconds, and in raw SQL shift by the server's time zone.
         sql(config.text, params ?? config.values ?? [], config.types ? { types: config.types } : {}),
       ],
       { arrayMode: config.rowMode === "array", fullResults: true },

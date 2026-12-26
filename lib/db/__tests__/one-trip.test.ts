@@ -47,7 +47,7 @@ const readTurn = () =>
 
 describe("a single query in one trip", () => {
   it("sets the user first, in the same request, and counts one trip", async () => {
-    reply = answer([field("id", 25), field("startedAt", 1114)], [["t1", "2026-01-02 03:04:05"]]);
+    reply = answer([field("id", 25), field("startedAt", 1114)], [["t1", "2026-01-02 03:04:05.678"]]);
     const trips = await countTrips(async (count) => {
       await runAsUser("user_1", async () => void (await readTurn()));
       return count();
@@ -59,16 +59,12 @@ describe("a single query in one trip", () => {
     expect(sent[0].queries![1].params).toEqual(["t1"]);
   });
 
-  it("reads a time as UTC, wherever the server is", async () => {
-    reply = answer([field("id", 25), field("startedAt", 1114)], [["t1", "2026-01-02 03:04:05"]]);
-    const before = process.env.TZ;
-    process.env.TZ = "Asia/Kolkata";
-    try {
-      const [row] = await runAsUser("user_1", async () => await readTurn());
-      expect(row).toEqual({ id: "t1", startedAt: new Date("2026-01-02T03:04:05.000Z") });
-    } finally {
-      process.env.TZ = before;
-    }
+  it("reads times as the usual way does: exact in a column, as sent in raw SQL", async () => {
+    reply = answer([field("id", 25), field("startedAt", 1114)], [["t1", "2026-01-02 03:04:05.678"]]);
+    const [row] = await runAsUser("user_1", async () => await readTurn());
+    expect(row).toEqual({ id: "t1", startedAt: new Date("2026-01-02T03:04:05.678Z") });
+    const raw = await runAsUser("user_1", async () => await db.execute(sql`select now()`));
+    expect(raw.rows[0].startedAt).toBe("2026-01-02 03:04:05.678");
   });
 
   it("returns named rows and a row count for raw SQL", async () => {
