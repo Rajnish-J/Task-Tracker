@@ -52,14 +52,14 @@ depends_on: ["sending-and-tests", "reliable-replies"]
 
 **Tasks**
 
-- [ ] Always send every tool the user has enabled. Ignore `autoSelect` on the server, including from installed Android apps.
-- [ ] Remove the Auto button and switch from the web and Android.
-- [ ] Remove `tool-select.ts` and the “Selected 12 of 22 tools” row.
+- [x] Always send every tool the user has enabled. Ignore `autoSelect` on the server, including from installed Android apps.
+- [x] Remove the Auto button and switch from the web and Android.
+- [x] Remove `tool-select.ts` and the “Selected 12 of 22 tools” row.
 
 **Acceptance criteria**
 
-- [ ] Delete, then “yes”, deletes the project.
-- [ ] All 24 test phrases have the needed tool available.
+- [x] Delete, then “yes”, deletes the project.
+- [x] All 24 test phrases have the needed tool available.
 
 ---
 
@@ -78,14 +78,14 @@ With 0 of 22 tools enabled, the assistant can still create tasks, because an emp
 
 **Tasks**
 
-- [ ] A missing list means all tools. An empty list means none.
-- [ ] With no tools, send the request without tools and tell the AI it can only talk.
-- [ ] Check the disabled list on the server for every call.
+- [x] A missing list means all tools. An empty list means none.
+- [x] With no tools, send the request without tools and tell the AI it can only talk.
+- [x] Check the disabled list on the server for every call.
 
 **Acceptance criteria**
 
-- [ ] With everything off, no action can run.
-- [ ] With one group off, only that group is refused.
+- [x] With everything off, no action can run.
+- [x] With one group off, only that group is refused.
 
 ---
 
@@ -104,14 +104,14 @@ With 0 of 22 tools enabled, the assistant can still create tasks, because an emp
 
 **Tasks**
 
-- [ ] Accept only real calendar dates in `YYYY-MM-DD` form.
-- [ ] Return a message the assistant can explain.
-- [ ] Check every other place that uses the function.
+- [x] Accept only real calendar dates in `YYYY-MM-DD` form.
+- [x] Return a message the assistant can explain.
+- [x] Check every other place that uses the function.
 
 **Acceptance criteria**
 
-- [ ] 31 February and 2027-13-01 are refused in chat, in the forms and in `/api/v1`.
-- [ ] 29 February 2028 is accepted.
+- [x] 31 February and 2027-13-01 are refused in chat, in the forms and in `/api/v1`.
+- [x] 29 February 2028 is accepted.
 
 ---
 
@@ -130,13 +130,13 @@ In an update, `null` erases the field. Models do send `null` for fields they are
 
 **Tasks**
 
-- [ ] Treat `null` as “no change” in every update tool.
-- [ ] Add a `clear` list for fields the user asked to remove.
+- [x] Treat `null` as “no change” in every update tool.
+- [x] Add a `clear` list for fields the user asked to remove.
 
 **Acceptance criteria**
 
-- [ ] Changing the priority with `null` in every other field changes only the priority.
-- [ ] “Remove the due date” still works.
+- [x] Changing the priority with `null` in every other field changes only the priority.
+- [x] “Remove the due date” still works.
 
 ---
 
@@ -154,13 +154,13 @@ In an update, `null` erases the field. Models do send `null` for fields they are
 
 **Tasks**
 
-- [ ] New `find_tasks` tool: text, due from and to, overdue, status, priority, project; up to 50 results with their board and column ids.
-- [ ] Titles are encrypted, so filter by date and status in the database, then match text after decrypting.
+- [x] New `find_tasks` tool: text, due from and to, overdue, status, priority, project; up to 50 results with their board and column ids.
+- [x] Titles are encrypted, so filter by date and status in the database, then match text after decrypting.
 
 **Acceptance criteria**
 
-- [ ] “What’s due this week?” needs at most 2 AI calls.
-- [ ] A task name that exists on two boards returns both, and the assistant asks which one.
+- [x] “What’s due this week?” needs at most 2 AI calls.
+- [x] A task name that exists on two boards returns both, and the assistant asks which one.
 
 ---
 
@@ -178,15 +178,15 @@ Tool descriptions use most of each request, and the per-minute token limit allow
 
 **Tasks**
 
-- [ ] Merge similar tools, from 22 to about 14: one save tool for each of section, project and column; one tool to add checklist items; one to update them.
-- [ ] Shorten the descriptions and results.
-- [ ] Map old tool names to new ones for saved chats, saved preferences and installed Android apps.
+- [x] Merge similar tools, from 22 to about 14: one save tool for each of section, project and column; one tool to add checklist items; one to update them.
+- [x] Shorten the descriptions and results.
+- [x] Map old tool names to new ones for saved chats, saved preferences and installed Android apps.
 
 **Acceptance criteria**
 
-- [ ] All tool definitions together are under 1,800 tokens.
-- [ ] The phrase set scores no lower than before.
-- [ ] Old chats still show their actions.
+- [x] All tool definitions together are under 1,800 tokens.
+- [x] The phrase set scores no lower than before.
+- [x] Old chats still show their actions.
 
 ---
 
@@ -204,14 +204,14 @@ The workspace snapshot sits early in the prompt and changes often, which prevent
 
 **Tasks**
 
-- [ ] Keep instructions and tools first and unchanged. Put the snapshot and the date at the end.
-- [ ] Send the user’s local date and time zone.
-- [ ] Limit the snapshot size for users with many boards.
+- [x] Keep instructions and tools first and unchanged. Put the snapshot and the date at the end.
+- [x] Send the user’s local date and time zone.
+- [x] Limit the snapshot size for users with many boards.
 
 **Acceptance criteria**
 
-- [ ] The start of the prompt is identical for two messages from the same user, checked by a test.
-- [ ] “Due today” is right for a user in India at 1 AM.
+- [x] The start of the prompt is identical for two messages from the same user, checked by a test.
+- [x] “Due today” is right for a user in India at 1 AM.
 
 ---
 
@@ -229,13 +229,13 @@ There is no way to tell whether a prompt, tool or model change makes the assista
 
 **Tasks**
 
-- [ ] About 40 real phrases with the expected action, including follow-ups, “yes”, other languages, ambiguous names, off-topic requests and hidden instructions in a task title.
-- [ ] A command that runs them on a chosen model, respects the limits and prints a score.
-- [ ] Run by hand before a release, not in CI.
+- [x] About 40 real phrases with the expected action, including follow-ups, “yes”, other languages, ambiguous names, off-topic requests and hidden instructions in a task title.
+- [x] A command that runs them on a chosen model, respects the limits and prints a score.
+- [x] Run by hand before a release, not in CI.
 
 **Acceptance criteria**
 
-- [ ] At least 90% of the phrases choose the right action on the default model.
+- [x] At least 90% of the phrases choose the right action on the default model.
 
 ---
 
@@ -254,15 +254,15 @@ The AI decides by itself whether to ask first.
 
 **Tasks**
 
-- [ ] Require approval for deleting a project, section or column, and for deleting more than one task in a reply.
-- [ ] Try the approval support already in the installed AI SDK first.
-- [ ] An approval belongs to one user, one chat and one exact action. It works once and expires after 10 minutes.
-- [ ] Check that the item still exists and has not changed owner before deleting.
+- [x] Require approval for deleting a project, section or column, and for deleting more than one task in a reply.
+- [x] Try the approval support already in the installed AI SDK first.
+- [x] An approval belongs to one user, one chat and one exact action. It works once and expires after 10 minutes.
+- [x] Check that the item still exists and has not changed owner before deleting.
 
 **Acceptance criteria**
 
-- [ ] No delete runs without an approval, even if the AI tries.
-- [ ] Another user, or a second use of the same approval, is refused.
+- [x] No delete runs without an approval, even if the AI tries.
+- [x] Another user, or a second use of the same approval, is refused.
 
 ---
 
@@ -281,14 +281,14 @@ Typing “yes” is unclear about what will be lost.
 
 **Tasks**
 
-- [ ] A card with the item’s name and what goes with it, for example “Mobile App: 3 columns, 12 tasks”.
-- [ ] Delete and Cancel buttons that work by keyboard and in the widget.
-- [ ] Typing “yes” or “no” answers the open card.
+- [x] A card with the item’s name and what goes with it, for example “Mobile App: 3 columns, 12 tasks”.
+- [x] Delete and Cancel buttons that work by keyboard and in the widget.
+- [x] Typing “yes” or “no” answers the open card.
 
 **Acceptance criteria**
 
-- [ ] The card shows the real counts.
-- [ ] After a choice, the card shows the result and its buttons are gone.
+- [x] The card shows the real counts.
+- [x] After a choice, the card shows the result and its buttons are gone.
 
 ---
 
@@ -306,13 +306,13 @@ Installed apps do not know about approval cards.
 
 **Tasks**
 
-- [ ] Add the card to the Android chat.
-- [ ] Clients say that they support approvals. For those that do not, the assistant asks in text and the server accepts a clear “yes” to that one question.
+- [x] Add the card to the Android chat.
+- [x] Clients say that they support approvals. For those that do not, the assistant asks in text and the server accepts a clear “yes” to that one question.
 
 **Acceptance criteria**
 
-- [ ] An older app can still delete a project by answering “yes”.
-- [ ] A new app shows the card.
+- [x] An older app can still delete a project by answering “yes”.
+- [x] A new app shows the card.
 
 ---
 
@@ -330,16 +330,16 @@ A refresh or a second tab must not lose or repeat a pending delete.
 
 **Tasks**
 
-- [ ] Show a pending card again when the chat is opened.
-- [ ] Show expired and cancelled cards as such.
+- [x] Show a pending card again when the chat is opened.
+- [x] Show expired and cancelled cards as such.
 
 **Acceptance criteria**
 
-- [ ] Refresh, then Delete: works once.
-- [ ] A card answered in one tab cannot be used in another.
+- [x] Refresh, then Delete: works once.
+- [x] A card answered in one tab cannot be used in another.
 
 ## 4. Definition of done
 
 - [ ] All 12 sub-issues merged into `develop`.
-- [ ] Lint, typecheck, build and tests pass, including the browser tests.
+- [x] Lint, typecheck, build and tests pass, including the browser tests.
 - [ ] Checked signed in, at desktop and phone widths, and with an installed Android build.

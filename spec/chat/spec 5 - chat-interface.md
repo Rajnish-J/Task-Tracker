@@ -43,15 +43,15 @@ Normal users cannot read tool names and ids.
 
 **Tasks**
 
-- [ ] Show “Created task: Login screen” with an Open link to the board.
-- [ ] Clear states for running, done and failed, not by colour alone.
-- [ ] Keep the technical details behind a click.
-- [ ] Use the same wording on Android.
+- [x] Show “Created task: Login screen” with an Open link to the board.
+- [x] Clear states for running, done and failed, not by colour alone.
+- [x] Keep the technical details behind a click.
+- [x] Use the same wording on Android.
 
 **Acceptance criteria**
 
-- [ ] No ids or tool names are visible by default.
-- [ ] Open goes to the right board and task.
+- [x] No ids or tool names are visible by default.
+- [x] Open goes to the right board and task.
 
 ---
 
@@ -69,12 +69,12 @@ Task lists arrive as plain tables with no links.
 
 **Tasks**
 
-- [ ] Show found tasks as cards with status, priority and due date.
-- [ ] Build them from the tool result, not from the AI’s text.
+- [x] Show found tasks as cards with status, priority and due date.
+- [x] Build them from the tool result, not from the AI’s text.
 
 **Acceptance criteria**
 
-- [ ] “What’s due this week?” shows cards that open the task.
+- [x] “What’s due this week?” shows cards that open the task.
 
 ---
 
@@ -93,13 +93,13 @@ Task lists arrive as plain tables with no links.
 
 **Tasks**
 
-- [ ] Add them to `lib/ai/markdown.ts` and to both renderers.
-- [ ] Never render raw HTML from the AI; only treat `<br>` as a line break.
-- [ ] Unit tests, including half-finished text while streaming.
+- [x] Add them to `lib/ai/markdown.ts` and to both renderers.
+- [x] Never render raw HTML from the AI; only treat `<br>` as a line break.
+- [x] Unit tests, including half-finished text while streaming.
 
 **Acceptance criteria**
 
-- [ ] The sample from the test report looks right on the web and Android.
+- [x] The sample from the test report looks right on the web and Android.
 
 ---
 
@@ -118,12 +118,12 @@ The Send button sticks out of the message box on phones and in the widget. Long 
 
 **Tasks**
 
-- [ ] Let the model name shrink before the Send button moves.
-- [ ] Break long words in messages.
+- [x] Let the model name shrink before the Send button moves.
+- [x] Break long words in messages.
 
 **Acceptance criteria**
 
-- [ ] Everything stays inside its box at 320, 360 and 390 px and in the widget.
+- [x] Everything stays inside its box at 320, 360 and 390 px and in the widget.
 
 ---
 
@@ -142,13 +142,13 @@ Quick-start cards cannot be reached by keyboard. The delete button in the histor
 
 **Tasks**
 
-- [ ] Make the cards real buttons.
-- [ ] Show the delete button on focus and on touch screens, and add Rename to the drawer.
-- [ ] Announce new replies and errors to screen readers, without reading every word as it streams.
+- [x] Make the cards real buttons.
+- [x] Show the delete button on focus and on touch screens, and add Rename to the drawer.
+- [x] Announce new replies and errors to screen readers, without reading every word as it streams.
 
 **Acceptance criteria**
 
-- [ ] Every chat action can be done with the keyboard alone.
+- [x] Every chat action can be done with the keyboard alone.
 
 ---
 
@@ -167,13 +167,13 @@ Four chat areas use native scrollbars: the messages, the history drawer, the too
 
 **Tasks**
 
-- [ ] Move them to `components/ui/scroll-area.tsx`.
-- [ ] Keep “Jump to latest” and following the reply while it streams.
+- [x] Move them to `components/ui/scroll-area.tsx`.
+- [x] Keep “Jump to latest” and following the reply while it streams.
 
 **Acceptance criteria**
 
-- [ ] No native scrollbar is visible in chat.
-- [ ] Scrolling up during a reply still stops the following.
+- [x] No native scrollbar is visible in chat.
+- [x] Scrolling up during a reply still stops the following.
 
 ---
 
@@ -192,16 +192,16 @@ A reply cannot be copied or asked for again.
 
 **Tasks**
 
-- [ ] Copy on every reply. Retry on failed and stopped replies.
-- [ ] Say before a Retry when some actions were already done.
+- [x] Copy on every reply. Retry on failed and stopped replies.
+- [x] Say before a Retry when some actions were already done.
 
 **Acceptance criteria**
 
-- [ ] Copy keeps lists and tables readable.
-- [ ] Retry does not repeat finished actions.
+- [x] Copy keeps lists and tables readable.
+- [x] Retry does not repeat finished actions.
 
 ## 4. Definition of done
 
 - [ ] All 7 sub-issues merged into `develop`.
-- [ ] Lint, typecheck, build and tests pass, including the browser tests.
+- [x] Lint, typecheck, build and tests pass, including the browser tests.
 - [ ] Checked signed in, at desktop and phone widths.
