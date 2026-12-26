@@ -15,6 +15,8 @@ const DATABASE_URL = testDatabaseUrl();
 export const APP_ENV: Record<string, string> = {
   DATABASE_URL,
   DATABASE_URL_ADMIN: DATABASE_URL,
+  // Run the tests again with DB_ONE_TRIP=1 to cover lib/db/one-trip.ts.
+  DB_ONE_TRIP: process.env.DB_ONE_TRIP ?? "",
   CHAT_SCRIPTED_AI: "1",
   GROQ_API_KEY: "scripted",
   GROQ_MODEL: "openai/gpt-oss-120b",

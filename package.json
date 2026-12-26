@@ -38,6 +38,7 @@
     "db:chat-usage": "node --env-file=.env scripts/apply-chat-usage-schema.mjs",
     "db:chat-usage:down": "node --env-file=.env scripts/apply-chat-usage-schema.mjs --down",
     "db:security:rls": "tsx --env-file=.env scripts/check-rls.ts",
+    "db:one-trip:check": "tsx --env-file=.env scripts/check-one-trip.ts",
     "db:security:verify": "tsx --env-file=.env scripts/verify-security.ts",
     "db:security:bench": "tsx scripts/bench-decrypt.ts",
     "db:keys:rotate": "tsx --env-file=.env scripts/rotate-keys.ts",
