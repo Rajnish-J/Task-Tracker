@@ -92,3 +92,14 @@ test("a limited model hands over to the backup, which says so", async ({ page, r
   await page.reload();
   await expect(answered).toBeVisible();
 });
+
+test("a backup that fails is not named as the one that answered", async ({ page, request }) => {
+  const name = unique("broken-backup");
+  const chatId = await createChat(request, name);
+  await openChat(page, chatId, name);
+
+  // The first model is limited once; the backup refuses; the first then answers.
+  await send(page, scripted("now", [{ error: 429, retryAfter: 40, times: 1, elsewhere: 400, on: "openai/gpt-oss-120b", text: "Here after all." }]));
+  await expect(replies(page).last()).toContainText("Here after all.");
+  await expect(page.getByText(/the backup model/)).toHaveCount(0);
+});

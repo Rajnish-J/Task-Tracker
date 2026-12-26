@@ -520,6 +520,8 @@ async function reply(req: Request, timing: ReplyTiming) {
       let status: TurnEnd["status"] = "failed";
       let errorCode: string | null = null;
       let answeredBy: string | null = null;
+      // The model asked last: the one an error or a step's tokens belong to.
+      let asked = modelId;
       try {
         sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
         timing.mark("firstEvent");
@@ -536,6 +538,7 @@ async function reply(req: Request, timing: ReplyTiming) {
             answeredBy = id;
             sse(controller, "model", { model: id });
           },
+          onTry: (backupId) => (asked = backupId ?? modelId),
         });
         const result = streamText({
           model,
@@ -642,7 +645,7 @@ async function reply(req: Request, timing: ReplyTiming) {
       } catch (error) {
         status = abort.signal.aborted ? "stopped" : "failed";
         if (status === "failed") {
-          errorCode = streamErrorCode(error, providerForModel(answeredBy ?? modelId));
+          errorCode = streamErrorCode(error, providerForModel(asked));
           console.error("Chat stream failed:", error);
         }
         // A running action finishes first, so that it is saved with the rest.
@@ -650,7 +653,7 @@ async function reply(req: Request, timing: ReplyTiming) {
         await recorder.interrupt().catch((cause) => console.error("Could not save the reply:", cause));
         if (errorCode) {
           const busy = errorCode === "rate_limit" || errorCode === "overloaded";
-          const message = errorMessage(errorCode, providerForModel(answeredBy ?? modelId));
+          const message = errorMessage(errorCode, providerForModel(asked));
           sse(controller, "error", {
             message: busy ? `${message} ${doneSummary(toolRuntime.calls)}` : message,
           });

@@ -63,15 +63,20 @@ export function resilientModel(
     backup,
     onWaiting,
     onSwitch,
+    onTry,
   }: {
     backup: Backup | null;
     onWaiting: (seconds: number) => void;
+    // The backup has answered for the first time.
     onSwitch: (modelId: string) => void;
+    // Before each request: the backup's id, or null for the chosen model.
+    onTry?: (backupId: string | null) => void;
   },
 ): LanguageModel {
   let spare = backup;
   // Once set, it answers the rest of the reply.
   let switched: Backup | null = null;
+  let announced = false;
   let waited = 0;
 
   return wrapLanguageModel({
@@ -81,11 +86,16 @@ export function resilientModel(
       wrapStream: async ({ doStream, params }) => {
         for (let tries = 0; ; ) {
           try {
+            onTry?.(switched?.id ?? null);
             if (!switched) return await doStream();
-            return await (switched.model as LanguageModelV4).doStream({
+            const result = await (switched.model as LanguageModelV4).doStream({
               ...params,
               providerOptions: switched.providerOptions,
             });
+            // Said only now: a backup that is itself broken answered nothing.
+            if (!announced) onSwitch(switched.id);
+            announced = true;
+            return result;
           } catch (error) {
             if (params.abortSignal?.aborted) throw error;
             if (!isBusy(error)) {
@@ -101,7 +111,6 @@ export function resilientModel(
             if (spare && !switched && (seconds > SWITCH_AFTER_SECONDS || tries > 0)) {
               switched = spare;
               tries = 0;
-              onSwitch(switched.id);
               continue;
             }
             if (waited + seconds * 1000 > MAX_WAIT_MS) throw error;
