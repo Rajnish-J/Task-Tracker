@@ -57,6 +57,16 @@ export function getChatModel(requested?: string): LanguageModel {
   return groq(modelId);
 }
 
+// Takes over a reply when the chosen model is limited or down (CHAT-LIMIT-05).
+// CHAT_BACKUP_MODEL names another one, or "off".
+export const DEFAULT_BACKUP_MODEL_ID = "gemini-3.5-flash-lite";
+
+export function backupFor(modelId: string) {
+  const id = process.env.CHAT_BACKUP_MODEL || DEFAULT_BACKUP_MODEL_ID;
+  if (id === modelId || !isKnownModelId(id) || !isChatConfigured(providerForModel(id))) return null;
+  return { id, model: getChatModel(id), providerOptions: chatProviderOptions(id) };
+}
+
 // Extra request options for a model; undefined for Groq, whose requests are
 // sent exactly as they were before Gemini was added.
 export function chatProviderOptions(modelId: string) {

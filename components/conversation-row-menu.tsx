@@ -28,7 +28,11 @@ type ConversationRowMenuProps = {
   // "sidebar" overlays the trigger on the nav row (which is a link, so the
   // button cannot be nested inside it); "inline" sits in normal flow, as in the
   // /chats table's Actions column.
-  variant?: "sidebar" | "inline";
+  // "drawer" is the sidebar's look inside the /chat history drawer.
+  variant?: "sidebar" | "inline" | "drawer";
+  // For a list that holds its own copy of the chats.
+  onRenamed?: (title: string) => void;
+  onDeleted?: () => void;
 };
 
 // Per-conversation actions in the sidebar: rename and delete. Mirrors
@@ -38,6 +42,8 @@ type ConversationRowMenuProps = {
 export function ConversationRowMenu({
   conversation,
   variant = "sidebar",
+  onRenamed,
+  onDeleted,
 }: ConversationRowMenuProps) {
   const router = useRouter();
   const params = useParams<{ conversationId?: string }>();
@@ -64,6 +70,7 @@ export function ConversationRowMenu({
       });
       if (!response.ok) throw new Error("Rename failed");
       setRenameOpen(false);
+      onRenamed?.(next);
       // The sidebar list is server-rendered, so re-run the layout to pick it up.
       router.refresh();
     } catch {
@@ -81,6 +88,7 @@ export function ConversationRowMenu({
       });
       if (!response.ok) throw new Error("Delete failed");
       setDeleteOpen(false);
+      onDeleted?.();
       // Leave the conversation if it is the one currently open.
       if (params?.conversationId === conversation.id) router.push("/chat");
       router.refresh();
@@ -107,7 +115,10 @@ export function ConversationRowMenu({
               className={
                 variant === "sidebar"
                   ? "absolute top-1/2 right-1 size-6 -translate-y-1/2 text-sidebar-foreground/60 hover:text-sidebar-foreground"
-                  : "size-7 text-muted-foreground hover:text-foreground"
+                  : variant === "drawer"
+                    ? // Hidden until wanted, but never from a keyboard or a touch screen.
+                      "absolute top-1/2 right-1 size-6 -translate-y-1/2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"
+                    : "size-7 text-muted-foreground hover:text-foreground"
               }
             />
           }

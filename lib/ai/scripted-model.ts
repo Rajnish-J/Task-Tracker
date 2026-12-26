@@ -24,6 +24,11 @@ const stepSchema = z
     tool: z.string(),
     input: z.record(z.string(), z.unknown()),
     error: z.union([z.literal(429), z.literal(400), z.literal("drop")]),
+    // A passing limit: the step fails this many times, asking for this many
+    // seconds, and then goes ahead. `on` limits it to one model.
+    retryAfter: z.number().int().min(1),
+    times: z.number().int().min(1),
+    on: z.string(),
   })
   .partial()
   .strict();
@@ -39,7 +44,11 @@ type StreamPart = Awaited<ReturnType<Model["doStream"]>>["stream"] extends Reada
 function userTexts(prompt: CallOptions["prompt"]): string[] {
   return prompt.flatMap((message) =>
     message.role === "user"
-      ? [message.content.map((part) => (part.type === "text" ? part.text : "")).join("")]
+      ? [
+          message.content
+            .map((part) => (part.type === "text" && !part.text.startsWith("<context>") ? part.text : ""))
+            .join(""),
+        ]
       : [],
   );
 }
@@ -85,6 +94,7 @@ const usage = {
 };
 
 export function createScriptedModel(modelId: string): LanguageModel {
+  const failures = new Map<string, number>();
   return new MockLanguageModelV4({
     provider: "scripted",
     modelId,
@@ -92,14 +102,20 @@ export function createScriptedModel(modelId: string): LanguageModel {
       const step = nextStep(prompt);
       if (step.delayMs) await wait(step.delayMs, abortSignal);
 
-      if (step.error === 429 || step.error === 400) {
+      const key = JSON.stringify(step);
+      const failed = failures.get(key) ?? 0;
+      const failing = (!step.on || step.on === modelId) && (!step.times || failed < step.times);
+      if ((step.error === 429 || step.error === 400) && failing) {
+        failures.set(key, failed + 1);
         throw new APICallError({
           message: `Scripted ${step.error}`,
           statusCode: step.error,
           url: "scripted://provider",
           requestBodyValues: {},
-          // No SDK retries: a test wants the failure, once and at once.
-          isRetryable: false,
+          // Retried only when the script names a wait: otherwise a test wants
+          // the failure, once and at once.
+          isRetryable: Boolean(step.retryAfter),
+          responseHeaders: step.retryAfter ? { "retry-after": String(step.retryAfter) } : undefined,
         });
       }
 

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { BASE_URL } from "./env";
+import { BASE_URL, STORAGE_STATE } from "./env";
 import { composer, createChat, openChat, post, replies, scripted, send, unique, userMessages } from "./helpers";
 
 test("the first message in a new chat gets its reply", async ({ page }) => {
@@ -72,8 +72,9 @@ test("deleting a chat asks first", async ({ page, request }) => {
   const history = page.getByRole("dialog", { name: "Conversations" });
   const row = history.getByRole("listitem").filter({ hasText: title });
   await row.hover();
-  await row.getByRole("button", { name: "Delete conversation" }).click();
-  await expect(page.getByText("Delete conversation?")).toBeVisible();
+  await row.getByRole("button", { name: `Actions for ${title}` }).click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(page.getByText("Delete chat?")).toBeVisible();
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(page).toHaveURL(/\/chat$/);
   // Ask the server again: the drawer loads its list afresh after a reload.
@@ -194,7 +195,7 @@ test("the same message sent twice creates one task", async ({ request }) => {
   const section = unique("once");
   const data = {
     turnId: turnId(),
-    message: scripted("make", [{ tool: "create_section", input: { name: section } }]),
+    message: scripted("make", [{ tool: "save_section", input: { name: section } }]),
   };
   // Both at once, as with a double tap, then once more, as with a retry.
   const [first, second] = await Promise.all([post(request, data), post(request, data)]);
@@ -232,7 +233,7 @@ test("closing the page does not stop the reply", async ({ page, context, request
   await send(
     page,
     scripted("leave", [
-      { delayMs: 12_000, tool: "create_section", input: { name: section } },
+      { delayMs: 12_000, tool: "save_section", input: { name: section } },
       { text: "all finished" },
     ]),
   );
@@ -254,8 +255,8 @@ test("Stop keeps what was written and starts no more actions", async ({ page, re
   await send(
     page,
     scripted("halt", [
-      { text: "Looking now.", tool: "list_sections", input: {} },
-      { delayMs: 30_000, tool: "create_section", input: { name: section } },
+      { text: "Looking now.", tool: "list_workspace", input: {} },
+      { delayMs: 30_000, tool: "save_section", input: { name: section } },
     ]),
   );
   await expect(replies(page).last()).toContainText("Looking now.");
@@ -271,7 +272,7 @@ test("an older app stops a reply by disconnecting", async ({ request, playwright
   const first = unique("seed");
   const id = await createChat(request, first);
   const client = await playwright.request.newContext({
-    storageState: "e2e/.auth/user.json",
+    storageState: STORAGE_STATE,
   });
   const message = scripted("old", [{ delayMs: 30_000, text: "too late" }]);
   // No turn id, and the connection is dropped after a moment.
@@ -297,11 +298,11 @@ test("text and actions keep their order, live and after a refresh", async ({ pag
   await send(
     page,
     scripted("order", [
-      { text: "Looking first.", tool: "list_sections", input: {} },
+      { text: "Looking first.", tool: "list_workspace", input: {} },
       { text: "All done." },
     ]),
   );
-  const inOrder = /Looking first\.[\s\S]*list_sections[\s\S]*All done\./;
+  const inOrder = /Looking first\.[\s\S]*Looked at your workspace[\s\S]*All done\./;
   await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
   await page.reload();
   await expect(replies(page).last()).toContainText(inOrder, { useInnerText: true });
@@ -373,7 +374,7 @@ test("a dropped connection says so, and Retry repeats nothing", async ({ page, r
   await send(
     page,
     scripted("drop", [
-      { text: "Half a", tool: "create_section", input: { name: section } },
+      { text: "Half a", tool: "save_section", input: { name: section } },
       { delayMs: 4_000, text: "finished" },
     ]),
   );
@@ -396,11 +397,11 @@ test("the sidebar is right after Stop", async ({ page, request, isMobile }) => {
   await send(
     page,
     scripted("count", [
-      { tool: "create_section", input: { name: section } },
+      { tool: "save_section", input: { name: section } },
       { delayMs: 30_000, text: "too late" },
     ]),
   );
-  await expect(replies(page).last()).toContainText("create_section");
+  await expect(replies(page).last()).toContainText("Created section:");
   // Stop is held back, so the reply cannot end. The sidebar must not wait for it.
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
@@ -437,7 +438,9 @@ test("the full page finds a widget chat that got its address on the way", async 
   await page.getByRole("button", { name: "Open assistant chat" }).click();
   // The page is slow to arrive, so the chat has its id by the time it does.
   await page.route((url) => url.pathname === "/chat", async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 8_000));
+    // Only the page itself. Server actions post to the same address, and holding
+    // those back one after another keeps the navigation from ever finishing.
+    if (route.request().method() === "GET") await new Promise((resolve) => setTimeout(resolve, 8_000));
     await route.continue();
   });
   await send(page, message);

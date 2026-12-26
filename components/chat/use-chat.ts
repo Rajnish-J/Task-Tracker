@@ -63,6 +63,8 @@ export function useChat(options: UseChatOptions) {
     send: chat.send,
     stop: chat.stop,
     retry: chat.retry,
+    again: chat.again,
+    decide: chat.decide,
     setDraft: chat.setDraft,
     loadConversation,
     reset,

@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import ws from "ws";
 
 import * as schema from "@/lib/db/schema";
+import { addTrip } from "@/lib/db/trips";
 import { currentUserId, runAsUser, scopeStatement } from "@/lib/db/user-context";
 
 // The neon-serverless driver talks over WebSocket, which enables interactive
@@ -33,6 +34,8 @@ declare global {
   var __dbAdminPool: Pool | undefined;
 }
 
+const SCOPED = Symbol("scoped");
+
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Pool for the restricted app role. When the request is scoped to a user
 // (lib/db/user-context.ts), every statement runs in a transaction that first
@@ -44,8 +47,11 @@ declare global {
 class ScopedPool extends Pool {
   async query(...args: any[]): Promise<any> {
     const uid = currentUserId();
-    if (!uid) return (super.query as any)(...args);
-    const client = await super.connect();
+    if (!uid) {
+      addTrip();
+      return (super.query as any)(...args);
+    }
+    const client: any = await this.connect();
     try {
       await client.query(`begin; ${scopeStatement(uid)}`);
       const result = await (client.query as any)(...args);
@@ -65,18 +71,32 @@ class ScopedPool extends Pool {
 
   async connect(...args: any[]): Promise<any> {
     const client: any = await (super.connect as any)(...args);
+    // A pooled client comes back again and again; wrapping it each time would
+    // repeat the scope statement once per earlier use.
+    if (client[SCOPED]) return client;
+    client[SCOPED] = true;
     const original = client.query.bind(client);
     client.query = async (...qargs: any[]) => {
       const first = qargs[0];
       const text: string = typeof first === "string" ? first : (first?.text ?? "");
+      addTrip();
       const result = await original(...qargs);
       const uid = currentUserId();
-      if (uid && /^\s*begin\b/i.test(text)) {
+      // A "begin; ..." from query() above already carries the scope.
+      if (uid && /^\s*begin\b/i.test(text) && !text.includes(";")) {
+        addTrip();
         await original(scopeStatement(uid));
       }
       return result;
     };
     return client;
+  }
+}
+
+class CountingPool extends Pool {
+  query(...args: any[]): any {
+    addTrip();
+    return (super.query as any)(...args);
   }
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
@@ -96,7 +116,7 @@ export const db = drizzle(pool, { schema });
 // Falls back to DATABASE_URL until a separate admin URL is configured.
 const adminPool =
   global.__dbAdminPool ??
-  new Pool({
+  new CountingPool({
     connectionString:
       process.env.DATABASE_URL_ADMIN ?? process.env.DATABASE_URL,
   });

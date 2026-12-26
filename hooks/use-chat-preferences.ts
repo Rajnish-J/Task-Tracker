@@ -3,7 +3,8 @@
 import * as React from "react";
 
 import { usePreferences } from "@/components/preferences-provider";
-import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import { knownModelId } from "@/lib/ai/model-catalog";
+import { ALL_TOOL_NAMES, withFormerNames } from "@/lib/ai/tool-catalog";
 
 // Chat settings: which model to use, which tools are switched off, and whether
 // the assistant narrows the tool list per message. Saved to the user's account
@@ -11,15 +12,11 @@ import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
 // in one applies to both, on every device.
 export function useChatPreferences() {
   const { preferences, setPreferences } = usePreferences();
-  const { model, autoSelect } = preferences.chat;
+  const model = knownModelId(preferences.chat.model);
   const disabledList = preferences.chat.disabledTools;
   const disabledTools = React.useMemo(() => new Set(disabledList), [disabledList]);
 
   const setModel = React.useCallback((next: string) => setPreferences({ chat: { model: next } }), [setPreferences]);
-  const setAutoSelect = React.useCallback(
-    (next: boolean) => setPreferences({ chat: { autoSelect: next } }),
-    [setPreferences],
-  );
   const setDisabledTools = React.useCallback(
     (next: Set<string>) => setPreferences({ chat: { disabledTools: [...next] } }),
     [setPreferences],
@@ -28,7 +25,8 @@ export function useChatPreferences() {
   const toggleTools = React.useCallback(
     (names: string[], enabled: boolean) => {
       const next = new Set(disabledList);
-      for (const name of names) {
+      // Former names too, or a saved "off" would switch the tool off again.
+      for (const name of names.flatMap(withFormerNames)) {
         if (enabled) next.delete(name);
         else next.add(name);
       }
@@ -58,7 +56,5 @@ export function useChatPreferences() {
     toggleTool,
     toggleTools,
     setDisabledTools,
-    autoSelect,
-    setAutoSelect,
   };
 }

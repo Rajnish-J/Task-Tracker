@@ -1,13 +1,18 @@
 // What the web page, the widget and the Android app do with one reply. Pure: no
 // browser, Next.js or React Native imports.
 import type { SseEvent } from "@/lib/ai/client/sse";
-import type { ChatMessageView, ToolCallView, ToolSelectionView } from "@/lib/ai/chat-types";
+import type { ApprovalView, ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
+import { modelMetaFor } from "@/lib/ai/model-catalog";
 import { ALL_TOOL_NAMES, MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
 import type { Preferences } from "@/lib/preferences";
 
 // Unique per message, so the server can tell a repeat from a new one.
 export const newTurnId = () =>
   `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+
+// Undefined where the platform cannot say; the server then uses UTC.
+export const localTimeZone = (): string | undefined =>
+  Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
 
 // The body of POST /api/chat. `enabledTools` is left out when nothing is off:
 // the server reads that as "no filter".
@@ -22,8 +27,10 @@ export function chatRequest(
     conversationId: conversationId ?? undefined,
     message,
     enabledTools: off.size ? ALL_TOOL_NAMES.filter((name) => !off.has(name)) : undefined,
-    autoSelect: chat.autoSelect,
     model: chat.model,
+    // This client can show a Delete button.
+    approvals: true,
+    timeZone: localTimeZone(),
     turnId,
   };
 }
@@ -69,14 +76,23 @@ export function replyPieces({ parts, text, toolCalls }: ChatMessageView): ReplyP
 // nothing returns the same object, so memoized bubbles do not repaint.
 export function applyEvent(message: ChatMessageView, { event, data }: SseEvent): ChatMessageView {
   if (event === "text") return appendText(message, String(data.delta ?? ""));
-  if (event === "selection") {
-    return { ...message, selection: data as unknown as ToolSelectionView };
+  if (event === "model") return { ...message, answeredBy: String(data.model) };
+  if (event === "allowance") {
+    const { remaining, resetsAt } = data as { remaining: number; resetsAt: string };
+    return { ...message, allowance: { remaining, resetsAt } };
+  }
+  if (event === "waiting") {
+    return { ...message, waitingUntil: Date.now() + Number(data.seconds ?? 0) * 1000 };
   }
   if (event === "error") {
-    return { ...message, status: "failed", error: String(data.message ?? "Something went wrong.") };
+    const error = String(data.message ?? "Something went wrong.");
+    return { ...message, status: "failed", error, waitingUntil: undefined };
   }
   if (event === "done") {
-    return data.status === "stopped" ? { ...message, status: "stopped" } : message;
+    const ended: ChatMessageView = message.waitingUntil
+      ? { ...message, waitingUntil: undefined }
+      : message;
+    return data.status === "stopped" ? { ...ended, status: "stopped" } : ended;
   }
   if (event !== "tool") return message;
   if (data.state === "start") {
@@ -109,10 +125,26 @@ export function applyEvent(message: ChatMessageView, { event, data }: SseEvent):
             result: String(data.result ?? ""),
             resultTruncated: Boolean(data.resultTruncated),
             durationMs: (data.durationMs as number | null) ?? null,
+            ...(data.approval ? { approval: data.approval as ApprovalView } : {}),
           }
         : call,
     ),
   };
+}
+
+// Seconds left of a wait for a busy AI; 0 once it is over.
+export const secondsLeft = (until: number | undefined, now = Date.now()) =>
+  until ? Math.max(0, Math.ceil((until - now) / 1000)) : 0;
+
+export const busyText = (seconds: number) => `The AI is busy, continuing in ${seconds} s`;
+
+export const backupText = (modelId: string) =>
+  `Answered by ${modelMetaFor(modelId)?.label ?? modelId}, the backup model`;
+
+export function allowanceText({ remaining, resetsAt }: { remaining: number; resetsAt: string }) {
+  const at = new Date(resetsAt).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  const left = remaining === 0 ? "No messages" : `${remaining} message${remaining === 1 ? "" : "s"}`;
+  return `${left} left today · resets at ${at}`;
 }
 
 export const CONNECTION_LOST = "Connection lost";
@@ -134,8 +166,38 @@ export function markInterrupted(message: ChatMessageView): ChatMessageView {
 // Whether a reply changed the workspace, however it ended: the boards behind the
 // chat are then read again.
 export const countChanges = (message: ChatMessageView | undefined) =>
-  message?.toolCalls.filter((call) => call.state === "ok" && MUTATION_TOOL_NAMES.has(call.name))
-    .length ?? 0;
+  message?.toolCalls.filter(
+    (call) =>
+      call.state === "ok" &&
+      MUTATION_TOOL_NAMES.has(call.name) &&
+      // A held delete has changed nothing until it is approved.
+      (!call.approval || call.approval.status === "approved"),
+  ).length ?? 0;
+
+// Still waiting for an answer, and in time to give one.
+export const isOpen = (approval: ApprovalView, now = Date.now()) =>
+  approval.status === "pending" && !(Date.parse(approval.expiresAt) <= now);
+
+export function approvalOutcome(approval: ApprovalView) {
+  if (approval.status === "approved") return "Deleted";
+  if (approval.status === "cancelled") return "Cancelled — nothing was deleted";
+  if (approval.status === "failed") return "Could not be deleted";
+  return "Expired — ask again to delete it";
+}
+
+// Puts an approval's new state on whichever reply asked for it.
+export function applyApproval(messages: ChatMessageView[], approval: ApprovalView) {
+  return messages.map((message) =>
+    message.toolCalls.some((call) => call.approval?.id === approval.id)
+      ? {
+          ...message,
+          toolCalls: message.toolCalls.map((call) =>
+            call.approval?.id === approval.id ? { ...call, approval } : call,
+          ),
+        }
+      : message,
+  );
+}
 
 export const changedData = (message: ChatMessageView | undefined) => countChanges(message) > 0;
 

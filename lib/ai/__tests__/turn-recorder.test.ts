@@ -8,8 +8,8 @@ type Saved = { role: string; content: unknown; text: string | null };
 
 function setup(calls = new Map<string, ToolCallRecord>()) {
   const rows: Saved[] = [];
-  const recorder = createTurnRecorder(async (role, content, text) => {
-    rows.push({ role, content, text });
+  const recorder = createTurnRecorder(async (messages) => {
+    rows.push(...messages);
   }, calls);
   return { rows, recorder, calls };
 }
@@ -26,7 +26,7 @@ const record = (ok: boolean): ToolCallRecord => ({
 const step = (stepNumber: number, text: string) => ({
   stepNumber,
   response: { messages: [{ role: "assistant", content: [{ type: "text" as const, text }] }] },
-  usage: { inputTokens: 10, outputTokens: 2 },
+  usage: { inputTokens: 10, inputTokenDetails: { cacheReadTokens: 4 }, outputTokens: 2 },
 });
 
 describe("turn recorder", () => {
@@ -36,7 +36,7 @@ describe("turn recorder", () => {
     expect(rows.map((r) => r.text)).toEqual(["one"]);
     await recorder.complete([step(0, "one"), step(1, "two")]);
     expect(rows.map((r) => r.text)).toEqual(["one", "two"]);
-    expect(recorder.usage).toEqual({ inputTokens: 20, outputTokens: 4 });
+    expect(recorder.usage).toEqual({ inputTokens: 20, cachedInputTokens: 8, outputTokens: 4 });
   });
 
   it("keeps the text of an unfinished step, and only of that one", async () => {

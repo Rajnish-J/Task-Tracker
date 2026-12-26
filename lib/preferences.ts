@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { ALL_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import { resolveDisabledTools } from "@/lib/ai/tool-catalog";
 import { DEFAULT_MODEL_ID, isKnownModelId } from "@/lib/ai/model-catalog";
 import { FONT_OPTIONS } from "@/lib/fonts";
 
@@ -39,7 +39,7 @@ export type Preferences = {
   font: string;
   weekStartsOn: 0 | 1;
   taskDefaults: { priority: string; tagId: string | null };
-  chat: { model: string; disabledTools: string[]; autoSelect: boolean };
+  chat: { model: string; disabledTools: string[] };
   reminders: ReminderSettings;
 };
 
@@ -48,7 +48,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   font: "ubuntu",
   weekStartsOn: 1,
   taskDefaults: { priority: "MEDIUM", tagId: null },
-  chat: { model: DEFAULT_MODEL_ID, disabledTools: [], autoSelect: true },
+  chat: { model: DEFAULT_MODEL_ID, disabledTools: [] },
   reminders: DEFAULT_REMINDERS,
 };
 
@@ -69,6 +69,7 @@ export const preferencesPatchSchema = z
       .object({
         model: z.string().refine(isKnownModelId, "Unknown model."),
         disabledTools: z.array(z.string()).max(200),
+        // Still accepted from installed apps, and ignored.
         autoSelect: z.boolean(),
       })
       .partial()
@@ -81,10 +82,9 @@ export const preferencesPatchSchema = z
 
 export type PreferencesPatch = z.infer<typeof preferencesPatchSchema>;
 
-// Unknown tool names (from a retired catalog) are dropped, so counts stay right.
-function cleanTools(names: readonly string[]): string[] {
-  return [...new Set(names.filter((name) => ALL_TOOL_NAMES.includes(name)))];
-}
+// Retired tool names are carried over to the tools that replaced them, and
+// names that never existed are dropped.
+const cleanTools = resolveDisabledTools;
 
 // Turns whatever is stored into complete, valid preferences: unknown keys and
 // invalid values are ignored one by one, so one bad value never resets the rest.
@@ -109,7 +109,6 @@ export function resolvePreferences(data: unknown): Preferences {
   if (Array.isArray(chat.disabledTools)) {
     result.chat.disabledTools = cleanTools(chat.disabledTools.filter((name): name is string => typeof name === "string"));
   }
-  if (typeof chat.autoSelect === "boolean") result.chat.autoSelect = chat.autoSelect;
   const reminders = (stored.reminders ?? {}) as Record<string, unknown>;
   for (const key of Object.keys(reminderShapes) as (keyof ReminderSettings)[]) {
     const parsed = reminderShapes[key].safeParse(reminders[key]);

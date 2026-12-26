@@ -188,6 +188,8 @@ export type StoredToolResult = {
   text: string;
   isError: boolean;
   durationMs: number | null;
+  // The approval the call is waiting on, or was.
+  approvalId?: string;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -239,6 +241,7 @@ export function storedToolResults(content: unknown): StoredToolResult[] {
         isError: block._ok === false || isErrorOutput(block.output),
         // Written by the chat route for the UI only; absent on older rows.
         durationMs: typeof block._durationMs === "number" ? block._durationMs : null,
+        ...(typeof block._approval === "string" ? { approvalId: block._approval } : {}),
       });
     }
   }

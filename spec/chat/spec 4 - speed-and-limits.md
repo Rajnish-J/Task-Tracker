@@ -48,13 +48,13 @@ The delay has only been measured locally.
 
 **Tasks**
 
-- [ ] Record the time to sign-in check, first event, first word, each action and the end, plus the number of queries.
-- [ ] No message text or titles in the logs.
+- [x] Record the time to sign-in check, first event, first word, each action and the end, plus the number of queries.
+- [x] No message text or titles in the logs.
 - [ ] Collect a day of live numbers for [Live site timing](https://github.com/Rajnish-J/Task-Tracker/issues/394).
 
 **Acceptance criteria**
 
-- [ ] One log line per reply explains its total time to within 10%.
+- [x] One log line per reply explains its total time to within 10%.
 
 ---
 
@@ -73,13 +73,13 @@ The route runs its queries one after another and looks up the last message numbe
 
 **Tasks**
 
-- [ ] Load the chat, history and snapshot together, in one transaction where possible.
-- [ ] Save a step’s messages in one insert.
-- [ ] Never keep a transaction open while waiting for the AI.
+- [x] Load the chat, history and snapshot together, in one transaction where possible.
+- [x] Save a step’s messages in one insert.
+- [x] Never keep a transaction open while waiting for the AI.
 
 **Acceptance criteria**
 
-- [ ] Database trips for a simple message fall by at least half, measured with CHAT-SPEED-01 ([#438](https://github.com/Rajnish-J/Task-Tracker/issues/438)).
+- [x] Database trips for a simple message fall by at least half, measured with CHAT-SPEED-01 ([#438](https://github.com/Rajnish-J/Task-Tracker/issues/438)).
 
 ---
 
@@ -98,14 +98,14 @@ Items are created one at a time: 2 items took 9 seconds. A full list of 25 could
 
 **Tasks**
 
-- [ ] Check ownership once, then insert all valid items together.
-- [ ] Still report exactly which items failed.
-- [ ] Keep the order and the “all done moves the task” rule.
+- [x] Check ownership once, then insert all valid items together.
+- [x] Still report exactly which items failed.
+- [x] Keep the order and the “all done moves the task” rule.
 
 **Acceptance criteria**
 
-- [ ] 25 items take about as long as one.
-- [ ] One invalid title fails alone, and the others are created.
+- [x] 25 items take about as long as one.
+- [x] One invalid title fails alone, and the others are created.
 
 ---
 
@@ -151,13 +151,13 @@ Compound always fails with error 404, and it cannot use board actions anyway.
 
 **Tasks**
 
-- [ ] Remove it from the model list.
-- [ ] Users who saved it get the default model.
+- [x] Remove it from the model list.
+- [x] Users who saved it get the default model.
 
 **Acceptance criteria**
 
-- [ ] Every model in the list answers.
-- [ ] A saved Compound choice falls back without an error.
+- [x] Every model in the list answers.
+- [x] A saved Compound choice falls back without an error.
 
 ---
 
@@ -176,14 +176,14 @@ A wait for the limit looks frozen.
 
 **Tasks**
 
-- [ ] Read the provider’s wait time. Handle the retry in the app, so it can be shown.
-- [ ] Send a new `waiting` event with the seconds left. Older apps ignore it.
-- [ ] Stop works while waiting. Give up after a set time and say what was and was not done.
+- [x] Read the provider’s wait time. Handle the retry in the app, so it can be shown.
+- [x] Send a new `waiting` event with the seconds left. Older apps ignore it.
+- [x] Stop works while waiting. Give up after a set time and say what was and was not done.
 
 **Acceptance criteria**
 
-- [ ] A limited reply shows “The AI is busy, continuing in 20 s”.
-- [ ] If it gives up after creating one of two items, the message says so.
+- [x] A limited reply shows “The AI is busy, continuing in 20 s”.
+- [x] If it gives up after creating one of two items, the message says so.
 
 ---
 
@@ -201,8 +201,8 @@ There are no numbers to choose a plan or to check savings.
 
 **Tasks**
 
-- [ ] Save input, cached and output tokens and the model on the turn.
-- [ ] A script that prints daily totals without message content.
+- [x] Save input, cached and output tokens and the model on the turn.
+- [x] A script that prints daily totals without message content.
 
 **Acceptance criteria**
 
@@ -224,12 +224,12 @@ People cannot see how much AI use they have left.
 
 **Tasks**
 
-- [ ] A daily allowance per user, counted in the database.
-- [ ] Show what is left when it runs low, and when it resets.
+- [x] A daily allowance per user, counted in the database.
+- [x] Show what is left when it runs low, and when it resets.
 
 **Acceptance criteria**
 
-- [ ] Reaching the allowance shows a clear message and does not affect other users.
+- [x] Reaching the allowance shows a clear message and does not affect other users.
 
 ---
 
@@ -247,16 +247,16 @@ When the chosen model is limited or down, chat stops.
 
 **Tasks**
 
-- [ ] Switch to the backup for the rest of the reply, between steps only.
-- [ ] Show which model answered.
+- [x] Switch to the backup for the rest of the reply, between steps only.
+- [x] Show which model answered.
 
 **Acceptance criteria**
 
-- [ ] With the main model limited, a message is still completed.
-- [ ] No action runs twice because of the switch.
+- [x] With the main model limited, a message is still completed.
+- [x] No action runs twice because of the switch.
 
 ## 4. Definition of done
 
 - [ ] All 9 sub-issues merged into `develop`.
-- [ ] Lint, typecheck, build and tests pass, including the browser tests.
+- [x] Lint, typecheck, build and tests pass, including the browser tests.
 - [ ] Checked signed in, at desktop and phone widths.

@@ -13,14 +13,28 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
+import { countReply, dailyLimit, runningLow, usedUpMessage } from "@/lib/ai/allowance";
 import {
+  cancelPending,
+  createApproval,
+  decideApproval,
+  describeDelete,
+  findApproval,
+  needsApproval,
+  pendingApprovals,
+  typedAnswer,
+  type Decision,
+} from "@/lib/ai/approvals";
+import type { ApprovalView } from "@/lib/ai/chat-types";
+import {
+  backupFor,
   chatProviderOptions,
   getChatModel,
   isChatConfigured,
   providerForModel,
   resolveModelId,
 } from "@/lib/ai/client";
-import { buildWorkspaceContext } from "@/lib/ai/context";
+import { buildWorkspaceContext, contextBlock, localDate, withContext } from "@/lib/ai/context";
 import {
   dropUnanswered,
   hasText,
@@ -28,15 +42,18 @@ import {
   normalizeStoredMessages,
   noteUnfinished,
 } from "@/lib/ai/history";
-import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
+import { MAX_MESSAGE_CHARS, resultLimit } from "@/lib/ai/limits";
 import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
+import { finishedBefore, repeatGuard, retryNote } from "@/lib/ai/done-actions";
+import { doneSummary } from "@/lib/ai/done-summary";
+import { resilientModel } from "@/lib/ai/resilient-model";
+import { createReplyTiming, type ReplyTiming } from "@/lib/ai/reply-timing";
 import { errorMessage, streamErrorCode } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { watchStop } from "@/lib/ai/stop-watch";
 import { deriveConversationTitle } from "@/lib/ai/title";
-import { ALL_TOOL_NAMES, clipArgs } from "@/lib/ai/tool-catalog";
-import { selectTools } from "@/lib/ai/tool-select";
-import { createToolRuntime } from "@/lib/ai/tool-set";
+import { clipArgs } from "@/lib/ai/tool-catalog";
+import { createToolRuntime, type Gate } from "@/lib/ai/tool-set";
 import { createTurnRecorder } from "@/lib/ai/turn-recorder";
 import {
   expireStaleTurns,
@@ -46,12 +63,13 @@ import {
   releaseStoppedTurn,
   requestStop,
   saveMessage,
+  saveMessages,
   startTurn,
-  unfinishedTurns,
   type TurnEnd,
 } from "@/lib/ai/turn-store";
-import { db } from "@/lib/db";
-import { chatMessages, conversations } from "@/lib/db/schema";
+import { db, type UserTx } from "@/lib/db";
+import { chatMessages, chatTurns, conversations } from "@/lib/db/schema";
+import { countTrips } from "@/lib/db/trips";
 
 // Node runtime is required: the Neon driver needs ws for transactions, and the
 // agentic loop can stream for a while.
@@ -62,19 +80,19 @@ const bodySchema = z.object({
   conversationId: z.string().min(1).optional(),
   message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
   enabledTools: z.array(z.string()).optional(),
-  autoSelect: z.boolean().optional().default(false),
   // Validated by catalog lookup in resolveModelId rather than z.enum: a stale
   // tab sending a retired id should fall back to the default, not 400.
   model: z.string().max(64).optional(),
   // Made by the client, so that sending the same request again runs nothing.
   // Installed apps send none.
   turnId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
+  // Sent by clients that can show a Delete button. Others are asked in words.
+  approvals: z.boolean().optional(),
+  // Asks again for a message whose reply was cut short.
+  retry: z.boolean().optional(),
+  // The client's time zone, so "today" is the user's today.
+  timeZone: z.string().max(64).optional(),
 });
-
-// The model sees up to MAX_TOOL_RESULT_CHARS (6k) of a tool result; the browser
-// gets less. A 16-step turn would otherwise push ~96KB of SSE for text that is
-// collapsed by default and rarely opened.
-const MAX_TOOL_RESULT_UI_CHARS = 2_000;
 
 // Hard caps keeping cost and latency bounded. One paste-to-story turn costs
 // about three steps: read the board, create the task, bulk-create its items.
@@ -108,19 +126,24 @@ const HISTORY_ROWS = 24;
 // a user text message (a history starting with an orphaned tool result is
 // rejected), and tail-trimmed so it never ends with an assistant tool call
 // missing its result (possible if a previous stream aborted mid-loop).
-async function loadHistory(uid: string, conversationId: string): Promise<ModelMessage[]> {
-  const stored = await db
+async function loadHistory(
+  tx: UserTx,
+  cipher: Awaited<ReturnType<typeof userCipher>>,
+  conversationId: string,
+): Promise<ModelMessage[]> {
+  const stored = await tx
     .select({
       role: chatMessages.role,
       content: chatMessages.content,
       contentEnc: chatMessages.contentEnc,
       turnId: chatMessages.turnId,
+      status: chatTurns.status,
     })
     .from(chatMessages)
+    .leftJoin(chatTurns, eq(chatTurns.id, chatMessages.turnId))
     .where(eq(chatMessages.conversationId, conversationId))
     .orderBy(desc(chatMessages.idx))
     .limit(HISTORY_ROWS);
-  const cipher = await userCipher(uid);
   const rows = stored.map((row) => ({
     role: row.role,
     turnId: row.turnId,
@@ -128,8 +151,12 @@ async function loadHistory(uid: string, conversationId: string): Promise<ModelMe
   }));
   rows.reverse();
 
-  const turnIds = [...new Set(rows.flatMap((row) => row.turnId ?? []))];
-  const messages = normalizeStoredMessages(noteUnfinished(rows, await unfinishedTurns(turnIds)));
+  const unfinished = new Map(
+    stored.flatMap(({ turnId, status }) =>
+      turnId && (status === "stopped" || status === "failed") ? [[turnId, status] as const] : [],
+    ),
+  );
+  const messages = normalizeStoredMessages(noteUnfinished(rows, unfinished));
 
   let start = 0;
   for (; start < messages.length; start += 1) {
@@ -144,6 +171,42 @@ async function loadHistory(uid: string, conversationId: string): Promise<ModelMe
   }
 
   return trimmed;
+}
+
+// What earlier attempts at this message had already changed. Further back than
+// the history above, since one reply can take many rows.
+const RETRY_ROWS = 120;
+
+async function loadFinished(
+  tx: UserTx,
+  cipher: Awaited<ReturnType<typeof userCipher>>,
+  conversationId: string,
+  message: string,
+) {
+  const rows = await tx
+    .select({
+      role: chatMessages.role,
+      content: chatMessages.content,
+      contentEnc: chatMessages.contentEnc,
+      text: chatMessages.text,
+      textEnc: chatMessages.textEnc,
+      status: chatTurns.status,
+      errorCode: chatTurns.errorCode,
+    })
+    .from(chatMessages)
+    .leftJoin(chatTurns, eq(chatTurns.id, chatMessages.turnId))
+    .where(eq(chatMessages.conversationId, conversationId))
+    .orderBy(desc(chatMessages.idx))
+    .limit(RETRY_ROWS);
+  return finishedBefore(
+    rows.map((row) => ({
+      role: row.role,
+      content: cipher.openJson(MESSAGE, "content", row.contentEnc, row.content) ?? row.content,
+      text: cipher.openText(MESSAGE, "text", row.textEnc, row.text),
+      cutShort: row.status === "stopped" || row.status === "failed" || Boolean(row.errorCode),
+    })),
+    message,
+  );
 }
 
 // A client that left reads nothing more; the reply carries on without it.
@@ -198,8 +261,65 @@ function refuse(conflict: "used" | "busy") {
   );
 }
 
-export async function POST(req: Request) {
+// Thrown inside the opening transaction, so that everything in it is undone.
+class TurnConflict extends Error {
+  constructor(readonly conflict: "used" | "busy") {
+    super(conflict);
+  }
+}
+
+class AllowanceUsed extends Error {}
+
+// Runs the user's typed answer and saves it as the reply to their message.
+async function answerApprovals(
+  uid: string,
+  conversationId: string,
+  turnId: string,
+  model: string,
+  waiting: ApprovalView[],
+  decision: Decision,
+  timing: ReplyTiming,
+  end: () => void,
+) {
+  const outcomes: NonNullable<Awaited<ReturnType<typeof decideApproval>>>[] = [];
+  try {
+    for (const { id } of waiting) {
+      const row = await findApproval(uid, id);
+      const outcome = row && (await decideApproval(uid, row, decision));
+      if (outcome) outcomes.push(outcome);
+    }
+    const reply =
+      outcomes.map((outcome) => outcome.text).join("\n") ||
+      "That request has expired. Ask again to delete it.";
+    await saveMessage(uid, conversationId, turnId, "assistant", [{ type: "text", text: reply }], reply);
+    await finishTurn(turnId, { status: "done" });
+    console.log(timing.line({ turnId, model, status: "done" }));
+
+    const stream = new ReadableStream({
+      start(controller) {
+        sse(controller, "meta", { conversationId, turnId, model });
+        for (const { approval } of outcomes) sse(controller, "approval", approval);
+        sse(controller, "text", { delta: reply });
+        sse(controller, "done", { mutated: outcomes.some((o) => o.deleted), saved: true });
+        controller.close();
+      },
+    });
+    return new Response(stream, { headers: SSE_HEADERS });
+  } catch (error) {
+    await finishTurn(turnId, { status: "failed", errorCode: "unknown" });
+    throw error;
+  } finally {
+    end();
+  }
+}
+
+export function POST(req: Request) {
+  return countTrips((trips) => reply(req, createReplyTiming(trips)));
+}
+
+async function reply(req: Request, timing: ReplyTiming) {
   const session = await getScopedSession(req.headers);
+  timing.mark("auth");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -240,46 +360,98 @@ export async function POST(req: Request) {
     );
   }
 
-  // A repeat is answered before anything is created.
-  if (body.turnId) {
-    const turn = await findTurn(uid, body.turnId);
-    if (turn) return existingTurn(turn);
-  }
+  const cipher = await userCipher(uid);
+  const answer = typedAnswer(body.message);
 
-  // Load or create the conversation, ownership-checked.
-  let conversationId = body.conversationId;
-  if (conversationId) {
-    const owned = await db.query.conversations.findFirst({
-      where: and(eq(conversations.id, conversationId), eq(conversations.userId, uid)),
-      columns: { id: true },
+  const limit = dailyLimit();
+
+  // Everything the reply needs before the model is called, in one transaction:
+  // fewer database trips, and a refused request leaves nothing behind. Null when
+  // the chat is not the user's.
+  const open = () =>
+    db.transaction(async (tx) => {
+      let convId = body.conversationId;
+      if (convId) {
+        await expireStaleTurns(convId, tx);
+        // Also the ownership check.
+        const owned = await tx
+          .update(conversations)
+          .set({ updatedAt: new Date() })
+          .where(and(eq(conversations.id, convId), eq(conversations.userId, uid)))
+          .returning({ id: conversations.id });
+        if (!owned.length) return null;
+      } else {
+        const title = deriveConversationTitle(body.message);
+        const [created] = await tx
+          .insert(conversations)
+          .values({ title, titleEnc: cipher.text(CONVERSATION, "title", title), userId: uid })
+          .returning({ id: conversations.id });
+        convId = created.id;
+      }
+
+      const started = await startTurn(convId, modelId, body.turnId, tx);
+      if ("conflict" in started) throw new TurnConflict(started.conflict);
+
+      // A plain "yes" or "no" to a delete that is waiting is answered without the
+      // model. Any other message drops what was waiting.
+      const waiting = body.conversationId ? await pendingApprovals(uid, convId, tx) : [];
+      const answering = answer !== null && waiting.length > 0;
+      if (!answering && waiting.length) await cancelPending(convId, tx);
+
+      // Read before this message joins the chat.
+      const finishedEarlier =
+        body.retry && body.conversationId
+          ? await loadFinished(tx, cipher, convId, body.message)
+          : [];
+
+      await saveMessages(
+        uid,
+        convId,
+        started.id,
+        [{ role: "user", content: [{ type: "text", text: body.message }], text: body.message }],
+        tx,
+      );
+      // An answer to a waiting delete asks nothing of the AI.
+      const used = answering ? 0 : await countReply(tx, uid);
+      if (limit && used > limit) throw new AllowanceUsed();
+
+      return {
+        allowance: runningLow(used, limit),
+        convId,
+        turnId: started.id,
+        waiting,
+        answering,
+        finishedEarlier,
+        history: answering ? [] : await loadHistory(tx, cipher, convId),
+        snapshot: answering ? "" : await buildWorkspaceContext(uid, tx),
+      };
     });
-    if (!owned) {
-      return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
-    }
-  } else {
-    const [created] = await db
-      .insert(conversations)
-      .values({
-        title: deriveConversationTitle(body.message),
-        titleEnc: (await userCipher(uid)).text(CONVERSATION, "title", deriveConversationTitle(body.message)),
-        userId: uid,
-      })
-      .returning({ id: conversations.id });
-    conversationId = created.id;
-  }
 
-  const convId = conversationId;
-  await expireStaleTurns(convId);
-  await releaseStoppedTurn(convId);
-  const started = await startTurn(convId, modelId, body.turnId);
-  if ("conflict" in started) {
-    // The same request, arriving twice at once, also lost the race for the id:
-    // drop the chat it opened for itself and answer with the one that won.
-    if (!body.conversationId) await db.delete(conversations).where(eq(conversations.id, convId));
-    const turn = body.turnId ? await findTurn(uid, body.turnId) : undefined;
-    return turn ? existingTurn(turn) : refuse(started.conflict);
+  let opened: Awaited<ReturnType<typeof open>>;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      opened = await open();
+      break;
+    } catch (error) {
+      if (error instanceof AllowanceUsed) {
+        return NextResponse.json({ error: usedUpMessage(limit) }, { status: 429 });
+      }
+      if (!(error instanceof TurnConflict)) throw error;
+      // The same request again: answer with the turn it already made.
+      const turn = body.turnId ? await findTurn(uid, body.turnId) : undefined;
+      if (turn) return existingTurn(turn);
+      if (error.conflict !== "busy" || attempt > 0 || !body.conversationId) {
+        return refuse(error.conflict);
+      }
+      await releaseStoppedTurn(body.conversationId);
+    }
   }
-  const turnId = started.id;
+  if (!opened) {
+    return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+  }
+  const { allowance, convId, turnId, waiting, answering, finishedEarlier, history, snapshot } =
+    opened;
+  timing.mark("load");
 
   // The reply ends on Stop, not when the page closes. Installed apps send no
   // turn id and have no Stop request, so for them leaving still stops it.
@@ -297,63 +469,81 @@ export async function POST(req: Request) {
   let finished = () => {};
   after(new Promise<void>((resolve) => (finished = resolve)));
 
-  // The turn exists from here on, so a failure has to close it, or the chat
-  // would refuse new messages until it went stale.
-  const prepare = async () => {
-    await saveMessage(
-      uid,
-      convId,
-      turnId,
-      "user",
-      [{ type: "text", text: body.message }],
-      body.message,
-    );
-    await db.update(conversations).set({ updatedAt: new Date() }).where(eq(conversations.id, convId));
-    return Promise.all([loadHistory(uid, convId), buildWorkspaceContext(uid)]);
+  if (answering && answer) {
+    return answerApprovals(uid, convId, turnId, modelId, waiting, answer, timing, () => {
+      stopWatch.end();
+      finished();
+    });
+  }
+
+  let taskDeletes = 0;
+  const alreadyDone = repeatGuard(finishedEarlier);
+  const gate: Gate = async (name, input) => {
+    const before = alreadyDone(name, input);
+    if (before !== null) return { content: before };
+    const earlier = name === "delete_task" ? taskDeletes++ : 0;
+    if (!needsApproval(name, earlier)) return null;
+    const args = input as Record<string, unknown>;
+    const about = await describeDelete(uid, name, args);
+    if (!about) return null;
+    const approval = await createApproval(uid, convId, name, args, about);
+    return {
+      approval,
+      content: body.approvals
+        ? "Not deleted yet. The user is being shown a Delete button for this. Do not call it again; say in one sentence that it is waiting for them."
+        : `Not deleted yet. Ask the user to reply "yes" to confirm: ${about.title} (${about.detail}). Do not call it again.`,
+    };
   };
-  const [history, snapshot] = await prepare().catch(async (error) => {
-    stopWatch.end();
-    finished();
-    await finishTurn(turnId, { status: "failed", errorCode: "unknown" });
-    throw error;
-  });
 
-  // Auto-select only ever narrows what the user left enabled in the Tools
-  // dialog; an empty enabledTools means "no filter", matching createToolRuntime.
-  const pool = body.enabledTools?.length ? body.enabledTools : ALL_TOOL_NAMES;
-  const selection = body.autoSelect ? selectTools(body.message, pool) : null;
-  const toolRuntime = createToolRuntime(uid, selection?.names ?? body.enabledTools, stopWatch.check);
-  const system = buildSystemPrompt(snapshot);
-  const model = getChatModel(body.model);
-
+  // Every tool the user left on, every time: a follow-up such as "yes" needs the
+  // same actions as the request before it. Older apps' autoSelect is ignored.
+  const toolRuntime = createToolRuntime(
+    uid,
+    body.enabledTools,
+    stopWatch.check,
+    localDate(body.timeZone),
+    gate,
+  );
+  const canAct = Object.keys(toolRuntime.tools).length > 0;
+  const system = buildSystemPrompt(canAct);
+  const messages = withContext(history, contextBlock(snapshot, {
+      timeZone: body.timeZone,
+      cards: body.approvals,
+      note: retryNote(finishedEarlier),
+    }));
   const stream = new ReadableStream({
     async start(controller) {
       const recorder = createTurnRecorder(
-        (role, content, text) => saveMessage(uid, convId, turnId, role, content, text),
+        (messages) => saveMessages(uid, convId, turnId, messages),
         toolRuntime.calls,
       );
       let status: TurnEnd["status"] = "failed";
       let errorCode: string | null = null;
+      let answeredBy: string | null = null;
       try {
         sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
-        if (selection) {
-          sse(controller, "selection", {
-            selected: selection.selected,
-            total: selection.total,
-            reason: selection.reason,
-          });
-        }
-
+        timing.mark("firstEvent");
+        if (allowance) sse(controller, "allowance", allowance);
         // Text from a later step starts a new paragraph. Put in the stream so
         // that installed apps, which only append, show it too.
         let wrote = false;
         let newStep = false;
 
+        const model = resilientModel(getChatModel(body.model), {
+          backup: backupFor(modelId),
+          onWaiting: (seconds) => sse(controller, "waiting", { seconds }),
+          onSwitch: (id) => {
+            answeredBy = id;
+            sse(controller, "model", { model: id });
+          },
+        });
         const result = streamText({
           model,
+          // Retries are ours (lib/ai/resilient-model.ts), so they can be shown.
+          maxRetries: 0,
           system,
-          messages: history,
-          tools: toolRuntime.tools,
+          messages,
+          tools: canAct ? toolRuntime.tools : undefined,
           providerOptions: chatProviderOptions(modelId),
           // Zero temperature is load-bearing, not cosmetic: at the default the
           // model rewrites pasted titles (it turned "Checkout revamp" into
@@ -370,8 +560,9 @@ export async function POST(req: Request) {
           ],
           abortSignal: abort.signal,
           // Stop is also honoured between steps.
-          prepareStep: async () => {
-            await stopWatch.check();
+          prepareStep: async ({ stepNumber }) => {
+            // Nothing can have asked a reply this new to stop.
+            if (stepNumber > 0) await stopWatch.check();
             abort.signal.throwIfAborted();
             return undefined;
           },
@@ -382,6 +573,7 @@ export async function POST(req: Request) {
           switch (part.type) {
             case "text-delta":
               recorder.text(part.text);
+              timing.mark("firstWord");
               sse(controller, "text", { delta: wrote && newStep ? `\n\n${part.text}` : part.text });
               wrote = true;
               newStep = false;
@@ -407,7 +599,8 @@ export async function POST(req: Request) {
               // where execute never ran and there is no record to read.
               const raw =
                 record?.result ?? (part.type === "tool-error" ? String(part.error) : "");
-              const result = raw.slice(0, MAX_TOOL_RESULT_UI_CHARS);
+              const result = raw.slice(0, resultLimit(part.toolName));
+              if (record) timing.action(record.name, record.durationMs);
               sse(controller, "tool", {
                 state: "end",
                 id: part.toolCallId,
@@ -416,6 +609,7 @@ export async function POST(req: Request) {
                 durationMs: record?.durationMs ?? null,
                 result,
                 resultTruncated: result.length < raw.length || Boolean(record?.resultTruncated),
+                approval: record?.approval,
               });
               break;
             }
@@ -448,18 +642,25 @@ export async function POST(req: Request) {
       } catch (error) {
         status = abort.signal.aborted ? "stopped" : "failed";
         if (status === "failed") {
-          errorCode = streamErrorCode(error, provider);
+          errorCode = streamErrorCode(error, providerForModel(answeredBy ?? modelId));
           console.error("Chat stream failed:", error);
         }
         // A running action finishes first, so that it is saved with the rest.
         await toolRuntime.settled();
         await recorder.interrupt().catch((cause) => console.error("Could not save the reply:", cause));
-        if (errorCode) sse(controller, "error", { message: errorMessage(errorCode, provider) });
+        if (errorCode) {
+          const busy = errorCode === "rate_limit" || errorCode === "overloaded";
+          const message = errorMessage(errorCode, providerForModel(answeredBy ?? modelId));
+          sse(controller, "error", {
+            message: busy ? `${message} ${doneSummary(toolRuntime.calls)}` : message,
+          });
+        }
         sse(controller, "done", { mutated: toolRuntime.didMutate(), status });
       } finally {
-        await finishTurn(turnId, { status, errorCode, ...recorder.usage }).catch((cause) =>
+        await finishTurn(turnId, { status, errorCode, backupModel: answeredBy, ...recorder.usage }).catch((cause) =>
           console.error("Could not close the chat turn:", cause),
         );
+        console.log(timing.line({ turnId, model: answeredBy ?? modelId, status }));
         stopWatch.end();
         finished();
         try {

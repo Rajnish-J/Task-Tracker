@@ -31,7 +31,7 @@ describe("resolvePreferences", () => {
       font: "poppins",
       weekStartsOn: 0,
       taskDefaults: { priority: "HIGH", tagId: "tag1" },
-      chat: { autoSelect: false },
+      chat: { model: DEFAULT_MODEL_ID },
     });
   });
 
@@ -120,7 +120,7 @@ describe("readLegacyPreferences", () => {
       font: "poppins",
       weekStartsOn: 0,
       taskDefaults: { priority: "HIGH", tagId: "tag1" },
-      chat: { model: DEFAULT_MODEL_ID, autoSelect: false, disabledTools: [] },
+      chat: { model: DEFAULT_MODEL_ID, disabledTools: [] },
     });
   });
 

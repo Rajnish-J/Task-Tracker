@@ -2,33 +2,38 @@ import type { ModelMessage } from "ai";
 
 import { messageText } from "@/lib/ai/history";
 import type { ToolCallRecord } from "@/lib/ai/tool-set";
+import type { NewMessage } from "@/lib/ai/turn-store";
 
 // Saves a reply as it happens (CHAT-TURN-02): each step when it ends, and, when
 // the reply is cut short, whatever the unfinished step had produced.
 
-export type SaveMessage = (role: string, content: unknown, text: string | null) => Promise<void>;
+export type SaveMessages = (messages: NewMessage[]) => Promise<unknown>;
 
 type FinishedStep = {
   stepNumber: number;
   response: { messages: readonly { role: string; content: ModelMessage["content"] }[] };
-  usage?: { inputTokens?: number; outputTokens?: number };
+  usage?: {
+    inputTokens?: number;
+    inputTokenDetails?: { cacheReadTokens?: number };
+    outputTokens?: number;
+  };
 };
 
-export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string, ToolCallRecord>) {
+export function createTurnRecorder(save: SaveMessages, calls: ReadonlyMap<string, ToolCallRecord>) {
   const savedSteps = new Set<number>();
   const savedCalls = new Set<string>();
   // Streamed text by step, for the steps that never finish.
   const streamed: string[] = [];
-  const usage = { inputTokens: 0, outputTokens: 0 };
+  const usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
   let reading = 0;
   let closed = false;
   // One write at a time, so the messages keep their order.
   let queue = Promise.resolve();
   let failure: unknown;
 
-  const write = (role: string, content: unknown, text: string | null) => {
+  const write = (messages: NewMessage[]) => {
     queue = queue
-      .then(() => save(role, content, text))
+      .then(async () => void (await save(messages)))
       .catch((error) => {
         failure ??= error;
       });
@@ -48,7 +53,13 @@ export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string,
     return content.map((part) => {
       if (part?.type !== "tool-result") return part;
       const record = calls.get(part.toolCallId);
-      return record ? { ...part, _durationMs: record.durationMs, _ok: record.ok } : part;
+      if (!record) return part;
+      return {
+        ...part,
+        _durationMs: record.durationMs,
+        _ok: record.ok,
+        ...(record.approval ? { _approval: record.approval.id } : {}),
+      };
     });
   };
 
@@ -56,15 +67,18 @@ export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string,
     if (closed || savedSteps.has(step.stepNumber)) return queue;
     savedSteps.add(step.stepNumber);
     usage.inputTokens += step.usage?.inputTokens ?? 0;
+    usage.cachedInputTokens += step.usage?.inputTokenDetails?.cacheReadTokens ?? 0;
     usage.outputTokens += step.usage?.outputTokens ?? 0;
-    for (const message of step.response.messages) {
+    const messages = step.response.messages.map((message) => {
       if (Array.isArray(message.content)) {
         for (const part of message.content) {
           if (part.type === "tool-call") savedCalls.add(part.toolCallId);
         }
       }
-      write(message.role, stamp(message.content), messageText(message as ModelMessage) || null);
-    }
+      const text = messageText(message as ModelMessage) || null;
+      return { role: message.role, content: stamp(message.content), text };
+    });
+    if (messages.length) write(messages);
     return queue;
   };
 
@@ -102,21 +116,17 @@ export function createTurnRecorder(save: SaveMessage, calls: ReadonlyMap<string,
           input: call.input,
         })),
       ];
-      if (content.length) write("assistant", content, partial || null);
-      if (open.length) {
-        write(
-          "tool",
-          stamp(
-            open.map(([id, call]) => ({
-              type: "tool-result",
-              toolCallId: id,
-              toolName: call.name,
-              output: { type: "text", value: call.result },
-            })),
-          ),
-          null,
-        );
-      }
+      const results = open.map(([id, call]) => ({
+        type: "tool-result",
+        toolCallId: id,
+        toolName: call.name,
+        output: { type: "text", value: call.result },
+      }));
+      const messages: NewMessage[] = content.length
+        ? [{ role: "assistant", content, text: partial || null }]
+        : [];
+      if (results.length) messages.push({ role: "tool", content: stamp(results), text: null });
+      if (messages.length) write(messages);
       await settle();
     },
   };

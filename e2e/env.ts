@@ -3,8 +3,12 @@
 // the browser tests never reach the live database or a real AI provider.
 import { testDatabaseUrl } from "./test-database.mjs";
 
-export const PORT = 3100;
+// Set E2E_PORT, with a TEST_DATABASE_URL of its own, to run two halves of the
+// tests side by side (after one build, with E2E_SKIP_BUILD).
+export const PORT = Number(process.env.E2E_PORT) || 3100;
 export const BASE_URL = `http://localhost:${PORT}`;
+
+export const STORAGE_STATE = `e2e/.auth/user-${PORT}.json`;
 
 const DATABASE_URL = testDatabaseUrl();
 

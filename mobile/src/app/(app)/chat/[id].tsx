@@ -21,7 +21,7 @@ export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, font } = useTheme();
   const insets = useSafeAreaInsets();
-  const { messages, saved, isLoading, isStreaming, error, send, stop, retry } = useChat(id === "new" ? null : id);
+  const { messages, saved, isLoading, isStreaming, error, send, stop, decide, retry } = useChat(id === "new" ? null : id);
   const { chat } = useChatPreferences();
   const [draft, setDraft] = useState("");
   const [atBottom, setAtBottom] = useState(true);
@@ -76,7 +76,15 @@ export default function Chat() {
               ))}
             </View>
           ) : (
-            messages.map((m, i) => <Message key={m.id} message={m} streaming={isStreaming && i === messages.length - 1} />)
+            messages.map((m, i) => (
+              <Message
+                key={m.id}
+                message={m}
+                streaming={isStreaming && i === messages.length - 1}
+                busy={isStreaming && m.toolCalls.some((call) => call.approval)}
+                onDecide={decide}
+              />
+            ))
           )}
         </ScrollView>
       )}

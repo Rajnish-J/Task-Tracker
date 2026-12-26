@@ -8,7 +8,6 @@ import {
   type ComposerSettings,
 } from "@/components/chat/chat-composer";
 import { TEMPLATES } from "@/components/chat/templates";
-import { Card } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 type ChatHeroProps = ComposerSettings & {
@@ -50,19 +49,20 @@ export function ChatHero({ onSubmit, ...settings }: ChatHeroProps) {
         </p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {TEMPLATES.map((template) => (
-            <Card
+            <button
               key={template.label}
-              className="cursor-pointer flex-row items-center gap-3 rounded-xl px-4 py-3 transition-colors hover:bg-accent"
+              type="button"
+              className="flex cursor-pointer items-center gap-3 rounded-xl border bg-card px-4 py-3 text-left outline-none transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50"
               onClick={() => {
                 if (template.autoSend) onSubmit(template.prompt);
                 else composerRef.current?.setDraft(template.prompt);
               }}
             >
-              <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
+              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted">
                 <template.icon className="size-4" />
-              </div>
+              </span>
               <span className="text-sm font-medium">{template.label}</span>
-            </Card>
+            </button>
           ))}
         </div>
       </div>

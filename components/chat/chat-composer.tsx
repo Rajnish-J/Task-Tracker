@@ -1,13 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, Loader2, Sparkles, Square } from "lucide-react";
+import { ArrowUp, Loader2, Square } from "lucide-react";
 
 import { ModelPicker } from "@/components/chat/model-picker";
 import { ToolsDialog } from "@/components/chat/tools-dialog";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { MAX_MESSAGE_CHARS, MESSAGE_COUNT_FROM } from "@/lib/ai/limits";
 import { cn } from "@/lib/utils";
 
@@ -15,8 +15,6 @@ export type ComposerSettings = {
   disabledTools: Set<string>;
   onToggleTool: (name: string, enabled: boolean) => void;
   onToggleTools: (names: string[], enabled: boolean) => void;
-  autoSelect: boolean;
-  onAutoSelectChange: (next: boolean) => void;
   model: string;
   onModelChange: (id: string) => void;
   // The typed text, held by useChat so it outlives this component.
@@ -51,8 +49,6 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
       disabledTools,
       onToggleTool,
       onToggleTools,
-      autoSelect,
-      onAutoSelectChange,
       model,
       onModelChange,
       sendBlocked = false,
@@ -88,23 +84,26 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
           className,
         )}
       >
-        <Textarea
-          ref={textareaRef}
-          value={draft}
-          onChange={(event) => onDraftChange(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey) {
-              event.preventDefault();
-              submit();
-            }
-          }}
-          placeholder={placeholder}
-          rows={hero ? 2 : 1}
-          className={cn(
-            "resize-none border-0 bg-transparent shadow-none focus-visible:ring-0",
-            hero ? "p-2 text-base" : "max-h-48 min-h-9 p-1.5",
-          )}
-        />
+        {/* A long draft scrolls here rather than in the textarea itself. */}
+        <ScrollArea viewportClassName="max-h-48">
+          <Textarea
+            ref={textareaRef}
+            value={draft}
+            onChange={(event) => onDraftChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                submit();
+              }
+            }}
+            placeholder={placeholder}
+            rows={hero ? 2 : 1}
+            className={cn(
+              "resize-none border-0 bg-transparent shadow-none focus-visible:ring-0",
+              hero ? "p-2 text-base" : "min-h-9 p-1.5",
+            )}
+          />
+        </ScrollArea>
 
         {draft.length >= MESSAGE_COUNT_FROM ? (
           <p
@@ -120,39 +119,12 @@ export const ChatComposer = React.forwardRef<ChatComposerHandle, ChatComposerPro
         {/* min-w-0 lets the model chip's label truncate rather than pushing the
             send button off the edge in the narrow floating widget. */}
         <div className="flex min-w-0 items-center gap-1 pt-1.5">
-          <Tooltip>
-            <TooltipTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  aria-pressed={autoSelect}
-                  onClick={() => onAutoSelectChange(!autoSelect)}
-                  className={cn(
-                    "h-8 gap-1.5 rounded-lg px-2.5",
-                    autoSelect ? "text-foreground" : "text-muted-foreground",
-                  )}
-                />
-              }
-            >
-              <Sparkles className={cn("size-3.5", autoSelect && "text-primary")} />
-              <span className="text-xs">Auto</span>
-            </TooltipTrigger>
-            <TooltipContent>
-              {autoSelect
-                ? "Picking the tools each message needs"
-                : "Sending every enabled tool"}
-            </TooltipContent>
-          </Tooltip>
-
           <ToolsDialog
             open={toolsOpen}
             onOpenChange={setToolsOpen}
             disabledTools={disabledTools}
             onToggleTool={onToggleTool}
             onToggleTools={onToggleTools}
-            autoSelect={autoSelect}
-            onAutoSelectChange={onAutoSelectChange}
           />
 
           <ModelPicker

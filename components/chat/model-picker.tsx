@@ -130,12 +130,13 @@ export function ModelPicker({
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 min-w-0 gap-1.5 rounded-lg px-2.5 text-muted-foreground"
+            // Buttons do not shrink by default; this one gives way before Send moves.
+            className="h-8 min-w-0 shrink gap-1.5 rounded-lg px-2.5 text-muted-foreground"
           />
         }
       >
         <Cpu className="size-3.5 shrink-0" />
-        <span className="max-w-28 truncate text-xs">{selected.label}</span>
+        <span className="max-w-28 min-w-0 truncate text-xs">{selected.label}</span>
         <ChevronDown className="size-3 shrink-0" />
       </PopoverTrigger>
       <PopoverContent

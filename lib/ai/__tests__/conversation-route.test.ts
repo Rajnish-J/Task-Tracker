@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   turns: [] as unknown[],
 }));
 
+vi.mock("@/lib/ai/approvals", () => ({ listApprovals: async () => [] }));
 vi.mock("@/lib/ai/turn-store", () => ({
   expireStaleTurns: async () => {},
   listTurns: async () => state.turns,

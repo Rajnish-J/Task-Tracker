@@ -1,7 +1,8 @@
 import type { JSONSchema7, JSONSchema7Definition } from "@ai-sdk/provider";
 import { jsonSchema, tool, type ToolSet } from "ai";
 
-import { MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import type { ApprovalView } from "@/lib/ai/chat-types";
+import { MUTATION_TOOL_NAMES, resolveEnabledTools } from "@/lib/ai/tool-catalog";
 import { CHAT_TOOLS, executeTool } from "@/lib/ai/tools";
 
 // Adapts the hand-written JSON Schema tool definitions in lib/ai/tools.ts into
@@ -69,7 +70,15 @@ export type ToolCallRecord = {
   // Exactly the text the model saw (already capped).
   result: string;
   resultTruncated: boolean;
+  approval?: ApprovalView;
 };
+
+// Answers a call without running it: a delete held back for the user's approval,
+// or something a retry had already done. Null lets the call through.
+export type Gate = (
+  name: string,
+  input: unknown,
+) => Promise<{ content: string; approval?: ApprovalView } | null>;
 
 export type ToolRuntime = {
   tools: ToolSet;
@@ -85,10 +94,13 @@ export function createToolRuntime(
   enabled?: string[],
   // Asked before each action, so none starts after Stop.
   isStopped?: () => Promise<boolean>,
+  // The user's local date.
+  today?: string,
+  gate?: Gate,
 ): ToolRuntime {
-  // An empty array means "the user unchecked everything" — treat it as no
-  // filter rather than an empty tool set, which some providers reject.
-  const allow = enabled?.length ? new Set(enabled) : null;
+  // No list means every tool. An empty one means the user turned them all off.
+  // Only what is allowed here exists for the reply, so nothing else can run.
+  const allow = enabled ? new Set(resolveEnabledTools(enabled)) : null;
   const failed = new Set<string>();
   const calls = new Map<string, ToolCallRecord>();
   let mutated = false;
@@ -130,7 +142,21 @@ export function createToolRuntime(
             }
             let result;
             try {
-              result = await executeTool(def.name, input, uid);
+              const held = await gate?.(def.name, input);
+              if (held) {
+                // Not a change yet, so it does not set `mutated`.
+                calls.set(toolCallId, {
+                  name: def.name,
+                  input,
+                  durationMs: Date.now() - startedAt,
+                  ok: true,
+                  result: held.content,
+                  resultTruncated: false,
+                  approval: held.approval,
+                });
+                return held.content;
+              }
+              result = await executeTool(def.name, input, uid, today);
             } catch (cause) {
               // executeTool reports failure as { isError } rather than
               // throwing, but a driver-level failure would otherwise leave no

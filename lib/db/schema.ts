@@ -510,7 +510,47 @@ export const conversations = pgTable(
 
 // One reply: what the server did with one user message. Holds no message text,
 // only its state.
+export const CHAT_APPROVAL_STATUSES = ["pending", "approved", "cancelled", "failed"] as const;
+
+// A delete waiting for the user's button press (CHAT-SAFE-01). `args` holds ids
+// only; the item's name, shown on the card, is encrypted like other titles.
+export const chatApprovals = pgTable(
+  "ChatApproval",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    conversationId: text("conversationId")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    tool: text("tool").notNull(),
+    args: jsonb("args").notNull(),
+    label: text("label"),
+    labelEnc: text("labelEnc"),
+    status: text("status", { enum: CHAT_APPROVAL_STATUSES }).notNull().default("pending"),
+    createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),
+    expiresAt: timestamp("expiresAt", { mode: "date" }).notNull(),
+    decidedAt: timestamp("decidedAt", { mode: "date" }),
+  },
+  (table) => [index("ChatApproval_conversationId_idx").on(table.conversationId)],
+);
+
 export const CHAT_TURN_STATUSES = ["running", "done", "stopped", "failed"] as const;
+
+// Replies asked for by each user each day (CHAT-LIMIT-04). Kept apart from the
+// chats, so deleting one does not give the allowance back.
+export const chatUsage = pgTable(
+  "ChatUsage",
+  {
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // "YYYY-MM-DD" in UTC.
+    day: text("day").notNull(),
+    replies: integer("replies").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day] })],
+);
 
 export const chatTurns = pgTable(
   "ChatTurn",
@@ -527,7 +567,11 @@ export const chatTurns = pgTable(
     // A code (lib/ai/stream-error.ts), never the provider's message.
     errorCode: text("errorCode"),
     inputTokens: integer("inputTokens"),
+    // The part of the input the provider had already seen (and charges less for).
+    cachedInputTokens: integer("cachedInputTokens"),
     outputTokens: integer("outputTokens"),
+    // Set when the backup model took over part way (CHAT-LIMIT-05).
+    backupModel: text("backupModel"),
     stopRequestedAt: timestamp("stopRequestedAt", { mode: "date" }),
     startedAt: timestamp("startedAt", { mode: "date" }).notNull().defaultNow(),
     endedAt: timestamp("endedAt", { mode: "date" }),

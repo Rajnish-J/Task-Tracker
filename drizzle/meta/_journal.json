@@ -134,6 +134,27 @@
       "when": 1798184851423,
       "tag": "0018_chat_turn",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1798212392141,
+      "tag": "0019_chat_approval",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798216603324,
+      "tag": "0020_chat_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798216915696,
+      "tag": "0021_chat_allowance",
+      "breakpoints": true
     }
   ]
 }
