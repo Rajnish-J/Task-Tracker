@@ -69,16 +69,20 @@ test("a full checklist is changed in one go", async ({ request }) => {
     ...about,
     items: ids.map((itemId) => ({ itemId, isDone: true })),
   });
-  expect(done.ok).toBe(true);
+  expect(done.result).toContain('"updated":25');
 
-  const task = JSON.parse((await run(request, chatId, "get_task", about)).result);
   // All done moves the task.
-  expect(task.column.name).toBe("Done");
-  expect(task.checklist).toHaveLength(25);
-  expect(task.checklist.every((item: { isDone: boolean }) => item.isDone)).toBe(true);
-  expect(task.checklist[0]).toMatchObject({ title: "Renamed", description: "Keep" });
-  expect(task.checklist[1].description).toBeUndefined();
-  expect(task.checklist[2].dueDate).toBeUndefined();
+  const board = JSON.parse((await run(request, chatId, "get_project_board", { projectId })).result);
+  const lane = (board.columns as { name: string; tasks: { checklist: object }[] }[]).find((c) => c.name === "Done")!;
+  expect(lane.tasks[0].checklist).toEqual({ done: 25, total: 25 });
+
+  // The saved result is cut short, so only its first items are read.
+  const { result } = await run(request, chatId, "get_task", about);
+  const [first, second, third] = result.slice(result.indexOf('"checklist":[')).split("},{");
+  expect(first).toContain('"title":"Renamed","description":"Keep"');
+  expect(second).toContain('"title":"Item 2","priority"');
+  expect(third).toContain('"title":"Item 3","description":"Keep"');
+  expect(third).not.toContain("dueDate");
 });
 
 test("a busy AI is waited for, and the wait is shown", async ({ page, request }) => {
