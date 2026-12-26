@@ -18,11 +18,12 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   allowanceText,
+  alreadyDoneText,
   backupText,
   busyText,
-  countChanges,
   replyPieces,
   secondsLeft,
+  wasCutShort,
 } from "@/lib/ai/client/messages";
 import { foundTasks } from "@/lib/ai/found-tasks";
 import { cn } from "@/lib/utils";
@@ -87,18 +88,14 @@ function CopyButton({ text }: { text: string }) {
 
 // Offered where a reply stopped or failed. Says first what will not run again.
 function RetryRow({ message, onAgain }: { message: ChatMessageView; onAgain: () => void }) {
-  const done = countChanges(message);
+  const done = alreadyDoneText(message);
   return (
     <div className="flex flex-wrap items-center gap-2 px-1.5 text-xs text-muted-foreground">
       <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={onAgain}>
         <RotateCcw aria-hidden className="size-3.5" />
         Retry
       </Button>
-      {done ? (
-        <span>
-          {done === 1 ? "1 action is" : `${done} actions are`} already done and will not be repeated.
-        </span>
-      ) : null}
+      {done ? <span>{done}</span> : null}
     </div>
   );
 }
@@ -310,7 +307,7 @@ export function ChatPanel({
                   message === lastMessage &&
                   !isStreaming &&
                   !onRetry &&
-                  (message.status === "stopped" || message.status === "failed" || message.error)
+                  wasCutShort(message)
                     ? onAgain
                     : undefined
                 }
