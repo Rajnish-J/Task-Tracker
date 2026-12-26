@@ -44,6 +44,43 @@ test("a checklist is added in order, and one bad item fails alone", async ({ req
   expect(found).toEqual(titles);
 });
 
+test("a full checklist is changed in one go", async ({ request }) => {
+  const { chatId, projectId, taskId } = await makeTask(request);
+  const about = { projectId, taskId };
+  const items = Array.from({ length: 25 }, (_, at) => ({ title: `Item ${at + 1}`, description: "Keep" }));
+  const added = await run(request, chatId, "add_checklist_items", { ...about, items });
+  const ids = (JSON.parse(added.result) as { storyTaskIds: string[] }).storyTaskIds;
+
+  // One edit, one field removed, one item that is not there; null changes nothing.
+  const edited = await run(request, chatId, "update_checklist_items", {
+    ...about,
+    items: [
+      { itemId: ids[0], title: "Renamed", description: null },
+      { itemId: ids[1], clear: ["description"] },
+      { itemId: "missing", isDone: true },
+      { itemId: ids[2], dueDate: "2027-02-31" },
+    ],
+  });
+  expect(edited.result).toContain("Updated 2 of 4 items");
+  expect(edited.result).toContain("missing");
+  expect(edited.result).toContain(ids[2]);
+
+  const done = await run(request, chatId, "update_checklist_items", {
+    ...about,
+    items: ids.map((itemId) => ({ itemId, isDone: true })),
+  });
+  expect(done.ok).toBe(true);
+
+  const task = JSON.parse((await run(request, chatId, "get_task", about)).result);
+  // All done moves the task.
+  expect(task.column.name).toBe("Done");
+  expect(task.checklist).toHaveLength(25);
+  expect(task.checklist.every((item: { isDone: boolean }) => item.isDone)).toBe(true);
+  expect(task.checklist[0]).toMatchObject({ title: "Renamed", description: "Keep" });
+  expect(task.checklist[1].description).toBeUndefined();
+  expect(task.checklist[2].dueDate).toBeUndefined();
+});
+
 test("a busy AI is waited for, and the wait is shown", async ({ page, request }) => {
   const name = unique("busy");
   const chatId = await createChat(request, name);

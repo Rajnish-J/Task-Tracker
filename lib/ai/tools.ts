@@ -21,11 +21,10 @@ import {
   MutationError,
   parseOptionalDate,
   personalSpace,
-  toggleStoryTaskCore,
   updateColumnCore,
   updateProjectCore,
   updateSectionCore,
-  updateStoryTaskCore,
+  updateStoryTasksCore,
   updateTaskCore,
 } from "@/lib/db/mutations";
 import { PRIORITY_VALUES } from "@/lib/db/schema";
@@ -703,44 +702,43 @@ async function runOperation(
         }
         return ok({ ok: true, created: storyTaskIds.length, storyTaskIds });
       }
-      case "update_story_task": {
-        const projectId = z.string().min(1).parse(input.projectId);
-        const taskId = z.string().min(1).parse(input.taskId);
-        const storyTaskId = z.string().min(1).parse(input.storyTaskId);
-        const current = await db.query.storyTasks.findFirst({
-          where: (storyTasks, { eq, and }) =>
-            and(eq(storyTasks.id, storyTaskId), eq(storyTasks.taskId, taskId)),
-        });
-        if (!current) return fail(`Checklist item ${storyTaskId} not found`);
-        await openTaskTree({ storyTasks: [current] }, space);
-        const keep = merger(input);
-        await updateStoryTaskCore(
-          {
-            projectId,
-            taskId,
-            storyTaskId,
-            title: optText.parse(input.title) ?? current.title,
-            description: keep("description", current.description),
-            priority: (optText.parse(input.priority) ?? current.priority) as never,
-            referenceUrl: keep("referenceUrl", current.referenceUrl),
-            dueDate: keep("dueDate", toDateString(current.dueDate)),
-            tagId: current.tagId ?? undefined,
-          },
-          space,
-        );
-        return ok({ ok: true, storyTaskId });
-      }
-      case "toggle_story_task": {
-        await toggleStoryTaskCore(
+      case "update_story_tasks": {
+        const items = z
+          .array(z.object({ itemId: z.string().min(1), isDone: z.boolean().nullish() }).loose())
+          .min(1)
+          .max(MAX_BULK_STORY_TASKS)
+          .parse(input.items);
+        const { updated, failures } = await updateStoryTasksCore(
           {
             projectId: z.string().min(1).parse(input.projectId),
             taskId: z.string().min(1).parse(input.taskId),
-            storyTaskId: z.string().min(1).parse(input.storyTaskId),
-            isDone: z.boolean().parse(input.isDone),
+            items: items.map(({ itemId, isDone, ...item }) => {
+              const clear = new Set(z.array(z.string()).nullish().parse(item.clear) ?? []);
+              // Null is "no change" from the model, and "remove" to the core.
+              const text = (field: string) =>
+                clear.has(field) ? null : (optText.parse(item[field]) ?? undefined);
+              return {
+                storyTaskId: itemId,
+                isDone: isDone ?? undefined,
+                fields: {
+                  title: optText.parse(item.title) ?? undefined,
+                  description: text("description"),
+                  referenceUrl: text("referenceUrl"),
+                  priority: optText.parse(item.priority) ?? undefined,
+                  dueDate: text("dueDate"),
+                },
+              };
+            }),
           },
           space,
         );
-        return ok({ ok: true });
+        if (failures.length) {
+          return fail(
+            `Updated ${updated} of ${items.length} items. Failed: ` +
+              failures.map(({ id, error }) => `${id} (${error})`).join("; "),
+          );
+        }
+        return ok({ ok: true, updated });
       }
       case "delete_story_task": {
         await deleteStoryTaskCore(
@@ -812,30 +810,8 @@ export async function executeTool(
     }
     case "add_checklist_items":
       return run("create_story_tasks");
-    case "update_checklist_items": {
-      const { projectId, taskId } = input;
-      const list = Array.isArray(input.items) ? (input.items as Record<string, unknown>[]) : [];
-      if (!list.length || list.length > MAX_BULK_STORY_TASKS) {
-        return fail(`Invalid input: items must hold 1 to ${MAX_BULK_STORY_TASKS} entries`);
-      }
-      const failures: string[] = [];
-      for (const { itemId, isDone, ...fields } of list) {
-        const target = { projectId, taskId, storyTaskId: itemId };
-        let result = Object.values(fields).some(given)
-          ? await run("update_story_task", { ...target, ...fields })
-          : undefined;
-        if (!result?.isError && given(isDone)) {
-          result = await run("toggle_story_task", { ...target, isDone });
-        }
-        if (result?.isError) failures.push(`${String(itemId)} (${result.content})`);
-      }
-      if (failures.length) {
-        return fail(
-          `Updated ${list.length - failures.length} of ${list.length} items. Failed: ${failures.join("; ")}`,
-        );
-      }
-      return ok({ ok: true, updated: list.length });
-    }
+    case "update_checklist_items":
+      return run("update_story_tasks");
     case "delete_checklist_item":
       return run("delete_story_task", { ...input, storyTaskId: input.itemId });
     case "find_tasks":
