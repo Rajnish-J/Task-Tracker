@@ -1,7 +1,8 @@
 import type { JSONSchema7, JSONSchema7Definition } from "@ai-sdk/provider";
 import { jsonSchema, tool, type ToolSet } from "ai";
 
-import { MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import type { ApprovalView } from "@/lib/ai/chat-types";
+import { MUTATION_TOOL_NAMES, resolveEnabledTools } from "@/lib/ai/tool-catalog";
 import { CHAT_TOOLS, executeTool } from "@/lib/ai/tools";
 
 // Adapts the hand-written JSON Schema tool definitions in lib/ai/tools.ts into
@@ -63,27 +64,55 @@ function allowNullForOptionals(schema: JSONSchema7): JSONSchema7 {
 // and its timing to the UI without re-deriving either.
 export type ToolCallRecord = {
   name: string;
+  input: unknown;
   durationMs: number;
   ok: boolean;
   // Exactly the text the model saw (already capped).
   result: string;
   resultTruncated: boolean;
+  approval?: ApprovalView;
 };
+
+// Answers a call without running it: a delete held back for the user's approval,
+// or something a retry had already done. Null lets the call through.
+export type Gate = (
+  name: string,
+  input: unknown,
+) => Promise<{ content: string; approval?: ApprovalView } | null>;
 
 export type ToolRuntime = {
   tools: ToolSet;
   failed: Set<string>;
   calls: Map<string, ToolCallRecord>;
   didMutate: () => boolean;
+  // Resolves once no tool is still running.
+  settled: () => Promise<void>;
 };
 
-export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime {
-  // An empty array means "the user unchecked everything" — treat it as no
-  // filter rather than an empty tool set, which some providers reject.
-  const allow = enabled?.length ? new Set(enabled) : null;
+export function createToolRuntime(
+  uid: string,
+  enabled?: string[],
+  // Asked before each action, so none starts after Stop.
+  isStopped?: () => Promise<boolean>,
+  // The user's local date.
+  today?: string,
+  gate?: Gate,
+): ToolRuntime {
+  // No list means every tool. An empty one means the user turned them all off.
+  // Only what is allowed here exists for the reply, so nothing else can run.
+  const allow = enabled ? new Set(resolveEnabledTools(enabled)) : null;
   const failed = new Set<string>();
   const calls = new Map<string, ToolCallRecord>();
   let mutated = false;
+  const running = new Set<Promise<unknown>>();
+
+  function track<T>(run: () => Promise<T>): Promise<T> {
+    const call = run();
+    running.add(call);
+    const done = () => running.delete(call);
+    call.then(done, done);
+    return call;
+  }
 
   const entries = CHAT_TOOLS.filter((def) => !allow || allow.has(def.name)).map(
     (def) =>
@@ -92,21 +121,49 @@ export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime 
         tool({
           description: def.description,
           inputSchema: jsonSchema(allowNullForOptionals(def.input_schema)),
-          execute: async (input, { toolCallId }) => {
+          execute: (input, { toolCallId }) => track(async () => {
             // Timed here rather than around the stream parts in the route:
             // smoothStream paces the stream word by word, so a tool-call part
             // queued behind buffered narration is *delivered* late and a
             // route-side timestamp would report that delay as tool time.
             const startedAt = Date.now();
+            if (await isStopped?.()) {
+              const content = "Not run: the reply was stopped.";
+              failed.add(toolCallId);
+              calls.set(toolCallId, {
+                name: def.name,
+                input,
+                durationMs: 0,
+                ok: false,
+                result: content,
+                resultTruncated: false,
+              });
+              return content;
+            }
             let result;
             try {
-              result = await executeTool(def.name, input, uid);
+              const held = await gate?.(def.name, input);
+              if (held) {
+                // Not a change yet, so it does not set `mutated`.
+                calls.set(toolCallId, {
+                  name: def.name,
+                  input,
+                  durationMs: Date.now() - startedAt,
+                  ok: true,
+                  result: held.content,
+                  resultTruncated: false,
+                  approval: held.approval,
+                });
+                return held.content;
+              }
+              result = await executeTool(def.name, input, uid, today);
             } catch (cause) {
               // executeTool reports failure as { isError } rather than
               // throwing, but a driver-level failure would otherwise leave no
               // record and strand the row on "running".
               calls.set(toolCallId, {
                 name: def.name,
+                input,
                 durationMs: Date.now() - startedAt,
                 ok: false,
                 result: cause instanceof Error ? cause.message : String(cause),
@@ -125,13 +182,14 @@ export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime 
             const content = result.content.slice(0, MAX_TOOL_RESULT_CHARS);
             calls.set(toolCallId, {
               name: def.name,
+              input,
               durationMs: Date.now() - startedAt,
               ok: !result.isError,
               result: content,
               resultTruncated: content.length < result.content.length,
             });
             return content;
-          },
+          }),
         }),
       ] as const,
   );
@@ -141,5 +199,8 @@ export function createToolRuntime(uid: string, enabled?: string[]): ToolRuntime 
     failed,
     calls,
     didMutate: () => mutated,
+    settled: async () => {
+      await Promise.allSettled([...running]);
+    },
   };
 }

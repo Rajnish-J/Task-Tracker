@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Expand, History, MessageCircle, SquarePen, X } from "lucide-react";
 
 import type { ChatComposerHandle } from "@/components/chat/chat-composer";
@@ -16,27 +16,18 @@ import { useChatPreferences } from "@/hooks/use-chat-preferences";
 
 // Floating mini-chat available on every workspace page. Hidden on the /chat
 // routes (the full page owns that surface). It is the same assistant as the
-// page — same conversations, same settings — in a smaller frame, so it keeps
-// its own in-flight state but reads and writes the same server data.
+// page — same conversations, same settings, same in-flight replies — in a
+// smaller frame.
 export function ChatWidget() {
   const pathname = usePathname();
-  const router = useRouter();
   const [open, setOpen] = React.useState(false);
   const [historyOpen, setHistoryOpen] = React.useState(false);
   // ConversationList fetches as soon as it mounts, and this widget is on every
   // workspace page — so it is not mounted until the user actually asks for it.
   const [historyMounted, setHistoryMounted] = React.useState(false);
-  const [listRefreshKey, setListRefreshKey] = React.useState(0);
   const composerRef = React.useRef<ChatComposerHandle>(null);
 
-  const chat = useChat({
-    onConversationCreated: () => {
-      // Without this a chat started from the widget would not show up in the
-      // sidebar's recent list (server-rendered) until a full reload.
-      setListRefreshKey((key) => key + 1);
-      router.refresh();
-    },
-  });
+  const chat = useChat({ surface: "widget" });
 
   // Same per-browser settings the /chat page uses, so a model or tool change in
   // one surface applies to the other.
@@ -49,7 +40,6 @@ export function ChatWidget() {
   const send = (text: string) =>
     chat.send(text, {
       enabledTools: preferences.enabledTools,
-      autoSelect: preferences.autoSelect,
       model: preferences.model,
     });
 
@@ -137,6 +127,11 @@ export function ChatWidget() {
                       render={
                         <Link
                           href={chat.conversationId ? `/chat/${chat.conversationId}` : "/chat"}
+                          onClick={(event) => {
+                            // A modified click opens another tab, which has its own store.
+                            if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                            if (!chat.conversationId && chat.messages.length) chat.handOver();
+                          }}
                         />
                       }
                     />
@@ -165,13 +160,19 @@ export function ChatWidget() {
             composerRef={composerRef}
             onSend={send}
             onStop={chat.stop}
+            onAgain={() =>
+              chat.again({ enabledTools: preferences.enabledTools, model: preferences.model })
+            }
+            onDecide={chat.decide}
+            onRetry={chat.canRetry ? () => void chat.retry() : undefined}
             disabledTools={preferences.disabledTools}
             onToggleTool={preferences.toggleTool}
             onToggleTools={preferences.toggleTools}
-            autoSelect={preferences.autoSelect}
-            onAutoSelectChange={preferences.setAutoSelect}
             model={preferences.model}
             onModelChange={preferences.setModel}
+            sendBlocked={chat.isLoading}
+            draft={chat.draft}
+            onDraftChange={chat.setDraft}
           />
         </div>
       ) : (
@@ -191,7 +192,7 @@ export function ChatWidget() {
       {historyMounted ? (
         <ConversationList
           activeId={chat.conversationId}
-          refreshKey={listRefreshKey}
+          refreshKey={chat.listVersion}
           onSelect={(id) => {
             void chat.loadConversation(id);
             setHistoryOpen(false);

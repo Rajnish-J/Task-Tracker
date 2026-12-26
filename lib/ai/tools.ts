@@ -10,6 +10,7 @@ import {
   createProjectCore,
   createSectionCore,
   createStoryTaskCore,
+  createStoryTasksCore,
   createTaskCore,
   deleteColumnCore,
   deleteProjectCore,
@@ -18,15 +19,16 @@ import {
   deleteTaskCore,
   moveTaskCore,
   MutationError,
+  parseOptionalDate,
   personalSpace,
-  toggleStoryTaskCore,
   updateColumnCore,
   updateProjectCore,
   updateSectionCore,
-  updateStoryTaskCore,
+  updateStoryTasksCore,
   updateTaskCore,
 } from "@/lib/db/mutations";
 import { PRIORITY_VALUES } from "@/lib/db/schema";
+import { statusKeyFromColumnName } from "@/lib/task-status";
 
 // ---------------------------------------------------------------------------
 // Chat assistant tools. Definitions are plain Anthropic tool schemas with
@@ -44,423 +46,155 @@ const COLOR_CLASS_BY_LABEL = new Map(
   COLUMN_COLOR_OPTIONS.map((value) => [COLUMN_ACCENT_META[value]?.label ?? value, value]),
 );
 
-const id = (description: string) => ({ type: "string" as const, description });
+const str = { type: "string" as const };
+const text = (description: string) => ({ type: "string" as const, description });
+const date = text("YYYY-MM-DD");
+const priority = { type: "string" as const, enum: [...PRIORITY_VALUES] };
 
-// Ceiling for one create_story_tasks call — keeps a runaway paste bounded.
+// Removing a value is its own, named request. Models send null for fields they
+// are not changing, so null must never erase anything.
+const clearList = (fields: string[]) => ({
+  type: "array" as const,
+  items: { type: "string" as const, enum: fields },
+  description: "Only fields the user asked to remove",
+});
+
+// Ceiling for one checklist call — keeps a runaway paste bounded.
 const MAX_BULK_STORY_TASKS = 25;
 
 // Plain JSON Schema tool definitions. lib/ai/tool-set.ts adapts these into the
-// AI SDK ToolSet; keeping them as data (not zod) means the executor below stays
-// the single place that validates and coerces model-supplied input.
+// AI SDK ToolSet. Every character here is sent with every message, so they are
+// kept short (under 1,800 tokens together; a test holds them to it).
 export type ChatToolDef = {
   name: string;
   description: string;
   input_schema: JSONSchema7;
 };
 
+const tool = (
+  name: string,
+  description: string,
+  properties: Record<string, JSONSchema7> = {},
+  required: string[] = [],
+): ChatToolDef => ({
+  name,
+  description,
+  input_schema: {
+    type: "object",
+    properties,
+    ...(required.length ? { required } : {}),
+    additionalProperties: false,
+  },
+});
+
+const items = (properties: Record<string, JSONSchema7>, required: string): JSONSchema7 => ({
+  type: "array",
+  items: { type: "object", properties, required: [required], additionalProperties: false },
+});
+
+const itemFields = {
+  title: str,
+  description: str,
+  referenceUrl: str,
+  priority,
+  dueDate: date,
+};
+
+const onTask = { projectId: str, taskId: str };
+
 export const CHAT_TOOLS: ChatToolDef[] = [
-  // -- Read tools -----------------------------------------------------------
-  {
-    name: "list_sections",
-    description:
-      "List all of the user's sections (folders that group projects) with their ids, names and parent sections. Call this when the user mentions a section that is not in the workspace snapshot, or before creating/moving sections.",
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
-  },
-  {
-    name: "list_projects",
-    description:
-      "List all of the user's projects (kanban boards) with their ids, names, sections and status columns. Call this when the user mentions a project or column that is not in the workspace snapshot.",
-    input_schema: { type: "object", properties: {}, additionalProperties: false },
-  },
-  {
-    name: "get_project_board",
-    description:
-      "Get the full board for one project: its columns and every task (card) with id, title, priority, due date and checklist progress. Call this before updating, moving or deleting tasks so you have real task ids, or when the user asks what is on a board.",
-    input_schema: {
-      type: "object",
-      properties: { projectId: id("Project id from the snapshot or list_projects") },
-      required: ["projectId"],
-      additionalProperties: false,
+  tool("list_workspace", "All sections, projects and columns with ids."),
+  tool(
+    "find_tasks",
+    "Search all boards: what is due or overdue, or a task by name. If a name matches several tasks, ask which.",
+    {
+      text: text("Words in the title"),
+      dueFrom: date,
+      dueTo: date,
+      overdue: { type: "boolean" },
+      status: text("Column name"),
+      priority,
+      projectId: str,
     },
-  },
-  {
-    name: "get_task",
-    description:
-      "Get one task's full details including its checklist items (story tasks) with their ids and done state. Call this before updating or toggling checklist items.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id the task belongs to"),
-        taskId: id("Task id from get_project_board"),
-      },
-      required: ["projectId", "taskId"],
-      additionalProperties: false,
+  ),
+  tool("get_project_board", "A project's columns and tasks.", { projectId: str }, ["projectId"]),
+  tool("get_task", "A task in full, with checklist item ids.", onTask, ["projectId", "taskId"]),
+  tool("save_section", "Create a section (folder of projects), or update one given sectionId.", {
+    sectionId: str,
+    name: str,
+    description: str,
+    parentSectionId: str,
+    clear: clearList(["description", "parentSectionId"]),
+  }),
+  tool("delete_section", "Delete a section. Its projects are kept.", { sectionId: str }, ["sectionId"]),
+  tool("save_project", "Create a project (board), or update one given projectId.", {
+    projectId: str,
+    name: str,
+    description: str,
+    sectionId: str,
+    clear: clearList(["description", "sectionId"]),
+  }),
+  tool("delete_project", "Delete a project and everything on it.", { projectId: str }, ["projectId"]),
+  tool(
+    "save_column",
+    "Add a status column, or rename or recolor one given columnId.",
+    { projectId: str, columnId: str, name: str, color: { type: "string", enum: COLOR_LABELS } },
+    ["projectId"],
+  ),
+  tool(
+    "delete_column",
+    "Delete a column; its tasks move to another.",
+    { projectId: str, columnId: str },
+    ["projectId", "columnId"],
+  ),
+  tool(
+    "save_task",
+    "Create a task (needs columnId and title; default column To Do), or update one given taskId. A new columnId changes its status.",
+    {
+      ...onTask,
+      columnId: str,
+      position: { type: "integer", description: "0 is the top" },
+      title: str,
+      shortDescription: text("One line"),
+      description: str,
+      notes: str,
+      referenceUrl: str,
+      priority,
+      dueDate: date,
+      clear: clearList(["shortDescription", "description", "notes", "referenceUrl", "dueDate"]),
     },
-  },
-  // -- Sections -------------------------------------------------------------
-  {
-    name: "create_section",
-    description:
-      "Create a new section (a folder that groups projects). Call when the user asks for a new section, group or folder.",
-    input_schema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "Section name (2-80 chars)" },
-        description: { type: "string", description: "Optional description (max 240 chars)" },
-        parentSectionId: id("Optional parent section id to nest under"),
-      },
-      required: ["name"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "update_section",
-    description:
-      "Rename a section, change its description, or move it under another parent section. Only pass the fields you want to change.",
-    input_schema: {
-      type: "object",
-      properties: {
-        sectionId: id("Section id to update"),
-        name: { type: "string", description: "New name (2-80 chars)" },
-        description: { type: "string", description: "New description (max 240 chars)" },
-        parentSectionId: {
-          type: ["string", "null"],
-          description: "New parent section id, or null to move to the top level",
+    ["projectId"],
+  ),
+  tool("delete_task", "Delete a task.", onTask, ["projectId", "taskId"]),
+  tool(
+    "add_checklist_items",
+    "Add up to 25 checklist items to a task, all in one call, in order.",
+    { ...onTask, items: items(itemFields, "title") },
+    ["projectId", "taskId", "items"],
+  ),
+  tool(
+    "update_checklist_items",
+    "Edit checklist items or mark them done. A task with all done moves to Done.",
+    {
+      ...onTask,
+      items: items(
+        {
+          itemId: str,
+          isDone: { type: "boolean" },
+          ...itemFields,
+          clear: clearList(["description", "referenceUrl", "dueDate"]),
         },
-      },
-      required: ["sectionId"],
-      additionalProperties: false,
+        "itemId",
+      ),
     },
-  },
-  {
-    name: "delete_section",
-    description:
-      "Delete a section. Its child sections are promoted to the top level and its projects are ungrouped — no boards or tasks are lost. Confirm with the user before calling unless they clearly already confirmed.",
-    input_schema: {
-      type: "object",
-      properties: { sectionId: id("Section id to delete") },
-      required: ["sectionId"],
-      additionalProperties: false,
-    },
-  },
-  // -- Projects -------------------------------------------------------------
-  {
-    name: "create_project",
-    description:
-      'Create a new project (kanban board). It starts with the default "To Do", "In Progress" and "Done" columns. Call when the user asks for a new project or board.',
-    input_schema: {
-      type: "object",
-      properties: {
-        name: { type: "string", description: "Project name (2-80 chars)" },
-        description: { type: "string", description: "Optional description (max 240 chars)" },
-        sectionId: id("Optional section id to place the project in"),
-      },
-      required: ["name"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "update_project",
-    description:
-      "Rename a project, change its description, or move it into/out of a section. Only pass the fields you want to change.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id to update"),
-        name: { type: "string", description: "New name (2-80 chars)" },
-        description: { type: "string", description: "New description (max 240 chars)" },
-        sectionId: {
-          type: ["string", "null"],
-          description: "Section id to move the project into, or null to ungroup it",
-        },
-      },
-      required: ["projectId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "delete_project",
-    description:
-      "Delete a project and its ENTIRE board — all columns, tasks and checklist items are permanently removed. Always confirm with the user before calling unless they clearly already confirmed.",
-    input_schema: {
-      type: "object",
-      properties: { projectId: id("Project id to delete") },
-      required: ["projectId"],
-      additionalProperties: false,
-    },
-  },
-  // -- Columns (status lanes) -----------------------------------------------
-  {
-    name: "create_column",
-    description:
-      'Add a new status column (lane) to a project board. The column name IS the status label (e.g. "Review", "Blocked"). The new column is appended after the existing ones.',
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id to add the column to"),
-        name: { type: "string", description: "Column/status name (2-40 chars)" },
-        color: {
-          type: "string",
-          enum: COLOR_LABELS,
-          description: "Optional accent color for the column header",
-        },
-      },
-      required: ["projectId", "name"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "update_column",
-    description:
-      "Rename a status column or change its accent color. Only pass the fields you want to change.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id the column belongs to"),
-        columnId: id("Column id to update"),
-        name: { type: "string", description: "New column/status name (2-40 chars)" },
-        color: { type: "string", enum: COLOR_LABELS, description: "New accent color" },
-      },
-      required: ["projectId", "columnId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "delete_column",
-    description:
-      "Delete a status column. Its tasks are moved to another lane automatically. Fails if it is the project's only column.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id the column belongs to"),
-        columnId: id("Column id to delete"),
-      },
-      required: ["projectId", "columnId"],
-      additionalProperties: false,
-    },
-  },
-  // -- Tasks (cards) ----------------------------------------------------------
-  {
-    name: "create_task",
-    description:
-      "Create a new task (card) in a specific column of a project. Pick the column whose name matches the requested status; if the user did not say, use the To Do column.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id"),
-        columnId: id("Column id the task starts in"),
-        title: { type: "string", description: "Task title (2-120 chars)" },
-        shortDescription: { type: "string", description: "Optional one-liner (max 160 chars)" },
-        description: { type: "string", description: "Optional details (max 600 chars)" },
-        notes: { type: "string", description: "Optional notes (max 1200 chars)" },
-        referenceUrl: {
-          type: "string",
-          description:
-            "Optional http(s) reference link. Use it when the source text names a doc, spec, ticket, design or video URL for this item.",
-        },
-        priority: {
-          type: "string",
-          enum: [...PRIORITY_VALUES],
-          description: "Priority, defaults to MEDIUM",
-        },
-        dueDate: { type: "string", description: "Optional due date as YYYY-MM-DD" },
-      },
-      required: ["projectId", "columnId", "title"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "update_task",
-    description:
-      "Edit a task's title, descriptions, notes, priority or due date. Only pass the fields you want to change. To change a task's status/column, use move_task instead.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id the task belongs to"),
-        taskId: id("Task id to update"),
-        title: { type: "string", description: "New title (2-120 chars)" },
-        shortDescription: {
-          type: ["string", "null"],
-          description: "New one-liner (max 160 chars), or null to clear",
-        },
-        description: {
-          type: ["string", "null"],
-          description: "New details (max 600 chars), or null to clear",
-        },
-        notes: {
-          type: ["string", "null"],
-          description: "New notes (max 1200 chars), or null to clear",
-        },
-        referenceUrl: {
-          type: ["string", "null"],
-          description: "New http(s) reference link, or null to clear",
-        },
-        priority: { type: "string", enum: [...PRIORITY_VALUES] },
-        dueDate: {
-          type: ["string", "null"],
-          description: "New due date as YYYY-MM-DD, or null to clear",
-        },
-      },
-      required: ["projectId", "taskId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "delete_task",
-    description: "Delete a task (card) and its checklist items permanently.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id the task belongs to"),
-        taskId: id("Task id to delete"),
-      },
-      required: ["projectId", "taskId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "move_task",
-    description:
-      'Move a task to another column — THIS is how you change a task\'s status (e.g. "To Do" → "In Progress" → "Done") or reorder it within a lane. Use the destination column id from the snapshot or get_project_board.',
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id the task belongs to"),
-        taskId: id("Task id to move"),
-        toColumnId: id("Destination column id (its name is the new status)"),
-        toIndex: {
-          type: "integer",
-          minimum: 0,
-          description: "Optional position within the destination column; omit to append at the end",
-        },
-      },
-      required: ["projectId", "taskId", "toColumnId"],
-      additionalProperties: false,
-    },
-  },
-  // -- Story tasks (checklist items) -----------------------------------------
-  {
-    name: "create_story_task",
-    description:
-      "Add a checklist item (story task) to a task. When every checklist item on a task is done, the app auto-moves the task to Done.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id"),
-        taskId: id("Task id to add the checklist item to"),
-        title: { type: "string", description: "Checklist item title (2-120 chars)" },
-        description: { type: "string", description: "Optional details (max 600 chars)" },
-        referenceUrl: {
-          type: "string",
-          description:
-            "Optional http(s) reference link. Use it when the source text names a doc, spec, ticket, design or video URL for this item.",
-        },
-        priority: { type: "string", enum: [...PRIORITY_VALUES], description: "Defaults to MEDIUM" },
-        dueDate: { type: "string", description: "Optional due date as YYYY-MM-DD" },
-      },
-      required: ["projectId", "taskId", "title"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "create_story_tasks",
-    description:
-      "Add SEVERAL checklist items to one task in a single call. Always prefer this over calling create_story_task repeatedly — use it whenever the user pastes or lists more than one item. Items are created in the order given.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id"),
-        taskId: id("Task id to add the checklist items to"),
-        items: {
-          type: "array",
-          description: "The checklist items to create, in order (1-25).",
-          minItems: 1,
-          maxItems: 25,
-          items: {
-            type: "object",
-            properties: {
-              title: { type: "string", description: "Checklist item title (2-120 chars)" },
-              description: { type: "string", description: "Optional details (max 600 chars)" },
-              referenceUrl: {
-          type: "string",
-          description:
-            "Optional http(s) reference link. Use it when the source text names a doc, spec, ticket, design or video URL for this item.",
-        },
-              priority: {
-                type: "string",
-                enum: [...PRIORITY_VALUES],
-                description: "Defaults to MEDIUM",
-              },
-              dueDate: { type: "string", description: "Optional due date as YYYY-MM-DD" },
-            },
-            required: ["title"],
-            additionalProperties: false,
-          },
-        },
-      },
-      required: ["projectId", "taskId", "items"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "update_story_task",
-    description:
-      "Edit a checklist item's title, description, priority or due date. Only pass the fields you want to change. To check/uncheck it, use toggle_story_task.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id"),
-        taskId: id("Parent task id"),
-        storyTaskId: id("Checklist item id from get_task"),
-        title: { type: "string", description: "New title (2-120 chars)" },
-        description: {
-          type: ["string", "null"],
-          description: "New details (max 600 chars), or null to clear",
-        },
-        referenceUrl: {
-          type: ["string", "null"],
-          description: "New http(s) reference link, or null to clear",
-        },
-        priority: { type: "string", enum: [...PRIORITY_VALUES] },
-        dueDate: {
-          type: ["string", "null"],
-          description: "New due date as YYYY-MM-DD, or null to clear",
-        },
-      },
-      required: ["projectId", "taskId", "storyTaskId"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "toggle_story_task",
-    description:
-      "Mark a checklist item as done or not done. Completing the last open item auto-moves the parent task to the Done lane; reopening an item can move it back out.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id"),
-        taskId: id("Parent task id"),
-        storyTaskId: id("Checklist item id"),
-        isDone: { type: "boolean", description: "true = done, false = not done" },
-      },
-      required: ["projectId", "taskId", "storyTaskId", "isDone"],
-      additionalProperties: false,
-    },
-  },
-  {
-    name: "delete_story_task",
-    description: "Delete a checklist item from a task permanently.",
-    input_schema: {
-      type: "object",
-      properties: {
-        projectId: id("Project id"),
-        taskId: id("Parent task id"),
-        storyTaskId: id("Checklist item id to delete"),
-      },
-      required: ["projectId", "taskId", "storyTaskId"],
-      additionalProperties: false,
-    },
-  },
+    ["projectId", "taskId", "items"],
+  ),
+  tool(
+    "delete_checklist_item",
+    "Delete a checklist item.",
+    { ...onTask, itemId: str },
+    ["projectId", "taskId", "itemId"],
+  ),
 ];
 
 export type ToolResult = { content: string; isError?: boolean };
@@ -474,18 +208,110 @@ const toDateString = (value: Date | null) =>
 // Loose schema for read-merge tools: string | null | undefined.
 const optText = z.string().nullish();
 
+// The value an update keeps for each field: nothing if it is listed in `clear`,
+// else the new one, else (missing or null) what is stored.
+function merger(input: Record<string, unknown>) {
+  const clear = new Set(z.array(z.string()).nullish().parse(input.clear) ?? []);
+  return (field: string, current: string | null | undefined) =>
+    clear.has(field) ? undefined : (optText.parse(input[field]) ?? current ?? undefined);
+}
+
 function colorClassFromLabel(label?: string) {
   if (!label) return undefined;
   return COLOR_CLASS_BY_LABEL.get(label) ?? undefined;
 }
 
-// Execute one tool call on behalf of `uid`. All ownership re-asserts happen in
-// the mutation core using the session uid — a wrong or foreign id from the
-// model surfaces as an is_error result, never as another user's data.
-export async function executeTool(
+// A task's title and lane, to say what was done to it. Empty when it is not in
+// the project; the change itself checks who owns the project.
+async function taskAbout(projectId: string, taskId: string, space: ReturnType<typeof personalSpace>) {
+  const task = await db.query.tasks.findFirst({
+    where: (tasks, { eq, and }) => and(eq(tasks.id, taskId), eq(tasks.projectId, projectId)),
+    columns: { id: true, title: true, titleEnc: true },
+    with: { column: { columns: { name: true } } },
+  });
+  if (!task) return {};
+  await openTaskTree(task, space);
+  return { title: task.title, status: task.column?.name };
+}
+
+const MAX_FOUND = 50;
+// Leaves room under the cap on a tool result, so the list is never cut mid-row.
+const MAX_FOUND_CHARS = 5_500;
+
+// Titles are encrypted, so the database narrows by date, priority and project,
+// and the words are matched after decrypting.
+async function findTasks(uid: string, input: Record<string, unknown>, today: string) {
+  const projectId = optText.parse(input.projectId);
+  const priority = optText.parse(input.priority);
+  const status = optText.parse(input.status)?.trim().toLowerCase();
+  const words = optText.parse(input.text)?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  const overdue = z.boolean().nullish().parse(input.overdue) ?? false;
+  const from = parseOptionalDate(optText.parse(input.dueFrom) ?? undefined);
+  const to = parseOptionalDate(optText.parse(input.dueTo) ?? undefined);
+  const before = overdue ? parseOptionalDate(today) : null;
+
+  const rows = await db.query.projects.findMany({
+    where: (projects, { eq, and }) =>
+      and(
+        eq(projects.userId, uid),
+        projectId ? eq(projects.id, projectId) : undefined,
+      ),
+    columns: { id: true, name: true },
+    with: {
+      columns: {
+        columns: { id: true, name: true },
+        with: {
+          tasks: {
+            where: (tasks, { eq, and, gte, lte, lt }) =>
+              and(
+                priority ? eq(tasks.priority, priority as never) : undefined,
+                from ? gte(tasks.dueDate, from) : undefined,
+                to ? lte(tasks.dueDate, to) : undefined,
+                before ? lt(tasks.dueDate, before) : undefined,
+              ),
+            columns: { id: true, title: true, titleEnc: true, priority: true, dueDate: true },
+          },
+        },
+      },
+    },
+  });
+  await openTaskTree(rows, personalSpace(uid));
+
+  const found = rows
+    .flatMap((project) =>
+      project.columns
+        .filter((column) => !status || column.name.toLowerCase() === status)
+        // A task in the Done lane is not overdue.
+        .filter((column) => !overdue || statusKeyFromColumnName(column.name) !== "done")
+        .flatMap((column) =>
+          column.tasks.map((task) => ({
+            id: task.id,
+            title: task.title,
+            status: column.name,
+            priority: task.priority,
+            dueDate: toDateString(task.dueDate),
+            projectId: project.id,
+            project: project.name,
+            columnId: column.id,
+          })),
+        ),
+    )
+    .filter((task) => words.every((word) => task.title.toLowerCase().includes(word)))
+    .sort((a, b) => (a.dueDate ?? "9999").localeCompare(b.dueDate ?? "9999"));
+
+  const shown = found.slice(0, MAX_FOUND);
+  while (JSON.stringify(shown).length > MAX_FOUND_CHARS) shown.pop();
+  return { total: found.length, tasks: shown };
+}
+
+// One change or read on behalf of `uid`. All ownership re-asserts happen in the
+// mutation core using the session uid — a wrong or foreign id from the model
+// surfaces as an is_error result, never as another user's data.
+async function runOperation(
   name: string,
   rawInput: unknown,
   uid: string,
+  today: string,
 ): Promise<ToolResult> {
   const input = (rawInput ?? {}) as Record<string, unknown>;
   // The chat assistant operates on the user's personal space only — team
@@ -515,6 +341,8 @@ export async function executeTool(
         });
         return ok({ projects: rows });
       }
+      case "find_tasks":
+        return ok(await findTasks(uid, input, today));
       case "get_project_board": {
         const projectId = z.string().min(1).parse(input.projectId);
         const project = await db.query.projects.findFirst({
@@ -637,23 +465,18 @@ export async function executeTool(
           columns: { name: true, description: true, parentId: true, tagId: true },
         });
         if (!current) return fail(`Section ${sectionId} not found`);
+        const keep = merger(input);
         await updateSectionCore(
           {
             sectionId,
             name: optText.parse(input.name) ?? current.name,
-            description:
-              input.description === undefined
-                ? current.description ?? undefined
-                : optText.parse(input.description) ?? undefined,
-            parentId:
-              input.parentSectionId === undefined
-                ? current.parentId ?? undefined
-                : optText.parse(input.parentSectionId) ?? undefined,
+            description: keep("description", current.description),
+            parentId: keep("parentSectionId", current.parentId),
             tagId: current.tagId ?? undefined,
           },
           space,
         );
-        return ok({ ok: true, sectionId });
+        return ok({ ok: true, sectionId, name: optText.parse(input.name) ?? current.name });
       }
       case "delete_section": {
         const sectionId = z.string().min(1).parse(input.sectionId);
@@ -684,23 +507,18 @@ export async function executeTool(
           columns: { name: true, description: true, sectionId: true, tagId: true },
         });
         if (!current) return fail(`Project ${projectId} not found`);
+        const keep = merger(input);
         await updateProjectCore(
           {
             projectId,
             name: optText.parse(input.name) ?? current.name,
-            description:
-              input.description === undefined
-                ? current.description ?? undefined
-                : optText.parse(input.description) ?? undefined,
-            sectionId:
-              input.sectionId === undefined
-                ? current.sectionId ?? undefined
-                : optText.parse(input.sectionId) ?? undefined,
+            description: keep("description", current.description),
+            sectionId: keep("sectionId", current.sectionId),
             tagId: current.tagId ?? undefined,
           },
           space,
         );
-        return ok({ ok: true, projectId });
+        return ok({ ok: true, projectId, name: optText.parse(input.name) ?? current.name });
       }
       case "delete_project": {
         const projectId = z.string().min(1).parse(input.projectId);
@@ -739,7 +557,7 @@ export async function executeTool(
           },
           space,
         );
-        return ok({ ok: true, columnId });
+        return ok({ ok: true, columnId, name: optText.parse(input.name) ?? current.name });
       }
       case "delete_column": {
         await deleteColumnCore(
@@ -784,48 +602,31 @@ export async function executeTool(
         });
         if (!current) return fail(`Task ${taskId} not found in project ${projectId}`);
         await openTaskTree(current, space);
+        const keep = merger(input);
         await updateTaskCore(
           {
             projectId,
             taskId,
             title: optText.parse(input.title) ?? current.title,
-            shortDescription:
-              input.shortDescription === undefined
-                ? current.shortDescription ?? undefined
-                : optText.parse(input.shortDescription) ?? undefined,
-            description:
-              input.description === undefined
-                ? current.description ?? undefined
-                : optText.parse(input.description) ?? undefined,
-            notes:
-              input.notes === undefined
-                ? current.notes ?? undefined
-                : optText.parse(input.notes) ?? undefined,
-            referenceUrl:
-              input.referenceUrl === undefined
-                ? current.referenceUrl ?? undefined
-                : optText.parse(input.referenceUrl) ?? undefined,
+            shortDescription: keep("shortDescription", current.shortDescription),
+            description: keep("description", current.description),
+            notes: keep("notes", current.notes),
+            referenceUrl: keep("referenceUrl", current.referenceUrl),
             priority: (optText.parse(input.priority) ?? current.priority) as never,
             columnId: current.columnId,
-            dueDate:
-              input.dueDate === undefined
-                ? toDateString(current.dueDate)
-                : optText.parse(input.dueDate) ?? undefined,
+            dueDate: keep("dueDate", toDateString(current.dueDate)),
             tagId: current.tagId ?? undefined,
           },
           space,
         );
-        return ok({ ok: true, taskId });
+        return ok({ ok: true, taskId, title: optText.parse(input.title) ?? current.title });
       }
       case "delete_task": {
-        await deleteTaskCore(
-          {
-            projectId: z.string().min(1).parse(input.projectId),
-            taskId: z.string().min(1).parse(input.taskId),
-          },
-          space,
-        );
-        return ok({ ok: true });
+        const projectId = z.string().min(1).parse(input.projectId);
+        const taskId = z.string().min(1).parse(input.taskId);
+        const about = await taskAbout(projectId, taskId, space);
+        await deleteTaskCore({ projectId, taskId }, space);
+        return ok({ ok: true, title: about.title });
       }
       case "move_task": {
         const projectId = z.string().min(1).parse(input.projectId);
@@ -842,7 +643,7 @@ export async function executeTool(
           toIndex = targetTasks.length;
         }
         await moveTaskCore({ projectId, taskId, toColumnId, toIndex }, space);
-        return ok({ ok: true, taskId, movedToColumnId: toColumnId });
+        return ok({ ok: true, taskId, movedToColumnId: toColumnId, ...(await taskAbout(projectId, taskId, space)) });
       }
       // -- Story tasks ----------------------------------------------------------
       case "create_story_task": {
@@ -877,34 +678,22 @@ export async function executeTool(
           .max(MAX_BULK_STORY_TASKS)
           .parse(input.items);
 
-        // Created one at a time so each row goes through the same validation,
-        // ownership and position bookkeeping as a single create. Partial
-        // failures are reported rather than thrown, so the model can tell the
-        // user exactly which items landed.
-        const storyTaskIds: string[] = [];
-        const failures: { title: string; error: string }[] = [];
-        for (const item of items) {
-          try {
-            const created = await createStoryTaskCore(
-              {
-                projectId,
-                taskId,
-                title: item.title,
-                description: item.description ?? undefined,
-                referenceUrl: item.referenceUrl ?? undefined,
-                priority: (item.priority ?? "MEDIUM") as never,
-                dueDate: item.dueDate ?? undefined,
-              },
-              space,
-            );
-            storyTaskIds.push(created.id);
-          } catch (error) {
-            failures.push({
+        // Partial failures are reported rather than thrown, so the model can tell
+        // the user exactly which items landed.
+        const { ids: storyTaskIds, failures } = await createStoryTasksCore(
+          {
+            projectId,
+            taskId,
+            items: items.map((item) => ({
               title: item.title,
-              error: error instanceof MutationError ? error.message : "Could not be created",
-            });
-          }
-        }
+              description: item.description ?? undefined,
+              referenceUrl: item.referenceUrl ?? undefined,
+              priority: (item.priority ?? "MEDIUM") as never,
+              dueDate: item.dueDate ?? undefined,
+            })),
+          },
+          space,
+        );
         if (failures.length > 0) {
           return fail(
             `Created ${storyTaskIds.length} of ${items.length} checklist items. Failed: ` +
@@ -913,52 +702,43 @@ export async function executeTool(
         }
         return ok({ ok: true, created: storyTaskIds.length, storyTaskIds });
       }
-      case "update_story_task": {
-        const projectId = z.string().min(1).parse(input.projectId);
-        const taskId = z.string().min(1).parse(input.taskId);
-        const storyTaskId = z.string().min(1).parse(input.storyTaskId);
-        const current = await db.query.storyTasks.findFirst({
-          where: (storyTasks, { eq, and }) =>
-            and(eq(storyTasks.id, storyTaskId), eq(storyTasks.taskId, taskId)),
-        });
-        if (!current) return fail(`Checklist item ${storyTaskId} not found`);
-        await openTaskTree({ storyTasks: [current] }, space);
-        await updateStoryTaskCore(
-          {
-            projectId,
-            taskId,
-            storyTaskId,
-            title: optText.parse(input.title) ?? current.title,
-            description:
-              input.description === undefined
-                ? current.description ?? undefined
-                : optText.parse(input.description) ?? undefined,
-            priority: (optText.parse(input.priority) ?? current.priority) as never,
-            referenceUrl:
-              input.referenceUrl === undefined
-                ? current.referenceUrl ?? undefined
-                : optText.parse(input.referenceUrl) ?? undefined,
-            dueDate:
-              input.dueDate === undefined
-                ? toDateString(current.dueDate)
-                : optText.parse(input.dueDate) ?? undefined,
-            tagId: current.tagId ?? undefined,
-          },
-          space,
-        );
-        return ok({ ok: true, storyTaskId });
-      }
-      case "toggle_story_task": {
-        await toggleStoryTaskCore(
+      case "update_story_tasks": {
+        const items = z
+          .array(z.object({ itemId: z.string().min(1), isDone: z.boolean().nullish() }).loose())
+          .min(1)
+          .max(MAX_BULK_STORY_TASKS)
+          .parse(input.items);
+        const { updated, failures } = await updateStoryTasksCore(
           {
             projectId: z.string().min(1).parse(input.projectId),
             taskId: z.string().min(1).parse(input.taskId),
-            storyTaskId: z.string().min(1).parse(input.storyTaskId),
-            isDone: z.boolean().parse(input.isDone),
+            items: items.map(({ itemId, isDone, ...item }) => {
+              const clear = new Set(z.array(z.string()).nullish().parse(item.clear) ?? []);
+              // Null is "no change" from the model, and "remove" to the core.
+              const text = (field: string) =>
+                clear.has(field) ? null : (optText.parse(item[field]) ?? undefined);
+              return {
+                storyTaskId: itemId,
+                isDone: isDone ?? undefined,
+                fields: {
+                  title: optText.parse(item.title) ?? undefined,
+                  description: text("description"),
+                  referenceUrl: text("referenceUrl"),
+                  priority: optText.parse(item.priority) ?? undefined,
+                  dueDate: text("dueDate"),
+                },
+              };
+            }),
           },
           space,
         );
-        return ok({ ok: true });
+        if (failures.length) {
+          return fail(
+            `Updated ${updated} of ${items.length} items. Failed: ` +
+              failures.map(({ id, error }) => `${id} (${error})`).join("; "),
+          );
+        }
+        return ok({ ok: true, updated });
       }
       case "delete_story_task": {
         await deleteStoryTaskCore(
@@ -987,5 +767,62 @@ export async function executeTool(
     }
     console.error(`Chat tool ${name} failed:`, error);
     return fail("The operation failed unexpectedly. Please try again.");
+  }
+}
+
+const given = (value: unknown) => value !== undefined && value !== null;
+
+// Runs one tool call. A tool that does several jobs is turned into the single
+// operations above, stopping at the first that fails.
+export async function executeTool(
+  name: string,
+  rawInput: unknown,
+  uid: string,
+  // The user's local date, "YYYY-MM-DD", for what counts as overdue.
+  today = new Date().toISOString().slice(0, 10),
+): Promise<ToolResult> {
+  const input = (rawInput ?? {}) as Record<string, unknown>;
+  const run = (operation: string, data: Record<string, unknown> = input) =>
+    runOperation(operation, data, uid, today);
+
+  switch (name) {
+    case "list_workspace": {
+      const [sections, projects] = await Promise.all([run("list_sections"), run("list_projects")]);
+      if (sections.isError || projects.isError) return sections.isError ? sections : projects;
+      return ok({ ...JSON.parse(sections.content), ...JSON.parse(projects.content) });
+    }
+    case "save_section":
+      return run(given(input.sectionId) ? "update_section" : "create_section");
+    case "save_project":
+      return run(given(input.projectId) ? "update_project" : "create_project");
+    case "save_column":
+      return run(given(input.columnId) ? "update_column" : "create_column");
+    case "save_task": {
+      if (!given(input.taskId)) return run("create_task");
+      const { columnId, position, projectId, taskId, ...fields } = input;
+      // Only a move when nothing else was given.
+      const edits = Object.values(fields).some(given);
+      if (edits || !given(columnId)) {
+        const updated = await run("update_task");
+        if (updated.isError || !given(columnId)) return updated;
+      }
+      return run("move_task", { projectId, taskId, toColumnId: columnId, toIndex: position });
+    }
+    case "add_checklist_items":
+      return run("create_story_tasks");
+    case "update_checklist_items":
+      return run("update_story_tasks");
+    case "delete_checklist_item":
+      return run("delete_story_task", { ...input, storyTaskId: input.itemId });
+    case "find_tasks":
+    case "get_project_board":
+    case "get_task":
+    case "delete_section":
+    case "delete_project":
+    case "delete_column":
+    case "delete_task":
+      return run(name);
+    default:
+      return fail(`Unknown tool: ${name}`);
   }
 }

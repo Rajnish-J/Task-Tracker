@@ -6,18 +6,16 @@ import { Check, ChevronDown, CircleAlert, Cpu } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
+  CHAT_PROVIDERS,
   MODEL_CATALOG,
-  PRICES_AS_OF,
+  formatContextWindow,
   modelMetaFor,
   type ChatModelMeta,
+  type ChatProviderId,
 } from "@/lib/ai/model-catalog";
 import { cn } from "@/lib/utils";
 
-type ChatStatus = { configured: boolean; defaultModel: string };
-
-function formatContext(tokens: number) {
-  return `${Math.round(tokens / 1024)}K context`;
-}
+type ChatStatus = { providers: Record<ChatProviderId, boolean> };
 
 function formatPrice(usdPerMTok: number) {
   return `$${usdPerMTok.toFixed(usdPerMTok < 1 ? 3 : 2).replace(/0+$/, "").replace(/\.$/, "")} /1M`;
@@ -33,22 +31,24 @@ function PriceRow({ label, value }: { label: string; value: string }) {
 }
 
 function DetailPane({ model, status }: { model: ChatModelMeta; status: ChatStatus | null }) {
+  const provider = CHAT_PROVIDERS[model.provider];
+  const configured = status?.providers[model.provider];
   return (
     <div className="min-w-0 flex-1 space-y-3 p-4">
       <p className="text-sm leading-relaxed">{model.description}</p>
 
       <p className="text-xs text-muted-foreground">
-        Powered by {model.provider} · {formatContext(model.contextWindow)}
+        Powered by {model.provider} · {formatContextWindow(model.contextWindow)}
       </p>
 
       {status ? (
         <p
           className={cn(
             "text-xs",
-            status.configured ? "text-emerald-600 dark:text-emerald-400" : "text-destructive",
+            configured ? "text-emerald-600 dark:text-emerald-400" : "text-destructive",
           )}
         >
-          {status.configured ? "API key configured." : "No API key — set GROQ_API_KEY."}
+          {configured ? "API key configured." : `No API key — set ${provider.envKey}.`}
         </p>
       ) : null}
 
@@ -59,11 +59,19 @@ function DetailPane({ model, status }: { model: ChatModelMeta; status: ChatStatu
         </p>
       )}
 
+      {model.notice ? (
+        <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+          <CircleAlert className="mt-0.5 size-3.5 shrink-0" />
+          <span>{model.notice}</span>
+        </p>
+      ) : null}
+
       <div className="space-y-1 border-t pt-3">
+        {model.freeTier ? <PriceRow label="Cost here" value="Free tier" /> : null}
         <PriceRow label="Input tokens" value={formatPrice(model.inputPricePerMTok)} />
         <PriceRow label="Output tokens" value={formatPrice(model.outputPricePerMTok)} />
         <p className="pt-1 text-[11px] text-muted-foreground">
-          List prices as of {PRICES_AS_OF}.
+          {model.freeTier ? "Paid list prices" : "List prices"} as of {provider.pricesAsOf}.
         </p>
       </div>
     </div>
@@ -122,12 +130,13 @@ export function ModelPicker({
           <Button
             variant="ghost"
             size="sm"
-            className="h-8 min-w-0 gap-1.5 rounded-lg px-2.5 text-muted-foreground"
+            // Buttons do not shrink by default; this one gives way before Send moves.
+            className="h-8 min-w-0 shrink gap-1.5 rounded-lg px-2.5 text-muted-foreground"
           />
         }
       >
         <Cpu className="size-3.5 shrink-0" />
-        <span className="max-w-28 truncate text-xs">{selected.label}</span>
+        <span className="max-w-28 min-w-0 truncate text-xs">{selected.label}</span>
         <ChevronDown className="size-3 shrink-0" />
       </PopoverTrigger>
       <PopoverContent

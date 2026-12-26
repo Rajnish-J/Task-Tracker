@@ -1,9 +1,10 @@
 import { useLocalSearchParams } from "expo-router";
-import { useRef, useState, type ComponentRef } from "react";
+import { useCallback, useRef, useState, type ComponentRef } from "react";
 import { KeyboardAvoidingView, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CHAT_TEMPLATES } from "@/lib/ai/chat-templates";
+import { wasCutShort } from "@/lib/ai/client/messages";
 import { Composer } from "~/components/chat/composer";
 import { Message } from "~/components/chat/message";
 import { ScreenHeader } from "~/components/screen-header";
@@ -21,7 +22,7 @@ export default function Chat() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors, font } = useTheme();
   const insets = useSafeAreaInsets();
-  const { messages, saved, isLoading, isStreaming, error, send, stop } = useChat(id === "new" ? null : id);
+  const { messages, saved, isLoading, isStreaming, error, send, again, stop, decide, retry } = useChat(id === "new" ? null : id);
   const { chat } = useChatPreferences();
   const [draft, setDraft] = useState("");
   const [atBottom, setAtBottom] = useState(true);
@@ -33,6 +34,11 @@ export default function Chat() {
     stuck.current = true;
     if (await send(text, chat)) setDraft("");
   };
+
+  const askAgain = useCallback(() => {
+    stuck.current = true;
+    again(chat);
+  }, [again, chat]);
 
   return (
     <KeyboardAvoidingView style={{ flex: 1, paddingBottom: insets.bottom }} behavior="padding">
@@ -76,7 +82,16 @@ export default function Chat() {
               ))}
             </View>
           ) : (
-            messages.map((m, i) => <Message key={m.id} message={m} streaming={isStreaming && i === messages.length - 1} />)
+            messages.map((m, i) => (
+              <Message
+                key={m.id}
+                message={m}
+                streaming={isStreaming && i === messages.length - 1}
+                busy={isStreaming && m.toolCalls.some((call) => call.approval)}
+                onDecide={decide}
+                onAgain={i === messages.length - 1 && !isStreaming && !retry && wasCutShort(m) ? askAgain : undefined}
+              />
+            ))
           )}
         </ScrollView>
       )}
@@ -85,7 +100,12 @@ export default function Chat() {
           <Button title="Jump to latest" variant="outline" onPress={() => { stuck.current = true; setAtBottom(true); scroll.current?.scrollToEnd(); }} />
         </View>
       ) : null}
-      {error ? <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}><ErrorText>{error}</ErrorText></View> : null}
+      {error && !messages.some((m) => m.error === error) ? <View style={{ paddingHorizontal: 16, paddingVertical: 4 }}><ErrorText>{error}</ErrorText></View> : null}
+      {retry ? (
+        <View style={{ paddingHorizontal: 16 }}>
+          <Button title="Retry" variant="outline" onPress={() => void retry()} />
+        </View>
+      ) : null}
       <Composer
         draft={draft}
         onDraft={setDraft}

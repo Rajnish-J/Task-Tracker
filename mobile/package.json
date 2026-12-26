@@ -16,6 +16,7 @@
     "better-auth": "^1.6.23",
     "expo": "~58.1.4",
     "expo-asset": "~58.0.21",
+    "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-dev-client": "~58.0.23",
     "expo-document-picker": "~58.0.5",

@@ -9,8 +9,8 @@ name: CI
 on:
   pull_request:
     # feat/health-tracker and feat/financial-tracker collect their module's
-    # spec PRs before they reach main.
-    branches: [main, feat/health-tracker, feat/financial-tracker, feat/android-app]
+    # spec PRs before they reach main; develop collects the chat specs.
+    branches: [main, develop, feat/health-tracker, feat/financial-tracker, feat/android-app]
   push:
     branches: [main]
 
@@ -61,6 +61,65 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  # Browser tests (chat spec 1) against a database that exists only for this run:
+  # Postgres behind a stand-in for Neon's HTTP and WebSocket proxy. No secret and
+  # no shared state, so forks run them too.
+  e2e:
+    name: Browser tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: ${{ github.run_id }}
+          POSTGRES_DB: tasktracker_e2e
+        options: >-
+          --health-cmd "pg_isready -U postgres -d tasktracker_e2e"
+          --health-interval 2s
+          --health-retries 30
+      neon-proxy:
+        image: ghcr.io/timowilhelm/local-neon-http-proxy:main
+        env:
+          PG_CONNECTION_STRING: postgres://postgres:${{ github.run_id }}@postgres:5432/tasktracker_e2e
+        ports:
+          - 4444:4444
+
+    env:
+      # The password is made up for this run and dies with the database.
+      # db.localtest.me is a public name for this machine; the host is what
+      # switches the Neon driver to the proxy.
+      TEST_DATABASE_URL: postgres://postgres:${{ github.run_id }}@db.localtest.me:5432/tasktracker_e2e
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the browser
+        run: npx playwright install --with-deps chromium
+
+      - name: Browser tests
+        run: npm run test:e2e
+
+      - name: Attach the report and screenshots
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-test-report
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
 
   # The Expo app in mobile/ (Android spec 7). It has its own dependencies and
   # tooling, so a type error or failing test there fails this job without

@@ -508,6 +508,105 @@ export const conversations = pgTable(
   (table) => [index("Conversation_userId_idx").on(table.userId)],
 );
 
+// One reply: what the server did with one user message. Holds no message text,
+// only its state.
+export const CHAT_APPROVAL_STATUSES = ["pending", "approved", "cancelled", "failed"] as const;
+
+// A delete waiting for the user's button press (CHAT-SAFE-01). `args` holds ids
+// only; the item's name, shown on the card, is encrypted like other titles.
+export const chatApprovals = pgTable(
+  "ChatApproval",
+  {
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    conversationId: text("conversationId")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    tool: text("tool").notNull(),
+    args: jsonb("args").notNull(),
+    label: text("label"),
+    labelEnc: text("labelEnc"),
+    status: text("status", { enum: CHAT_APPROVAL_STATUSES }).notNull().default("pending"),
+    createdAt: timestamp("createdAt", { mode: "date" }).notNull().defaultNow(),
+    expiresAt: timestamp("expiresAt", { mode: "date" }).notNull(),
+    decidedAt: timestamp("decidedAt", { mode: "date" }),
+  },
+  (table) => [index("ChatApproval_conversationId_idx").on(table.conversationId)],
+);
+
+export const CHAT_TURN_STATUSES = ["running", "done", "stopped", "failed"] as const;
+
+// Replies asked for by each user each day (CHAT-LIMIT-04). Kept apart from the
+// chats, so deleting one does not give the allowance back.
+export const chatUsage = pgTable(
+  "ChatUsage",
+  {
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // "YYYY-MM-DD" in UTC.
+    day: text("day").notNull(),
+    replies: integer("replies").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day] })],
+);
+
+// Tokens used by each user, day and model (CHAT-LIMIT-03). Also apart from the
+// chats: deleting one does not change what the provider counted.
+export const chatTokenUsage = pgTable(
+  "ChatTokenUsage",
+  {
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // "YYYY-MM-DD" in UTC.
+    day: text("day").notNull(),
+    model: text("model").notNull(),
+    // Replies this model had a part in; one that moved to the backup is in both.
+    replies: integer("replies").notNull().default(0),
+    inputTokens: integer("inputTokens").notNull().default(0),
+    cachedInputTokens: integer("cachedInputTokens").notNull().default(0),
+    outputTokens: integer("outputTokens").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day, table.model] })],
+);
+
+export const chatTurns = pgTable(
+  "ChatTurn",
+  {
+    // Created by the client, so a repeated request is recognised.
+    id: text("id")
+      .primaryKey()
+      .$defaultFn(() => createId()),
+    conversationId: text("conversationId")
+      .notNull()
+      .references(() => conversations.id, { onDelete: "cascade" }),
+    status: text("status", { enum: CHAT_TURN_STATUSES }).notNull().default("running"),
+    model: text("model").notNull(),
+    // A code (lib/ai/stream-error.ts), never the provider's message.
+    errorCode: text("errorCode"),
+    inputTokens: integer("inputTokens"),
+    // The part of the input the provider had already seen (and charges less for).
+    cachedInputTokens: integer("cachedInputTokens"),
+    outputTokens: integer("outputTokens"),
+    // Set when the backup model took over part way (CHAT-LIMIT-05).
+    backupModel: text("backupModel"),
+    // Where the time went (lib/ai/reply-timing.ts): numbers and tool names only.
+    timing: jsonb("timing"),
+    stopRequestedAt: timestamp("stopRequestedAt", { mode: "date" }),
+    startedAt: timestamp("startedAt", { mode: "date" }).notNull().defaultNow(),
+    endedAt: timestamp("endedAt", { mode: "date" }),
+  },
+  (table) => [
+    index("ChatTurn_conversationId_idx").on(table.conversationId),
+    // One running reply per chat.
+    uniqueIndex("ChatTurn_one_running_idx")
+      .on(table.conversationId)
+      .where(sql`${table.status} = 'running'`),
+  ],
+);
+
 export const chatMessages = pgTable(
   "ChatMessage",
   {
@@ -517,6 +616,8 @@ export const chatMessages = pgTable(
     conversationId: text("conversationId")
       .notNull()
       .references(() => conversations.id, { onDelete: "cascade" }),
+    // Null on messages saved before turns existed.
+    turnId: text("turnId").references(() => chatTurns.id, { onDelete: "set null" }),
     // Deterministic ordering within a conversation (0, 1, 2, …).
     idx: integer("idx").notNull(),
     role: text("role").notNull(), // "user" | "assistant"

@@ -7,7 +7,7 @@ import { useApiMutation } from "~/lib/data/use-api-mutation";
 export const CONVERSATIONS_KEY = ["conversations"] as const;
 export const conversationKey = (id: string) => ["conversation", id] as const;
 
-export type Conversation = { conversation: { id: string; title: string }; messages: ChatMessageView[] };
+export type Conversation = { conversation: { id: string; title: string }; messages: ChatMessageView[]; activeTurnId?: string | null };
 
 // As many as the web's /chats page shows.
 export const useConversations = () =>
@@ -17,12 +17,18 @@ export const useConversations = () =>
     staleTime: 0,
   });
 
+export const conversationQuery = (id: string) => ({
+  queryKey: conversationKey(id),
+  queryFn: () => chatApi<Conversation>(`/conversations/${id}`),
+});
+
 export const useConversation = (id: string | null) =>
   useQuery({
-    queryKey: conversationKey(id ?? "new"),
-    queryFn: () => chatApi<Conversation>(`/conversations/${id}`),
+    ...conversationQuery(id ?? "new"),
     enabled: !!id,
     staleTime: 0,
+    // A reply still being written shows up step by step.
+    refetchInterval: (query) => (query.state.data?.activeTurnId ? 2_000 : false),
   });
 
 export function useConversationActions() {

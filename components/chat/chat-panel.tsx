@@ -1,65 +1,185 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDown, CircleAlert, Loader2, Sparkles } from "lucide-react";
+import { ArrowDown, Check, CircleAlert, Copy, Loader2, RotateCcw, Sparkles } from "lucide-react";
+import { toast } from "sonner";
 
+import { ApprovalCard, type Decide } from "@/components/chat/approval-card";
 import {
   ChatComposer,
   type ChatComposerHandle,
   type ComposerSettings,
 } from "@/components/chat/chat-composer";
 import { Markdown } from "@/components/chat/markdown";
+import { TaskCards } from "@/components/chat/task-cards";
 import { ToolCallRow } from "@/components/chat/tool-call-row";
-import { ToolSelectionRow } from "@/components/chat/tool-selection-row";
-import type { ChatMessageView } from "@/components/chat/types";
+import type { ChatMessageView, ToolCallView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import {
+  allowanceText,
+  alreadyDoneText,
+  backupText,
+  busyText,
+  replyPieces,
+  secondsLeft,
+  wasCutShort,
+} from "@/lib/ai/client/messages";
+import { foundTasks } from "@/lib/ai/found-tasks";
 import { cn } from "@/lib/utils";
 
 // How close to the bottom the user must be for the view to keep following a
 // streaming reply.
 const SNAP_TO_BOTTOM_PX = 80;
 
+function Found({ call }: { call: ToolCallView }) {
+  const found = React.useMemo(() => foundTasks(call), [call]);
+  return found ? <TaskCards {...found} /> : null;
+}
+
+// Counts down a wait for a busy AI, then goes back to "Thinking…".
+function Progress({ until, thinking }: { until?: number; thinking: boolean }) {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!until) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [until]);
+
+  const seconds = secondsLeft(until, now);
+  if (!seconds && !thinking) return null;
+  return (
+    <p role="status" className="animate-pulse px-1.5 pt-1 text-sm text-muted-foreground">
+      {seconds ? busyText(seconds) : "Thinking…"}
+    </p>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [copied, setCopied] = React.useState(false);
+  React.useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2_000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+
+  const copy = async () => {
+    try {
+      // As written: lists and tables stay readable as plain text.
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      toast.error("Could not copy. Select the text and copy it instead.");
+    }
+  };
+  const Icon = copied ? Check : Copy;
+  return (
+    <Button
+      variant="ghost"
+      size="sm"
+      className="h-7 gap-1.5 px-1.5 text-xs text-muted-foreground"
+      onClick={() => void copy()}
+    >
+      <Icon aria-hidden className="size-3.5" />
+      <span aria-live="polite">{copied ? "Copied" : "Copy"}</span>
+    </Button>
+  );
+}
+
+// Offered where a reply stopped or failed. Says first what will not run again.
+function RetryRow({ message, onAgain }: { message: ChatMessageView; onAgain: () => void }) {
+  const done = alreadyDoneText(message);
+  return (
+    <div className="flex flex-wrap items-center gap-2 px-1.5 text-xs text-muted-foreground">
+      <Button variant="outline" size="sm" className="h-7 gap-1.5 text-xs" onClick={onAgain}>
+        <RotateCcw aria-hidden className="size-3.5" />
+        Retry
+      </Button>
+      {done ? <span>{done}</span> : null}
+    </div>
+  );
+}
+
 // Memoized: a paced stream re-renders on every word, and updateAssistant keeps
 // object identity for untouched messages, so only the streaming bubble repaints.
 const MessageBubble = React.memo(function MessageBubble({
   message,
   streaming,
+  busy,
+  onDecide,
+  onAgain,
 }: {
   message: ChatMessageView;
   streaming: boolean;
+  // Some reply in this chat is being written.
+  busy: boolean;
+  onDecide: Decide;
+  // Given on the last message when its reply was cut short.
+  onAgain?: () => void;
 }) {
   if (message.role === "user") {
     return (
-      <div className="flex justify-end">
-        <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm whitespace-pre-wrap text-primary-foreground">
+      <div className="flex flex-col items-end gap-1">
+        <div
+          data-role="user"
+          className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3.5 py-2 text-sm wrap-anywhere whitespace-pre-wrap text-primary-foreground"
+        >
           {message.text}
         </div>
+        {message.unanswered ? (
+          <span className="text-xs text-muted-foreground">Not answered</span>
+        ) : null}
+        {message.error ? <span className="text-xs text-destructive">{message.error}</span> : null}
+        {onAgain ? <RetryRow message={message} onAgain={onAgain} /> : null}
       </div>
     );
   }
 
+  const pieces = replyPieces(message);
+  const last = pieces.at(-1);
+  // Nothing yet, or an action has ended and the next words are not here.
+  const thinking = streaming && (!last || (last.type === "tool" && last.call.state !== "running"));
+
   return (
-    <div className="flex gap-2.5">
+    <div data-role="assistant" className="flex gap-2.5">
       <div className="mt-1 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
         <Sparkles className="size-3.5" />
       </div>
-      <div className="min-w-0 flex-1 space-y-1">
-        {message.selection ? <ToolSelectionRow selection={message.selection} /> : null}
-        {message.toolCalls.map((call) => (
-          <ToolCallRow key={call.id} call={call} />
-        ))}
-        {streaming && !message.text ? (
-          // The model reasons for a second or two before the first token; an
-          // empty bubble with a caret reads as frozen.
-          <p className="animate-pulse px-1.5 pt-1 text-sm text-muted-foreground">Thinking…</p>
-        ) : message.text ? (
-          <div className="px-1.5 pt-1 text-sm leading-relaxed">
-            <Markdown text={message.text} />
-            {streaming ? (
-              <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse rounded-full bg-foreground/70 align-text-bottom" />
-            ) : null}
-          </div>
+      <div className="min-w-0 flex-1 space-y-1 wrap-anywhere">
+        {pieces.map((piece, index) =>
+          piece.type === "tool" ? (
+            <React.Fragment key={piece.call.id}>
+              <ToolCallRow call={piece.call} />
+              <Found call={piece.call} />
+              {piece.call.approval ? (
+                <ApprovalCard approval={piece.call.approval} disabled={busy} onDecide={onDecide} />
+              ) : null}
+            </React.Fragment>
+          ) : (
+            <div key={`text-${index}`} className="px-1.5 pt-1 text-sm leading-relaxed">
+              <Markdown text={piece.text} />
+              {streaming && index === pieces.length - 1 ? (
+                <span className="ml-0.5 inline-block h-4 w-[2px] animate-pulse rounded-full bg-foreground/70 align-text-bottom" />
+              ) : null}
+            </div>
+          ),
+        )}
+        {/* The model reasons for a second or two before the first token; an
+            empty bubble with a caret reads as frozen. */}
+        {streaming ? <Progress key={message.waitingUntil ?? 0} until={message.waitingUntil} thinking={thinking} /> : null}
+        {message.answeredBy ? (
+          <p className="px-1.5 text-xs text-muted-foreground">{backupText(message.answeredBy)}</p>
         ) : null}
+        {message.allowance ? (
+          <p className="px-1.5 text-xs text-muted-foreground">{allowanceText(message.allowance)}</p>
+        ) : null}
+        {message.error ? (
+          <p className="px-1.5 text-xs whitespace-pre-line text-destructive">{message.error}</p>
+        ) : message.status === "stopped" ? (
+          <p className="px-1.5 text-xs text-muted-foreground">Stopped</p>
+        ) : null}
+        {onAgain ? <RetryRow message={message} onAgain={onAgain} /> : null}
+        {message.text && !streaming ? <CopyButton text={message.text} /> : null}
       </div>
     </div>
   );
@@ -72,6 +192,11 @@ type ChatPanelProps = ComposerSettings & {
   error: string | null;
   onSend: (text: string) => void;
   onStop?: () => void;
+  // Given while a message that lost its connection can be retried.
+  onRetry?: () => void;
+  // Asks again for the last message after its reply stopped or failed.
+  onAgain?: () => void;
+  onDecide: Decide;
   placeholder?: string;
   emptyState?: React.ReactNode;
   // Lets the caller prefill the composer — used by the widget's quick-start
@@ -89,6 +214,9 @@ export function ChatPanel({
   error,
   onSend,
   onStop,
+  onRetry,
+  onAgain,
+  onDecide,
   placeholder = "Ask about your workspace…",
   emptyState,
   composerRef,
@@ -102,6 +230,16 @@ export function ChatPanel({
   // jump-to-latest pill can render off it.
   const stickToBottomRef = React.useRef(true);
   const [atBottom, setAtBottom] = React.useState(true);
+  const lastTopRef = React.useRef(0);
+
+  // Any move up lets go, however small. Waiting for it to pass the snap distance,
+  // or for its scroll event, lets the next word of a reply pull the view back.
+  const readPosition = React.useCallback((node: HTMLDivElement) => {
+    const left = node.scrollHeight - node.scrollTop - node.clientHeight;
+    const movedUp = node.scrollTop < lastTopRef.current - 1;
+    lastTopRef.current = node.scrollTop;
+    return left <= 1 || (!movedUp && (left < SNAP_TO_BOTTOM_PX || stickToBottomRef.current));
+  }, []);
 
   const scrollToBottom = React.useCallback(() => {
     const node = scrollRef.current;
@@ -113,23 +251,36 @@ export function ChatPanel({
 
   React.useEffect(() => {
     const node = scrollRef.current;
-    if (node && stickToBottomRef.current) node.scrollTop = node.scrollHeight;
-  }, [messages, isStreaming]);
+    if (!node || !stickToBottomRef.current) return;
+    // Moved up, but its scroll event has not arrived yet.
+    if (node.scrollTop < lastTopRef.current - 1 && !readPosition(node)) {
+      stickToBottomRef.current = false;
+      return;
+    }
+    node.scrollTop = node.scrollHeight;
+    lastTopRef.current = node.scrollTop;
+  }, [messages, isStreaming, readPosition]);
 
   const lastMessage = messages[messages.length - 1];
 
+  // Read out once, when a reply is over: the whole of it, not word by word.
+  const [spoken, setSpoken] = React.useState({ streaming: isStreaming, text: "" });
+  if (spoken.streaming !== isStreaming) {
+    const said = lastMessage?.role === "assistant" ? (lastMessage.error ?? lastMessage.text) : "";
+    setSpoken({ streaming: isStreaming, text: isStreaming || !said ? "" : `Assistant: ${said}` });
+  }
+
   return (
     <div className={cn("flex min-h-0 flex-1 flex-col", className)}>
-      <div
-        ref={scrollRef}
-        onScroll={(event) => {
-          const node = event.currentTarget;
-          const stuck =
-            node.scrollHeight - node.scrollTop - node.clientHeight < SNAP_TO_BOTTOM_PX;
+      <ScrollArea
+        className="min-h-0 flex-1"
+        viewportRef={scrollRef}
+        viewportClassName="px-4 py-4"
+        onViewportScroll={(event) => {
+          const stuck = readPosition(event.currentTarget);
           stickToBottomRef.current = stuck;
           setAtBottom(stuck);
         }}
-        className="thin-scrollbar min-h-0 flex-1 overflow-y-auto px-4 py-4"
       >
         {isLoading ? (
           <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
@@ -149,16 +300,40 @@ export function ChatPanel({
                 key={message.id}
                 message={message}
                 streaming={isStreaming && message === lastMessage && message.role === "assistant"}
+                // Only replies with a card repaint when a reply starts or ends.
+                busy={isStreaming && message.toolCalls.some((call) => call.approval)}
+                onDecide={onDecide}
+                onAgain={
+                  message === lastMessage &&
+                  !isStreaming &&
+                  !onRetry &&
+                  wasCutShort(message)
+                    ? onAgain
+                    : undefined
+                }
               />
             ))}
           </div>
         )}
-      </div>
+      </ScrollArea>
 
-      {error ? (
-        <div className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive">
+      <p aria-live="polite" className="sr-only">
+        {spoken.text}
+      </p>
+
+      {/* Not repeated when the reply it belongs to already shows it. */}
+      {error && !messages.some((message) => message.error === error) ? (
+        <div
+          role="alert"
+          className="mx-4 mb-2 flex items-center gap-2 rounded-lg bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
           <CircleAlert className="size-3.5 shrink-0" />
           <span>{error}</span>
+          {onRetry ? (
+            <Button size="sm" variant="outline" className="ml-auto h-7" onClick={onRetry}>
+              Retry
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

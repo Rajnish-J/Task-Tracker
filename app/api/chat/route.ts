@@ -1,10 +1,8 @@
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getScopedSession } from "@/lib/auth-scope";
 import { userCipher } from "@/lib/security/cipher";
 import { CONVERSATION, MESSAGE } from "@/lib/security/task-tree";
-import { APICallError, LoadAPIKeyError } from "@ai-sdk/provider";
 import {
-  RetryError,
   smoothStream,
   stepCountIs,
   streamText,
@@ -15,45 +13,86 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { getChatModel, isChatConfigured, resolveModelId } from "@/lib/ai/client";
-import { buildWorkspaceContext } from "@/lib/ai/context";
+import { addTokens, countReply, dailyLimit, runningLow, usedUpMessage } from "@/lib/ai/allowance";
 import {
+  cancelPending,
+  createApproval,
+  decideApproval,
+  describeDelete,
+  findApproval,
+  needsApproval,
+  pendingApprovals,
+  typedAnswer,
+  type Decision,
+} from "@/lib/ai/approvals";
+import type { ApprovalView } from "@/lib/ai/chat-types";
+import {
+  backupFor,
+  chatProviderOptions,
+  getChatModel,
+  isChatConfigured,
+  providerForModel,
+  resolveModelId,
+} from "@/lib/ai/client";
+import { buildWorkspaceContext, contextBlock, localDate, withContext } from "@/lib/ai/context";
+import {
+  dropUnanswered,
   hasText,
   hasToolCall,
-  messageText,
   normalizeStoredMessages,
+  noteUnfinished,
 } from "@/lib/ai/history";
+import { MAX_MESSAGE_CHARS, resultLimit } from "@/lib/ai/limits";
+import { CHAT_PROVIDERS } from "@/lib/ai/model-catalog";
+import { finishedBefore, repeatGuard, retryNote } from "@/lib/ai/done-actions";
+import { doneSummary } from "@/lib/ai/done-summary";
+import { resilientModel } from "@/lib/ai/resilient-model";
+import { createReplyTiming, type ReplyTiming } from "@/lib/ai/reply-timing";
+import { errorMessage, streamErrorCode } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
+import { watchStop } from "@/lib/ai/stop-watch";
 import { deriveConversationTitle } from "@/lib/ai/title";
-import { ALL_TOOL_NAMES, clipArgs } from "@/lib/ai/tool-catalog";
-import { selectTools } from "@/lib/ai/tool-select";
-import { createToolRuntime } from "@/lib/ai/tool-set";
-import { db } from "@/lib/db";
-import { chatMessages, conversations } from "@/lib/db/schema";
+import { clipArgs } from "@/lib/ai/tool-catalog";
+import { createToolRuntime, type Gate } from "@/lib/ai/tool-set";
+import { createTurnRecorder } from "@/lib/ai/turn-recorder";
+import {
+  expireStaleTurns,
+  findTurn,
+  finishTurn,
+  isStopRequested,
+  releaseStoppedTurn,
+  requestStop,
+  saveMessage,
+  saveMessages,
+  startTurn,
+  type TurnEnd,
+} from "@/lib/ai/turn-store";
+import { db, type UserTx } from "@/lib/db";
+import { chatMessages, chatTurns, conversations } from "@/lib/db/schema";
+import { countTrips } from "@/lib/db/trips";
 
 // Node runtime is required: the Neon driver needs ws for transactions, and the
 // agentic loop can stream for a while.
 export const runtime = "nodejs";
 export const maxDuration = 120;
 
-// Room for a pasted block of notes (a spec, a list of tickets) rather than a
-// single typed sentence — the model has a 131K context window.
-const MAX_MESSAGE_CHARS = 20_000;
-
 const bodySchema = z.object({
   conversationId: z.string().min(1).optional(),
   message: z.string().trim().min(1).max(MAX_MESSAGE_CHARS),
   enabledTools: z.array(z.string()).optional(),
-  autoSelect: z.boolean().optional().default(false),
   // Validated by catalog lookup in resolveModelId rather than z.enum: a stale
   // tab sending a retired id should fall back to the default, not 400.
   model: z.string().max(64).optional(),
+  // Made by the client, so that sending the same request again runs nothing.
+  // Installed apps send none.
+  turnId: z.string().regex(/^[A-Za-z0-9_-]{8,64}$/).optional(),
+  // Sent by clients that can show a Delete button. Others are asked in words.
+  approvals: z.boolean().optional(),
+  // Asks again for a message whose reply was cut short.
+  retry: z.boolean().optional(),
+  // The client's time zone, so "today" is the user's today.
+  timeZone: z.string().max(64).optional(),
 });
-
-// The model sees up to MAX_TOOL_RESULT_CHARS (6k) of a tool result; the browser
-// gets less. A 16-step turn would otherwise push ~96KB of SSE for text that is
-// collapsed by default and rarely opened.
-const MAX_TOOL_RESULT_UI_CHARS = 2_000;
 
 // Hard caps keeping cost and latency bounded. One paste-to-story turn costs
 // about three steps: read the board, create the task, bulk-create its items.
@@ -83,63 +122,48 @@ const dropReasoning = () =>
   });
 const HISTORY_ROWS = 24;
 
-async function nextIdx(conversationId: string) {
-  const [last] = await db
-    .select({ idx: chatMessages.idx })
-    .from(chatMessages)
-    .where(eq(chatMessages.conversationId, conversationId))
-    .orderBy(desc(chatMessages.idx))
-    .limit(1);
-  return (last?.idx ?? -1) + 1;
-}
-
-// Messages are stored encrypted beside the plaintext columns (AND-SEC-06),
-// under the signed-in user's key.
-async function persistRow(
-  uid: string,
-  conversationId: string,
-  role: string,
-  content: unknown,
-  text: string | null,
-) {
-  const cipher = await userCipher(uid);
-  await db.insert(chatMessages).values({
-    conversationId,
-    idx: await nextIdx(conversationId),
-    role,
-    content,
-    contentEnc: cipher.json(MESSAGE, "content", content),
-    text,
-    textEnc: cipher.text(MESSAGE, "text", text),
-  });
-}
-
 // Load replayable history: last N rows, head-trimmed so the sequence starts at
 // a user text message (a history starting with an orphaned tool result is
 // rejected), and tail-trimmed so it never ends with an assistant tool call
 // missing its result (possible if a previous stream aborted mid-loop).
-async function loadHistory(uid: string, conversationId: string): Promise<ModelMessage[]> {
-  const stored = await db
-    .select({ role: chatMessages.role, content: chatMessages.content, contentEnc: chatMessages.contentEnc })
+async function loadHistory(
+  tx: UserTx,
+  cipher: Awaited<ReturnType<typeof userCipher>>,
+  conversationId: string,
+): Promise<ModelMessage[]> {
+  const stored = await tx
+    .select({
+      role: chatMessages.role,
+      content: chatMessages.content,
+      contentEnc: chatMessages.contentEnc,
+      turnId: chatMessages.turnId,
+      status: chatTurns.status,
+    })
     .from(chatMessages)
+    .leftJoin(chatTurns, eq(chatTurns.id, chatMessages.turnId))
     .where(eq(chatMessages.conversationId, conversationId))
     .orderBy(desc(chatMessages.idx))
     .limit(HISTORY_ROWS);
-  const cipher = await userCipher(uid);
   const rows = stored.map((row) => ({
     role: row.role,
+    turnId: row.turnId,
     content: cipher.openJson(MESSAGE, "content", row.contentEnc, row.content) ?? row.content,
   }));
   rows.reverse();
 
-  const messages = normalizeStoredMessages(rows);
+  const unfinished = new Map(
+    stored.flatMap(({ turnId, status }) =>
+      turnId && (status === "stopped" || status === "failed") ? [[turnId, status] as const] : [],
+    ),
+  );
+  const messages = normalizeStoredMessages(noteUnfinished(rows, unfinished));
 
   let start = 0;
   for (; start < messages.length; start += 1) {
     const message = messages[start];
     if (message.role === "user" && hasText(message)) break;
   }
-  let trimmed = messages.slice(start);
+  let trimmed = dropUnanswered(messages.slice(start));
 
   const last = trimmed[trimmed.length - 1];
   if (last?.role === "assistant" && hasToolCall(last)) {
@@ -149,60 +173,157 @@ async function loadHistory(uid: string, conversationId: string): Promise<ModelMe
   return trimmed;
 }
 
-// Tool timings exist only in memory, so a replayed conversation would lose them.
-// Stamped onto each stored tool-result block as _durationMs — a UI-only field
-// that lib/ai/history.ts strips when it rebuilds messages for the provider.
-function stampDurations(content: unknown, runtime: ReturnType<typeof createToolRuntime>) {
-  if (!Array.isArray(content)) return content;
-  return content.map((part) => {
-    if (part?.type !== "tool-result") return part;
-    const record = runtime.calls.get(part.toolCallId);
-    return record ? { ...part, _durationMs: record.durationMs } : part;
-  });
-}
+// What earlier attempts at this message had already changed. Further back than
+// the history above, since one reply can take many rows.
+const RETRY_ROWS = 120;
 
-function sse(controller: ReadableStreamDefaultController, event: string, data: unknown) {
-  controller.enqueue(
-    new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+async function loadFinished(
+  tx: UserTx,
+  cipher: Awaited<ReturnType<typeof userCipher>>,
+  conversationId: string,
+  message: string,
+) {
+  const rows = await tx
+    .select({
+      role: chatMessages.role,
+      content: chatMessages.content,
+      contentEnc: chatMessages.contentEnc,
+      text: chatMessages.text,
+      textEnc: chatMessages.textEnc,
+      status: chatTurns.status,
+      errorCode: chatTurns.errorCode,
+    })
+    .from(chatMessages)
+    .leftJoin(chatTurns, eq(chatTurns.id, chatMessages.turnId))
+    .where(eq(chatMessages.conversationId, conversationId))
+    .orderBy(desc(chatMessages.idx))
+    .limit(RETRY_ROWS);
+  return finishedBefore(
+    rows.map((row) => ({
+      role: row.role,
+      content: cipher.openJson(MESSAGE, "content", row.contentEnc, row.content) ?? row.content,
+      text: cipher.openText(MESSAGE, "text", row.textEnc, row.text),
+      cutShort: row.status === "stopped" || row.status === "failed" || Boolean(row.errorCode),
+    })),
+    message,
   );
 }
 
-// Turns a provider failure into something a user can act on. Retryable errors
-// arrive wrapped in a RetryError once the SDK gives up, so the underlying
-// APICallError has to be unwrapped or every rate limit reads as "went wrong".
-function describeStreamError(error: unknown): string {
-  const cause = RetryError.isInstance(error) ? error.lastError : error;
-
-  if (LoadAPIKeyError.isInstance(cause)) {
-    return "The Groq API key is missing or invalid — check GROQ_API_KEY.";
+// A client that left reads nothing more; the reply carries on without it.
+function sse(controller: ReadableStreamDefaultController, event: string, data: unknown) {
+  try {
+    controller.enqueue(
+      new TextEncoder().encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`),
+    );
+  } catch {
+    // The stream is closed.
   }
-  if (APICallError.isInstance(cause)) {
-    if (cause.statusCode === 401 || cause.statusCode === 403) {
-      return "The Groq API key was rejected — check GROQ_API_KEY.";
-    }
-    if (cause.statusCode === 429) {
-      // Groq meters tokens per minute, and a tool-heavy turn resends the whole
-      // history on every step, so this is the limit users actually hit.
-      return "Groq rate-limited this request (tokens per minute). Wait a few seconds and try again, or start a new chat so less history is resent.";
-    }
-    return `The AI service returned an error (${cause.statusCode ?? "unknown"}).`;
-  }
-  return "Something went wrong while generating a reply.";
 }
 
-export async function POST(req: Request) {
+const SSE_HEADERS = {
+  "Content-Type": "text/event-stream",
+  "Cache-Control": "no-cache, no-transform",
+  Connection: "keep-alive",
+  "X-Accel-Buffering": "no",
+};
+
+// The answer to a repeated request: the turn that already exists. Nothing runs;
+// the client reads the outcome from the saved chat.
+function existingTurn(turn: NonNullable<Awaited<ReturnType<typeof findTurn>>>) {
+  const stream = new ReadableStream({
+    start(controller) {
+      sse(controller, "meta", {
+        conversationId: turn.conversationId,
+        turnId: turn.id,
+        model: turn.model,
+      });
+      sse(controller, "done", {
+        mutated: false,
+        saved: turn.status === "done",
+        duplicate: true,
+        status: turn.status,
+      });
+      controller.close();
+    },
+  });
+  return new Response(stream, { headers: SSE_HEADERS });
+}
+
+function refuse(conflict: "used" | "busy") {
+  return NextResponse.json(
+    {
+      error:
+        conflict === "busy"
+          ? "A reply is still being written in this chat. Wait for it to finish, or stop it."
+          : "That message has already been used. Send it again as a new message.",
+    },
+    { status: 409 },
+  );
+}
+
+// Thrown inside the opening transaction, so that everything in it is undone.
+class TurnConflict extends Error {
+  constructor(readonly conflict: "used" | "busy") {
+    super(conflict);
+  }
+}
+
+class AllowanceUsed extends Error {}
+
+// Runs the user's typed answer and saves it as the reply to their message.
+async function answerApprovals(
+  uid: string,
+  conversationId: string,
+  turnId: string,
+  model: string,
+  waiting: ApprovalView[],
+  decision: Decision,
+  timing: ReplyTiming,
+  end: () => void,
+) {
+  const outcomes: NonNullable<Awaited<ReturnType<typeof decideApproval>>>[] = [];
+  try {
+    for (const { id } of waiting) {
+      const row = await findApproval(uid, id);
+      const outcome = row && (await decideApproval(uid, row, decision));
+      if (outcome) outcomes.push(outcome);
+    }
+    const reply =
+      outcomes.map((outcome) => outcome.text).join("\n") ||
+      "That request has expired. Ask again to delete it.";
+    await saveMessage(uid, conversationId, turnId, "assistant", [{ type: "text", text: reply }], reply);
+    await finishTurn(turnId, { status: "done", timing: timing.times() });
+    console.log(timing.line({ turnId, model, status: "done" }));
+
+    const stream = new ReadableStream({
+      start(controller) {
+        sse(controller, "meta", { conversationId, turnId, model });
+        for (const { approval } of outcomes) sse(controller, "approval", approval);
+        sse(controller, "text", { delta: reply });
+        sse(controller, "done", { mutated: outcomes.some((o) => o.deleted), saved: true });
+        controller.close();
+      },
+    });
+    return new Response(stream, { headers: SSE_HEADERS });
+  } catch (error) {
+    await finishTurn(turnId, { status: "failed", errorCode: "unknown" });
+    throw error;
+  } finally {
+    end();
+  }
+}
+
+export function POST(req: Request) {
+  return countTrips((trips) => reply(req, createReplyTiming(trips)));
+}
+
+async function reply(req: Request, timing: ReplyTiming) {
   const session = await getScopedSession(req.headers);
+  timing.mark("auth");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const uid = session.user.id;
-
-  if (!isChatConfigured()) {
-    return NextResponse.json(
-      { error: "Chat is not configured. Set GROQ_API_KEY in the environment." },
-      { status: 503 },
-    );
-  }
 
   let body: z.infer<typeof bodySchema>;
   try {
@@ -223,72 +344,217 @@ export async function POST(req: Request) {
     );
   }
 
-  // Load or create the conversation, ownership-checked.
-  let conversationId = body.conversationId;
-  if (conversationId) {
-    const owned = await db.query.conversations.findFirst({
-      where: and(eq(conversations.id, conversationId), eq(conversations.userId, uid)),
-      columns: { id: true },
-    });
-    if (!owned) {
-      return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
-    }
-  } else {
-    const [created] = await db
-      .insert(conversations)
-      .values({
-        title: deriveConversationTitle(body.message),
-        titleEnc: (await userCipher(uid)).text(CONVERSATION, "title", deriveConversationTitle(body.message)),
-        userId: uid,
-      })
-      .returning({ id: conversations.id });
-    conversationId = created.id;
+  // Checked for the chosen model's own provider, before anything is saved.
+  const modelId = resolveModelId(body.model);
+  const provider = providerForModel(modelId);
+  if (!isChatConfigured(provider)) {
+    const { name, envKey } = CHAT_PROVIDERS[provider];
+    return NextResponse.json(
+      {
+        error:
+          provider === "groq"
+            ? "Chat is not configured. Set GROQ_API_KEY in the environment."
+            : `${name} is not configured. Set ${envKey} in the environment, or pick another model.`,
+      },
+      { status: 503 },
+    );
   }
 
-  await persistRow(
+  const cipher = await userCipher(uid);
+  const answer = typedAnswer(body.message);
+
+  const limit = dailyLimit();
+
+  // Everything the reply needs before the model is called, in one transaction:
+  // fewer database trips, and a refused request leaves nothing behind. Null when
+  // the chat is not the user's.
+  const open = () =>
+    db.transaction(async (tx) => {
+      let convId = body.conversationId;
+      if (convId) {
+        await expireStaleTurns(convId, tx);
+        // Also the ownership check.
+        const owned = await tx
+          .update(conversations)
+          .set({ updatedAt: new Date() })
+          .where(and(eq(conversations.id, convId), eq(conversations.userId, uid)))
+          .returning({ id: conversations.id });
+        if (!owned.length) return null;
+      } else {
+        const title = deriveConversationTitle(body.message);
+        const [created] = await tx
+          .insert(conversations)
+          .values({ title, titleEnc: cipher.text(CONVERSATION, "title", title), userId: uid })
+          .returning({ id: conversations.id });
+        convId = created.id;
+      }
+
+      const started = await startTurn(convId, modelId, body.turnId, tx);
+      if ("conflict" in started) throw new TurnConflict(started.conflict);
+
+      // A plain "yes" or "no" to a delete that is waiting is answered without the
+      // model. Any other message drops what was waiting.
+      const waiting = body.conversationId ? await pendingApprovals(uid, convId, tx) : [];
+      const answering = answer !== null && waiting.length > 0;
+      if (!answering && waiting.length) await cancelPending(convId, tx);
+
+      // Read before this message joins the chat.
+      const finishedEarlier =
+        body.retry && body.conversationId
+          ? await loadFinished(tx, cipher, convId, body.message)
+          : [];
+
+      await saveMessages(
+        uid,
+        convId,
+        started.id,
+        [{ role: "user", content: [{ type: "text", text: body.message }], text: body.message }],
+        tx,
+      );
+      // An answer to a waiting delete asks nothing of the AI.
+      const used = answering ? 0 : await countReply(tx, uid);
+      if (limit && used > limit) throw new AllowanceUsed();
+
+      return {
+        allowance: runningLow(used, limit),
+        convId,
+        turnId: started.id,
+        waiting,
+        answering,
+        finishedEarlier,
+        history: answering ? [] : await loadHistory(tx, cipher, convId),
+        snapshot: answering ? "" : await buildWorkspaceContext(uid, tx),
+      };
+    });
+
+  let opened: Awaited<ReturnType<typeof open>>;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      opened = await open();
+      break;
+    } catch (error) {
+      if (error instanceof AllowanceUsed) {
+        return NextResponse.json({ error: usedUpMessage(limit) }, { status: 429 });
+      }
+      if (!(error instanceof TurnConflict)) throw error;
+      // The same request again: answer with the turn it already made.
+      const turn = body.turnId ? await findTurn(uid, body.turnId) : undefined;
+      if (turn) return existingTurn(turn);
+      if (error.conflict !== "busy" || attempt > 0 || !body.conversationId) {
+        return refuse(error.conflict);
+      }
+      await releaseStoppedTurn(body.conversationId);
+    }
+  }
+  if (!opened) {
+    return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
+  }
+  const { allowance, convId, turnId, waiting, answering, finishedEarlier, history, snapshot } =
+    opened;
+  timing.mark("load");
+
+  // The reply ends on Stop, not when the page closes. Installed apps send no
+  // turn id and have no Stop request, so for them leaving still stops it.
+  const abort = new AbortController();
+  if (!body.turnId) {
+    const leave = () => {
+      abort.abort();
+      void requestStop(turnId).catch(() => undefined);
+    };
+    if (req.signal.aborted) leave();
+    else req.signal.addEventListener("abort", leave, { once: true });
+  }
+  const stopWatch = watchStop(() => isStopRequested(turnId), abort);
+  // Keeps the server working after the response is gone.
+  let finished = () => {};
+  after(new Promise<void>((resolve) => (finished = resolve)));
+
+  if (answering && answer) {
+    return answerApprovals(uid, convId, turnId, modelId, waiting, answer, timing, () => {
+      stopWatch.end();
+      finished();
+    });
+  }
+
+  let taskDeletes = 0;
+  const alreadyDone = repeatGuard(finishedEarlier);
+  const gate: Gate = async (name, input) => {
+    const before = alreadyDone(name, input);
+    if (before !== null) return { content: before };
+    const earlier = name === "delete_task" ? taskDeletes++ : 0;
+    if (!needsApproval(name, earlier)) return null;
+    const args = input as Record<string, unknown>;
+    const about = await describeDelete(uid, name, args);
+    if (!about) return null;
+    const approval = await createApproval(uid, convId, name, args, about);
+    return {
+      approval,
+      content: body.approvals
+        ? "Not deleted yet. The user is being shown a Delete button for this. Do not call it again; say in one sentence that it is waiting for them."
+        : `Not deleted yet. Ask the user to reply "yes" to confirm: ${about.title} (${about.detail}). Do not call it again.`,
+    };
+  };
+
+  // Every tool the user left on, every time: a follow-up such as "yes" needs the
+  // same actions as the request before it. Older apps' autoSelect is ignored.
+  const toolRuntime = createToolRuntime(
     uid,
-    conversationId,
-    "user",
-    [{ type: "text", text: body.message }],
-    body.message,
+    body.enabledTools,
+    stopWatch.check,
+    localDate(body.timeZone),
+    gate,
   );
-  await db
-    .update(conversations)
-    .set({ updatedAt: new Date() })
-    .where(eq(conversations.id, conversationId));
-
-  const [history, snapshot] = await Promise.all([
-    loadHistory(uid, conversationId),
-    buildWorkspaceContext(uid),
-  ]);
-
-  // Auto-select only ever narrows what the user left enabled in the Tools
-  // dialog; an empty enabledTools means "no filter", matching createToolRuntime.
-  const pool = body.enabledTools?.length ? body.enabledTools : ALL_TOOL_NAMES;
-  const selection = body.autoSelect ? selectTools(body.message, pool) : null;
-  const toolRuntime = createToolRuntime(uid, selection?.names ?? body.enabledTools);
-  const system = buildSystemPrompt(snapshot);
-  const modelId = resolveModelId(body.model);
-  const model = getChatModel(body.model);
-
-  const convId = conversationId;
+  const canAct = Object.keys(toolRuntime.tools).length > 0;
+  const system = buildSystemPrompt(canAct);
+  const messages = withContext(history, contextBlock(snapshot, {
+      timeZone: body.timeZone,
+      cards: body.approvals,
+      note: retryNote(finishedEarlier),
+    }));
   const stream = new ReadableStream({
     async start(controller) {
+      const recorder = createTurnRecorder(
+        (messages) => saveMessages(uid, convId, turnId, messages),
+        toolRuntime.calls,
+        () => asked,
+      );
+      let status: TurnEnd["status"] = "failed";
+      let errorCode: string | null = null;
+      let answeredBy: string | null = null;
+      // The model asked last: the one an error or a step's tokens belong to.
+      let asked = modelId;
       try {
-        sse(controller, "meta", { conversationId: convId, model: modelId });
-        if (selection) {
-          sse(controller, "selection", {
-            selected: selection.selected,
-            total: selection.total,
-            reason: selection.reason,
-          });
-        }
+        sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
+        timing.mark("firstEvent");
+        if (allowance) sse(controller, "allowance", allowance);
+        // Text from a later step starts a new paragraph. Put in the stream so
+        // that installed apps, which only append, show it too.
+        let wrote = false;
+        let newStep = false;
 
+        const model = resilientModel(getChatModel(body.model), {
+          backup: backupFor(modelId),
+          onWaiting: (seconds) => {
+            timing.waiting();
+            sse(controller, "waiting", { seconds });
+          },
+          onSwitch: (id) => {
+            answeredBy = id;
+            sse(controller, "model", { model: id });
+          },
+          onTry: (backupId) => {
+            timing.waited();
+            asked = backupId ?? modelId;
+          },
+        });
         const result = streamText({
           model,
+          // Retries are ours (lib/ai/resilient-model.ts), so they can be shown.
+          maxRetries: 0,
           system,
-          messages: history,
-          tools: toolRuntime.tools,
+          messages,
+          tools: canAct ? toolRuntime.tools : undefined,
+          providerOptions: chatProviderOptions(modelId),
           // Zero temperature is load-bearing, not cosmetic: at the default the
           // model rewrites pasted titles (it turned "Checkout revamp" into
           // "Checkout revivamp"). Verbatim fidelity is the point of this flow.
@@ -302,13 +568,25 @@ export async function POST(req: Request) {
             dropReasoning,
             smoothStream({ delayInMs: STREAM_WORD_DELAY_MS, chunking: "word" }),
           ],
-          abortSignal: req.signal,
+          abortSignal: abort.signal,
+          // Stop is also honoured between steps.
+          prepareStep: async ({ stepNumber }) => {
+            // Nothing can have asked a reply this new to stop.
+            if (stepNumber > 0) await stopWatch.check();
+            abort.signal.throwIfAborted();
+            return undefined;
+          },
+          onStepEnd: (step) => recorder.stepEnd(step),
         });
 
         for await (const part of result.fullStream) {
           switch (part.type) {
             case "text-delta":
-              sse(controller, "text", { delta: part.text });
+              recorder.text(part.text);
+              timing.mark("firstWord");
+              sse(controller, "text", { delta: wrote && newStep ? `\n\n${part.text}` : part.text });
+              wrote = true;
+              newStep = false;
               break;
             case "tool-call": {
               // Labels and the rendered signature are derived client-side from
@@ -331,7 +609,8 @@ export async function POST(req: Request) {
               // where execute never ran and there is no record to read.
               const raw =
                 record?.result ?? (part.type === "tool-error" ? String(part.error) : "");
-              const result = raw.slice(0, MAX_TOOL_RESULT_UI_CHARS);
+              const result = raw.slice(0, resultLimit(part.toolName));
+              if (record) timing.action(record.name, record.durationMs);
               sse(controller, "tool", {
                 state: "end",
                 id: part.toolCallId,
@@ -340,9 +619,14 @@ export async function POST(req: Request) {
                 durationMs: record?.durationMs ?? null,
                 result,
                 resultTruncated: result.length < raw.length || Boolean(record?.resultTruncated),
+                approval: record?.approval,
               });
               break;
             }
+            case "finish-step":
+              recorder.stepRead();
+              newStep = true;
+              break;
             case "error":
               throw part.error;
             default:
@@ -350,40 +634,54 @@ export async function POST(req: Request) {
           }
         }
 
-        // Persist every step, not just the last one: result.response carries
-        // only the final step, which would drop the assistant tool-call and
-        // tool-result messages and leave replayed conversations without their
-        // activity chips (and without the context to continue the thread).
+        // A stopped stream ends without an error.
+        abort.signal.throwIfAborted();
+
+        // Every step is saved as it ends; this waits for those writes.
         const steps = await result.steps;
-        for (const step of steps) {
-          for (const message of step.response.messages) {
-            await persistRow(
-              uid,
-              convId,
-              message.role,
-              stampDurations(message.content, toolRuntime),
-              messageText(message) || null,
-            );
-          }
-        }
+        await recorder.complete(steps);
+        status = "done";
 
         if (steps.length >= MAX_STEPS) {
-          sse(controller, "error", {
-            message: "I hit my action limit for one message — please continue in a new message.",
-          });
+          errorCode = "action_limit";
+          sse(controller, "error", { message: errorMessage(errorCode, provider) });
         }
 
-        sse(controller, "done", { mutated: toolRuntime.didMutate() });
+        // saved: the reply is stored, so the message counts as answered.
+        sse(controller, "done", { mutated: toolRuntime.didMutate(), saved: true });
       } catch (error) {
-        console.error("Chat stream failed:", error);
-        const message = describeStreamError(error);
-        try {
-          sse(controller, "error", { message });
-          sse(controller, "done", { mutated: toolRuntime.didMutate() });
-        } catch {
-          // Controller already closed (client disconnected) — nothing to send.
+        status = abort.signal.aborted ? "stopped" : "failed";
+        if (status === "failed") {
+          errorCode = streamErrorCode(error, providerForModel(asked));
+          console.error("Chat stream failed:", error);
         }
+        // A running action finishes first, so that it is saved with the rest.
+        await toolRuntime.settled();
+        await recorder.interrupt().catch((cause) => console.error("Could not save the reply:", cause));
+        if (errorCode) {
+          const busy = errorCode === "rate_limit" || errorCode === "overloaded";
+          const message = errorMessage(errorCode, providerForModel(asked));
+          sse(controller, "error", {
+            message: busy ? `${message} ${doneSummary(toolRuntime.calls)}` : message,
+          });
+        }
+        sse(controller, "done", { mutated: toolRuntime.didMutate(), status });
       } finally {
+        await Promise.all([
+          finishTurn(turnId, {
+            status,
+            errorCode,
+            backupModel: answeredBy,
+            timing: timing.times(),
+            ...recorder.usage,
+          }).catch((cause) => console.error("Could not close the chat turn:", cause)),
+          addTokens(db, uid, recorder.usageByModel).catch((cause) =>
+            console.error("Could not count the reply's tokens:", cause),
+          ),
+        ]);
+        console.log(timing.line({ turnId, model: answeredBy ?? modelId, status }));
+        stopWatch.end();
+        finished();
         try {
           controller.close();
         } catch {
@@ -393,12 +691,5 @@ export async function POST(req: Request) {
     },
   });
 
-  return new Response(stream, {
-    headers: {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-      "X-Accel-Buffering": "no",
-    },
-  });
+  return new Response(stream, { headers: SSE_HEADERS });
 }

@@ -258,12 +258,27 @@ export {
 // constraint mid-transaction.
 const POSITION_OFFSET = 1_000_000;
 
+// A real calendar date as YYYY-MM-DD. `new Date` alone rolls 31 February over
+// into March, so the parts are compared with what came out.
 export function parseOptionalDate(value?: string) {
-  if (!value?.trim()) {
+  const text = value?.trim();
+  if (!text) {
     return null;
   }
 
-  return new Date(`${value}T00:00:00.000Z`);
+  const date = new Date(`${text}T00:00:00.000Z`);
+  const real =
+    /^\d{4}-\d{2}-\d{2}$/.test(text) &&
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().startsWith(text);
+  if (!real) {
+    throw new MutationError(
+      `"${text}" is not a real date. Use YYYY-MM-DD, for example 2027-02-28.`,
+      "invalid",
+    );
+  }
+
+  return date;
 }
 
 async function slugExists(slug: string, table: "projects" | "sections", space: MutationSpace) {
@@ -1007,6 +1022,66 @@ export async function createStoryTaskCore(
   return { id: created.id };
 }
 
+export type NewStoryItem = Pick<
+  z.input<typeof createStoryTaskSchema>,
+  "title" | "description" | "referenceUrl" | "priority" | "dueDate"
+>;
+
+// Adds several items at once: ownership is checked once and the valid ones go in
+// one insert, in the order given. An item that is not valid is reported and
+// does not stop the others.
+export async function createStoryTasksCore(
+  { projectId, taskId, items }: { projectId: string; taskId: string; items: NewStoryItem[] },
+  space: MutationSpace,
+) {
+  await assertProjectOwned(projectId, space);
+  await assertTaskInProject(taskId, projectId);
+
+  const failures: { title: string; error: string }[] = [];
+  const valid = items.flatMap((item) => {
+    try {
+      const values = createStoryTaskSchema.parse({ ...item, projectId, taskId });
+      return [{ ...values, due: parseOptionalDate(values.dueDate) }];
+    } catch (error) {
+      failures.push({
+        title: item.title,
+        error: error instanceof MutationError ? error.message : "Could not be created",
+      });
+      return [];
+    }
+  });
+  if (!valid.length) return { ids: [], failures };
+
+  const [lastChild] = await db
+    .select({ position: storyTasks.position })
+    .from(storyTasks)
+    .where(eq(storyTasks.taskId, taskId))
+    .orderBy(desc(storyTasks.position))
+    .limit(1);
+  const cipher = await spaceCipher(space);
+  const first = (lastChild?.position ?? -1) + 1;
+
+  const created = await db
+    .insert(storyTasks)
+    .values(
+      valid.map((values, at) => ({
+        title: values.title,
+        ...sealTaskText(cipher, STORY, { title: values.title }),
+        description: values.description || null,
+        referenceUrl: values.referenceUrl || null,
+        priority: values.priority,
+        dueDate: values.due,
+        taskId,
+        position: first + at,
+      })),
+    )
+    .returning({ id: storyTasks.id });
+
+  await syncStoryCompletion(taskId, projectId);
+
+  return { ids: created.map((row) => row.id), failures };
+}
+
 export async function updateStoryTaskCore(
   input: z.input<typeof updateStoryTaskSchema>,
   space: MutationSpace,
@@ -1028,6 +1103,96 @@ export async function updateStoryTaskCore(
       tagId,
     })
     .where(and(eq(storyTasks.id, values.storyTaskId), eq(storyTasks.taskId, values.taskId)));
+}
+
+export type StoryItemChange = {
+  storyTaskId: string;
+  isDone?: boolean;
+  // Only what is to change; null removes the value.
+  fields: {
+    title?: string;
+    description?: string | null;
+    referenceUrl?: string | null;
+    priority?: string;
+    dueDate?: string | null;
+  };
+};
+
+// Changes several items at once: ownership is checked once, and items are marked
+// done together. An item that is not valid or not there is reported and does not
+// stop the others.
+export async function updateStoryTasksCore(
+  { projectId, taskId, items }: { projectId: string; taskId: string; items: StoryItemChange[] },
+  space: MutationSpace,
+) {
+  await assertProjectOwned(projectId, space);
+  await assertTaskInProject(taskId, projectId);
+
+  const failures: { id: string; error: string }[] = [];
+  const known = await db
+    .select({ id: storyTasks.id })
+    .from(storyTasks)
+    .where(eq(storyTasks.taskId, taskId));
+  const ids = new Set(known.map((row) => row.id));
+  const cipher = await spaceCipher(space);
+
+  const valid = items.flatMap(({ storyTaskId, isDone, fields }) => {
+    if (!ids.has(storyTaskId)) {
+      failures.push({ id: storyTaskId, error: `Checklist item ${storyTaskId} not found` });
+      return [];
+    }
+    try {
+      const { title, description, referenceUrl, priority, dueDate } = updateStoryTaskSchema
+        .pick({ title: true, description: true, referenceUrl: true, priority: true, dueDate: true })
+        .partial()
+        .parse(Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== null)));
+      const set = {
+        ...(title !== undefined ? { title, ...sealTaskText(cipher, STORY, { title }) } : {}),
+        ...(fields.description !== undefined ? { description: description || null } : {}),
+        ...(fields.referenceUrl !== undefined ? { referenceUrl: referenceUrl || null } : {}),
+        ...(priority !== undefined ? { priority } : {}),
+        ...(fields.dueDate !== undefined ? { dueDate: parseOptionalDate(dueDate) } : {}),
+      };
+      return [{ storyTaskId, isDone, set }];
+    } catch (error) {
+      const message =
+        error instanceof MutationError
+          ? error.message
+          : error instanceof z.ZodError
+            ? error.issues.map((issue) => `${issue.path.join(".")}: ${issue.message}`).join("; ")
+            : "Could not be updated";
+      failures.push({ id: storyTaskId, error: message });
+      return [];
+    }
+  });
+  if (!valid.length) return { updated: 0, failures };
+
+  // The last word on each item, should one be listed twice.
+  const done = new Map(
+    valid.flatMap(({ storyTaskId, isDone }) =>
+      isDone === undefined ? [] : [[storyTaskId, isDone] as const],
+    ),
+  );
+  await db.transaction(async (tx) => {
+    for (const { storyTaskId, set } of valid) {
+      if (!Object.keys(set).length) continue;
+      await tx
+        .update(storyTasks)
+        .set(set)
+        .where(and(eq(storyTasks.id, storyTaskId), eq(storyTasks.taskId, taskId)));
+    }
+    for (const isDone of [true, false]) {
+      const marked = [...done].filter(([, value]) => value === isDone).map(([id]) => id);
+      if (!marked.length) continue;
+      await tx
+        .update(storyTasks)
+        .set({ isDone })
+        .where(and(inArray(storyTasks.id, marked), eq(storyTasks.taskId, taskId)));
+    }
+  });
+
+  if (done.size) await syncStoryCompletion(taskId, projectId);
+  return { updated: valid.length, failures };
 }
 
 export async function updateStoryTasksBatchCore(

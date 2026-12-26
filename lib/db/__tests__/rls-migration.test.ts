@@ -9,8 +9,10 @@ import * as core from "../schema";
 
 // better-auth's own tables are reached only over the admin connection.
 const AUTH_TABLES = new Set(["user", "session", "account", "verification"]);
-const up = readFileSync("drizzle/0017_row_level_security.sql", "utf8");
-const down = readFileSync("drizzle/rls/0017_row_level_security_down.sql", "utf8");
+// Tables added after 0017 bring their policies in their own migration.
+const read = (...files: string[]) => files.map((file) => readFileSync(file, "utf8")).join("\n");
+const up = read("drizzle/0017_row_level_security.sql", "drizzle/0018_chat_turn.sql", "drizzle/0019_chat_approval.sql", "drizzle/0021_chat_allowance.sql", "drizzle/0022_chat_tokens.sql");
+const down = read("drizzle/rls/0017_row_level_security_down.sql", "drizzle/rls/0018_chat_turn_down.sql", "drizzle/rls/0019_chat_approval_down.sql", "drizzle/rls/0021_chat_allowance_down.sql", "drizzle/rls/0022_chat_tokens_down.sql");
 
 const tables = [core, health, finance]
   .flatMap((m) => Object.values(m))
@@ -32,7 +34,10 @@ describe("row-level security migration", () => {
 
   it("has a down path for every table and function", () => {
     for (const t of tables.filter((t) => up.includes(`ALTER TABLE "${t}" ENABLE`))) {
-      expect(down).toContain(`ALTER TABLE "${t}" DISABLE ROW LEVEL SECURITY`);
+      // Dropping the table takes its policies with it.
+      if (!down.includes(`DROP TABLE IF EXISTS "${t}"`)) {
+        expect(down).toContain(`ALTER TABLE "${t}" DISABLE ROW LEVEL SECURITY`);
+      }
     }
     for (const fn of ["app_uid()", "app_is_team_member(text)", "app_has_invitation(text)"]) {
       expect(down).toContain(`DROP FUNCTION IF EXISTS ${fn}`);

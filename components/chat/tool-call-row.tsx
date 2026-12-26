@@ -1,24 +1,32 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown } from "lucide-react";
+import Link from "next/link";
+import { Check, ChevronDown, CircleAlert, Clock, Loader2 } from "lucide-react";
 
 import type { ToolCallView } from "@/components/chat/types";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { formatToolSignature, toolMetaFor } from "@/lib/ai/tool-catalog";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { actionState, describeAction } from "@/lib/ai/action-text";
+import { toolMetaFor } from "@/lib/ai/tool-catalog";
 import { cn } from "@/lib/utils";
 
-function StatusDot({ state }: { state: ToolCallView["state"] }) {
+// A shape for each state, so that colour is not the only difference.
+function StateIcon({ call }: { call: ToolCallView }) {
+  const state = actionState(call);
+  const Icon = { Running: Loader2, Done: Check, Failed: CircleAlert, "Waiting for you": Clock }[state];
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "size-1.5 shrink-0 rounded-full",
-        state === "running" && "animate-pulse bg-primary",
-        state === "ok" && "bg-muted-foreground/60",
-        state === "error" && "bg-destructive",
-      )}
-    />
+    <>
+      <Icon
+        aria-hidden
+        className={cn(
+          "size-3.5 shrink-0",
+          state === "Failed" ? "text-destructive" : "text-muted-foreground",
+          state === "Running" && "animate-spin text-primary",
+        )}
+      />
+      <span className="sr-only">{state}: </span>
+    </>
   );
 }
 
@@ -39,46 +47,63 @@ function Pane({
         </span>
         {trailing}
       </div>
-      <pre className="thin-scrollbar max-h-56 overflow-auto rounded-md bg-muted/50 px-2.5 py-2 font-mono text-[11px] leading-relaxed whitespace-pre-wrap">
-        {children}
-      </pre>
+      <ScrollArea className="rounded-md bg-muted/50" viewportClassName="max-h-56">
+        <pre className="px-2.5 py-2 font-mono text-[11px] leading-relaxed wrap-anywhere whitespace-pre-wrap">
+          {children}
+        </pre>
+      </ScrollArea>
     </div>
   );
 }
 
-// One tool call as a collapsible monospace row: the call signature collapsed,
-// its arguments and result expanded.
+// One action as a line in plain words, with a link to what it touched. The
+// technical details (tool, arguments, result) are behind a click.
 export const ToolCallRow = React.memo(function ToolCallRow({ call }: { call: ToolCallView }) {
   const [open, setOpen] = React.useState(false);
   const meta = toolMetaFor(call.name);
-  const signature = formatToolSignature(call.name, call.args);
+  const { text, path } = describeAction(call);
   const hasArgs = Object.keys(call.args).length > 0;
 
   return (
     <Collapsible open={open} onOpenChange={setOpen}>
-      <CollapsibleTrigger
-        className={cn(
-          "flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-accent/60",
-          call.state === "error" && "text-destructive",
-        )}
-      >
-        <StatusDot state={call.state} />
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">
-          {signature}
-        </span>
-        {call.state === "running" && meta ? (
-          <span className="shrink-0 text-[11px] text-muted-foreground">{meta.activity}</span>
+      <div className="flex items-center gap-1">
+        <CollapsibleTrigger
+          title="Show details"
+          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors hover:bg-accent/60"
+        >
+          <StateIcon call={call} />
+          <span
+            className={cn(
+              "min-w-0 truncate text-xs",
+              call.state === "error" ? "text-destructive" : "text-muted-foreground",
+            )}
+          >
+            {text}
+          </span>
+          <ChevronDown
+            aria-hidden
+            className={cn(
+              "size-3.5 shrink-0 text-muted-foreground transition-transform",
+              open && "rotate-180",
+            )}
+          />
+        </CollapsibleTrigger>
+        {path ? (
+          <Link
+            href={path}
+            aria-label={`Open ${text}`}
+            className="shrink-0 rounded-md px-1.5 py-1 text-xs font-medium underline-offset-2 hover:underline"
+          >
+            Open
+          </Link>
         ) : null}
-        <ChevronDown
-          className={cn(
-            "size-3.5 shrink-0 text-muted-foreground transition-transform",
-            open && "rotate-180",
-          )}
-        />
-      </CollapsibleTrigger>
+      </div>
       <CollapsibleContent>
         <div className="space-y-2 px-1.5 pt-1.5 pb-2">
-          {meta ? <p className="px-1 text-[11px] text-muted-foreground">{meta.blurb}</p> : null}
+          <p className="px-1 text-[11px] text-muted-foreground">
+            {meta ? `${meta.blurb} ` : null}
+            <code className="font-mono">{call.name}</code>
+          </p>
 
           {hasArgs ? (
             <Pane

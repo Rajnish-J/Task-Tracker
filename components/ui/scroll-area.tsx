@@ -8,12 +8,20 @@ import { cn } from "@/lib/utils"
 function ScrollArea({
   className,
   viewportClassName,
+  viewportRef,
+  onViewportScroll,
+  horizontal,
   children,
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   // Classes for the scrolling viewport, e.g. a max height ("max-h-80") for a
   // list that should grow with its content and only scroll past that height.
   viewportClassName?: string
+  // For a list that reads or sets its own scroll position.
+  viewportRef?: React.Ref<HTMLDivElement>
+  onViewportScroll?: React.UIEventHandler<HTMLDivElement>
+  // Adds the sideways bar, for wide content such as a table.
+  horizontal?: boolean
 }) {
   return (
     <ScrollAreaPrimitive.Root
@@ -23,6 +31,8 @@ function ScrollArea({
     >
       <ScrollAreaPrimitive.Viewport
         data-slot="scroll-area-viewport"
+        ref={viewportRef}
+        onScroll={onViewportScroll}
         className={cn(
           "size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
           viewportClassName
@@ -31,6 +41,7 @@ function ScrollArea({
         {children}
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />
+      {horizontal ? <ScrollBar orientation="horizontal" /> : null}
       <ScrollAreaPrimitive.Corner />
     </ScrollAreaPrimitive.Root>
   )
