@@ -47,15 +47,15 @@ describe.skipIf(!TEST_DATABASE_URL)("saved preferences (database)", () => {
   });
 
   it("merges later saves key by key, nested objects included", async () => {
-    await store.mergePreferences(userA, { font: "poppins", chat: { autoSelect: false } });
-    await store.mergePreferences(userA, { weekStartsOn: 0, chat: { disabledTools: [] }, taskDefaults: { priority: "HIGH" } });
+    await store.mergePreferences(userA, { font: "poppins", chat: { disabledTools: ["delete_project"] } });
+    await store.mergePreferences(userA, { weekStartsOn: 0, chat: { model: "openai/gpt-oss-20b" }, taskDefaults: { priority: "HIGH" } });
     const resolved = prefs.resolvePreferences(await saved(userA));
     expect(resolved).toMatchObject({
       theme: "dark",
       font: "poppins",
       weekStartsOn: 0,
       taskDefaults: { priority: "HIGH", tagId: null },
-      chat: { autoSelect: false },
+      chat: { disabledTools: ["delete_project"], model: "openai/gpt-oss-20b" },
     });
   });
 
