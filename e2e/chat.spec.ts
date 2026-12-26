@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { BASE_URL } from "./env";
+import { BASE_URL, STORAGE_STATE } from "./env";
 import { composer, createChat, openChat, post, replies, scripted, send, unique, userMessages } from "./helpers";
 
 test("the first message in a new chat gets its reply", async ({ page }) => {
@@ -272,7 +272,7 @@ test("an older app stops a reply by disconnecting", async ({ request, playwright
   const first = unique("seed");
   const id = await createChat(request, first);
   const client = await playwright.request.newContext({
-    storageState: "e2e/.auth/user.json",
+    storageState: STORAGE_STATE,
   });
   const message = scripted("old", [{ delayMs: 30_000, text: "too late" }]);
   // No turn id, and the connection is dropped after a moment.
