@@ -3,7 +3,8 @@
 //   0021_chat_allowance.sql   ChatUsage and its row-level security
 //   0022_chat_tokens.sql      ChatTokenUsage, and timings on ChatTurn
 // Additive only, and idempotent: "already exists" on a re-run is logged as SKIP.
-// Needs 0017 and 0018.
+// Needs 0018. The policies call app_uid(), so it is created here too, for a
+// database where row-level security (0017, npm run db:rls) is not applied yet.
 // Run with:  npm run db:chat-usage   (db:chat-usage:down to roll back)
 import { readFile } from "node:fs/promises";
 
@@ -13,14 +14,23 @@ import ws from "ws";
 neonConfig.webSocketConstructor = ws;
 neonConfig.poolQueryViaFetch = true;
 
-const files = process.argv.includes("--down")
+const down = process.argv.includes("--down");
+const files = down
   ? ["../drizzle/rls/0022_chat_tokens_down.sql", "../drizzle/rls/0021_chat_allowance_down.sql", "../drizzle/rls/0020_chat_usage_down.sql"]
   : ["../drizzle/0020_chat_usage.sql", "../drizzle/0021_chat_allowance.sql", "../drizzle/0022_chat_tokens.sql"];
 const ALREADY_EXISTS = new Set(["42P07", "42710", "42P06", "42723", "42701"]);
 
-const raw = (
-  await Promise.all(files.map((file) => readFile(new URL(file, import.meta.url), "utf8")))
-).join("\n--> statement-breakpoint\n");
+const read = (file) => readFile(new URL(file, import.meta.url), "utf8");
+const parts = await Promise.all(files.map(read));
+if (!down) {
+  // CREATE OR REPLACE, so it is safe whether or not 0017 has run.
+  const appUid = (await read("../drizzle/0017_row_level_security.sql"))
+    .split("--> statement-breakpoint")
+    .find((chunk) => chunk.includes("FUNCTION app_uid()"));
+  if (!appUid) throw new Error("app_uid() was not found in 0017_row_level_security.sql");
+  parts.unshift(appUid);
+}
+const raw = parts.join("\n--> statement-breakpoint\n");
 const statements = raw
   .split("--> statement-breakpoint")
   .map((chunk) =>
