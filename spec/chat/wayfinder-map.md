@@ -100,6 +100,8 @@ A complete set of chat specs (`spec/chat/`), with every blocking decision made, 
 
 **Recommended default:** GPT-OSS 20B. No new company receives user data.
 
+**Decided:** Gemini 3.5 Flash-Lite, knowing that a second company then receives chat and task text. `CHAT_BACKUP_MODEL` changes it or turns it off.
+
 **Blocks:** CHAT-LIMIT-05 ([#446](https://github.com/Rajnish-J/Task-Tracker/issues/446))
 
 ### Reply when the page closes
@@ -123,8 +125,8 @@ A complete set of chat specs (`spec/chat/`), with every blocking decision made, 
 
 **Checklist**
 
-- [ ] Check the function region in the Vercel project settings.
-- [ ] Check the database region in Neon.
+- [x] Check the function region: `iad1`, US East (read from the live site’s responses on 2026-12-26).
+- [ ] Check the database region in Neon. The one in the local `.env` is `us-east-1`, also US East; confirm that production uses the same.
 - [ ] After CHAT-SPEED-01 ([#438](https://github.com/Rajnish-J/Task-Tracker/issues/438)) is live, record the median and slowest times for one day.
 
 **Recommended default:** none; this needs real numbers.
@@ -139,6 +141,14 @@ A complete set of chat specs (`spec/chat/`), with every blocking decision made, 
 
 **Recommended default:** Neon’s batch transactions for single queries; interactive transactions stay as they are.
 
+**Decided** on 2026-12-26: the recommended default, behind `DB_ONE_TRIP`.
+
+- The batch runs as one transaction, so the user setting ends with it, also after an error.
+- Error codes and constraint names arrive unchanged.
+- The installed driver reads type settings only on each query. Set anywhere else they are ignored: times lose their milliseconds, and in raw SQL shift by the server’s time zone.
+- Measured from a developer computer against Neon: 784 ms as usual, 257 ms in one trip (median of 20). On the live site, in the same region as the database, the gain is likely to be much smaller.
+- A request-wide transaction was not chosen: it would hold a connection while waiting for the AI.
+
 **Blocks:** CHAT-SPEED-04 ([#441](https://github.com/Rajnish-J/Task-Tracker/issues/441))
 
 ### Look of action rows and task cards
@@ -148,5 +158,7 @@ A complete set of chat specs (`spec/chat/`), with every blocking decision made, 
 **Question:** How should actions, task cards and the Delete / Cancel card look, on desktop, in the widget and on a phone?
 
 **Recommended default:** one-line action rows with an Open link, and compact cards that reuse the board’s status and priority styles.
+
+**Decided:** the recommended default.
 
 **Blocks:** CHAT-UI-02 ([#448](https://github.com/Rajnish-J/Task-Tracker/issues/448))

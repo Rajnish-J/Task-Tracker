@@ -2,7 +2,7 @@
 spec: "Speed & AI Limits"
 slug: speed-and-limits
 module: chat
-status: draft
+status: in progress
 branch: feat/chat-speed
 order: 4
 depends_on: ["sending-and-tests", "reliable-replies"]
@@ -50,6 +50,7 @@ The delay has only been measured locally.
 
 - [x] Record the time to sign-in check, first event, first word, each action and the end, plus the number of queries.
 - [x] No message text or titles in the logs.
+- [x] Include the wait for a busy AI, save the numbers on the turn, and sum them up with `npm run chat:timings`.
 - [ ] Collect a day of live numbers for [Live site timing](https://github.com/Rajnish-J/Task-Tracker/issues/394).
 
 **Acceptance criteria**
@@ -101,6 +102,7 @@ Items are created one at a time: 2 items took 9 seconds. A full list of 25 could
 - [x] Check ownership once, then insert all valid items together.
 - [x] Still report exactly which items failed.
 - [x] Keep the order and the “all done moves the task” rule.
+- [x] Change and tick items in one go too.
 
 **Acceptance criteria**
 
@@ -124,8 +126,9 @@ The row-level security wrapper in `lib/db/index.ts` sends begin, query and commi
 
 **Tasks**
 
-- [ ] Follow the result of [One-trip queries with row-level security](https://github.com/Rajnish-J/Task-Tracker/issues/395).
-- [ ] Build it on its own branch, `feat/db-one-trip`, with a switch to return to today’s behaviour.
+- [x] Follow the result of [One-trip queries with row-level security](https://github.com/Rajnish-J/Task-Tracker/issues/395).
+- [x] Build it with a switch, `DB_ONE_TRIP`, off by default (`lib/db/one-trip.ts`). Built on `feat/chat-closeout`; the switch replaces the separate branch.
+- [ ] Switch it on after comparing live timings.
 - [ ] Run every RLS and integration test, and add a two-user test with parallel requests.
 
 **Acceptance criteria**
@@ -203,6 +206,7 @@ There are no numbers to choose a plan or to check savings.
 
 - [x] Save input, cached and output tokens and the model on the turn.
 - [x] A script that prints daily totals without message content.
+- [x] Count each model’s tokens separately, and keep the totals when a chat is deleted.
 
 **Acceptance criteria**
 
@@ -248,7 +252,7 @@ When the chosen model is limited or down, chat stops.
 **Tasks**
 
 - [x] Switch to the backup for the rest of the reply, between steps only.
-- [x] Show which model answered.
+- [x] Show which model answered. A backup that fails is not named.
 
 **Acceptance criteria**
 
