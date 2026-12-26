@@ -203,7 +203,8 @@ describe.skipIf(!TEST_DATABASE_URL)("finance API (database)", () => {
       cursor = page.data.nextCursor;
     }
     expect(new Set(seen).size).toBe(seen.length);
-    expect(seen.length).toBe(9);
+    // An income, an expense and a transfer from the tests above, and these five.
+    expect(seen.length).toBe(8);
   });
 
   it("delete answers an undo token that restores, once", async () => {
@@ -292,7 +293,8 @@ describe.skipIf(!TEST_DATABASE_URL)("finance API (database)", () => {
       expect(committed.status).toBe(200);
       const rows = await adminDb.$count(schema.financeTransactions, drizzle.eq(schema.financeTransactions.userId, importUser));
       // The same figure `npm run db:finance:import` reports for File A.
-      expect(rows).toBe(952 + 4);
+      // 952 transactions; of the 4 checkpoints, 3 post an adjustment and 1 matches.
+      expect(rows).toBe(952 + 3);
 
       const history = (await json("importHistory", "GET", "import", { as })).data;
       expect(history).toHaveLength(1);
