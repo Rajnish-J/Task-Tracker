@@ -20,7 +20,7 @@ neonConfig.webSocketConstructor = ws;
 // Every table with row-level security, from drizzle/0017_row_level_security.sql
 // and 0018_chat_turn.sql.
 const PROTECTED = [
-  "UserPreference", "Conversation", "ChatMessage", "ChatTurn", "ChatApproval", "ChatUsage", "Notification", "Tag", "Section", "Project", "Column", "Task",
+  "UserPreference", "Conversation", "ChatMessage", "ChatTurn", "ChatApproval", "ChatUsage", "ChatTokenUsage", "Notification", "Tag", "Section", "Project", "Column", "Task",
   "StoryTask", "Team", "TeamMember", "TeamInvitation", "TeamMemberPermission", "DataKey", "HealthProfile",
   "FoodItem", "FoodImportBatch", "MealLog", "FoodEntry", "WaterLog", "ActivityLog", "BodyMetric", "FinanceAccount",
   "FinanceSettings", "FinanceCategory", "FinanceImportBatch", "FinanceRecurringRule", "FinanceTransaction",
@@ -110,6 +110,12 @@ async function main() {
     const usageUpd = (await as(B, (q) => q(`update "ChatUsage" set replies = 0 where "userId" = $1`, [A]))).rowCount;
     check("B cannot reset A's ChatUsage", usageUpd === 0, `(upd ${usageUpd})`);
     check("B cannot add ChatUsage for A", await denied(B, `insert into "ChatUsage" ("userId", day) values ($1, '2000-01-02')`, [A]));
+
+    // A's daily tokens (CHAT-LIMIT-03).
+    await admin.query(`insert into "ChatTokenUsage" ("userId", day, model, replies) values ($1, '2000-01-01', 'x', 1)`, [A]);
+    check("A reads her ChatTokenUsage", (await as(A, (q) => q(`select 1 from "ChatTokenUsage" where "userId" = $1`, [A]))).rows.length === 1);
+    check("B cannot read A's ChatTokenUsage", (await as(B, (q) => q(`select 1 from "ChatTokenUsage" where "userId" = $1`, [A]))).rows.length === 0);
+    check("B cannot add ChatTokenUsage for A", await denied(B, `insert into "ChatTokenUsage" ("userId", day, model) values ($1, '2000-01-02', 'x')`, [A]));
 
     // The stranger sees none of the fixtures.
     for (const [table, id] of [["Tag", ids.tagA], ["Tag", ids.tagT], ["Notification", ids.noteA], ["Team", team]] as const) {

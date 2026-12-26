@@ -8,10 +8,11 @@ type Saved = { role: string; content: unknown; text: string | null };
 
 function setup(calls = new Map<string, ToolCallRecord>()) {
   const rows: Saved[] = [];
+  const answering = { model: "first" };
   const recorder = createTurnRecorder(async (messages) => {
     rows.push(...messages);
-  }, calls);
-  return { rows, recorder, calls };
+  }, calls, () => answering.model);
+  return { rows, recorder, calls, answering };
 }
 
 const record = (ok: boolean): ToolCallRecord => ({
@@ -37,6 +38,15 @@ describe("turn recorder", () => {
     await recorder.complete([step(0, "one"), step(1, "two")]);
     expect(rows.map((r) => r.text)).toEqual(["one", "two"]);
     expect(recorder.usage).toEqual({ inputTokens: 20, cachedInputTokens: 8, outputTokens: 4 });
+  });
+
+  it("counts each step's tokens for the model that wrote it", async () => {
+    const { recorder, answering } = setup();
+    await recorder.stepEnd(step(0, "one"));
+    answering.model = "backup";
+    await recorder.complete([step(0, "one"), step(1, "two")]);
+    const each = { inputTokens: 10, cachedInputTokens: 4, outputTokens: 2 };
+    expect([...recorder.usageByModel]).toEqual([["first", each], ["backup", each]]);
   });
 
   it("keeps the text of an unfinished step, and only of that one", async () => {
@@ -70,7 +80,7 @@ describe("turn recorder", () => {
   it("reports a failed write", async () => {
     const recorder = createTurnRecorder(async () => {
       throw new Error("db down");
-    }, new Map());
+    }, new Map(), () => "m");
     await expect(recorder.complete([step(0, "one")])).rejects.toThrow("db down");
   });
 });
