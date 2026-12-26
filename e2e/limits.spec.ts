@@ -44,6 +44,47 @@ test("a checklist is added in order, and one bad item fails alone", async ({ req
   expect(found).toEqual(titles);
 });
 
+test("a full checklist is changed in one go", async ({ request }) => {
+  const { chatId, projectId, taskId } = await makeTask(request);
+  const about = { projectId, taskId };
+  const items = Array.from({ length: 25 }, (_, at) => ({ title: `Item ${at + 1}`, description: "Keep" }));
+  const added = await run(request, chatId, "add_checklist_items", { ...about, items });
+  const ids = (JSON.parse(added.result) as { storyTaskIds: string[] }).storyTaskIds;
+
+  // One edit, one field removed, one item that is not there; null changes nothing.
+  const edited = await run(request, chatId, "update_checklist_items", {
+    ...about,
+    items: [
+      { itemId: ids[0], title: "Renamed", description: null },
+      { itemId: ids[1], clear: ["description"] },
+      { itemId: "missing", isDone: true },
+      { itemId: ids[2], dueDate: "2027-02-31" },
+    ],
+  });
+  expect(edited.result).toContain("Updated 2 of 4 items");
+  expect(edited.result).toContain("missing");
+  expect(edited.result).toContain(ids[2]);
+
+  const done = await run(request, chatId, "update_checklist_items", {
+    ...about,
+    items: ids.map((itemId) => ({ itemId, isDone: true })),
+  });
+  expect(done.result).toContain('"updated":25');
+
+  // All done moves the task.
+  const board = JSON.parse((await run(request, chatId, "get_project_board", { projectId })).result);
+  const lane = (board.columns as { name: string; tasks: { checklist: object }[] }[]).find((c) => c.name === "Done")!;
+  expect(lane.tasks[0].checklist).toEqual({ done: 25, total: 25 });
+
+  // The saved result is cut short, so only its first items are read.
+  const { result } = await run(request, chatId, "get_task", about);
+  const [first, second, third] = result.slice(result.indexOf('"checklist":[')).split("},{");
+  expect(first).toContain('"title":"Renamed","description":"Keep"');
+  expect(second).toContain('"title":"Item 2","priority"');
+  expect(third).toContain('"title":"Item 3","description":"Keep"');
+  expect(third).not.toContain("dueDate");
+});
+
 test("a busy AI is waited for, and the wait is shown", async ({ page, request }) => {
   const name = unique("busy");
   const chatId = await createChat(request, name);
@@ -91,4 +132,15 @@ test("a limited model hands over to the backup, which says so", async ({ page, r
   expect((await toolCalls(request, chatId)).filter((call) => call.name === "save_project")).toHaveLength(1);
   await page.reload();
   await expect(answered).toBeVisible();
+});
+
+test("a backup that fails is not named as the one that answered", async ({ page, request }) => {
+  const name = unique("broken-backup");
+  const chatId = await createChat(request, name);
+  await openChat(page, chatId, name);
+
+  // The first model is limited once; the backup refuses; the first then answers.
+  await send(page, scripted("now", [{ error: 429, retryAfter: 40, times: 1, elsewhere: 400, on: "openai/gpt-oss-120b", text: "Here after all." }]));
+  await expect(replies(page).last()).toContainText("Here after all.");
+  await expect(page.getByText(/the backup model/)).toHaveCount(0);
 });

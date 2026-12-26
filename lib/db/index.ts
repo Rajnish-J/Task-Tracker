@@ -3,6 +3,7 @@ import { drizzle } from "drizzle-orm/neon-serverless";
 import { sql } from "drizzle-orm";
 import ws from "ws";
 
+import { createOneTrip, oneTripEnabled } from "@/lib/db/one-trip";
 import * as schema from "@/lib/db/schema";
 import { addTrip } from "@/lib/db/trips";
 import { currentUserId, runAsUser, scopeStatement } from "@/lib/db/user-context";
@@ -40,16 +41,23 @@ const SCOPED = Symbol("scoped");
 // Pool for the restricted app role. When the request is scoped to a user
 // (lib/db/user-context.ts), every statement runs in a transaction that first
 // sets `app.user_id`, which the row-level security policies read:
-// - a plain query gets its own short transaction;
+// - a plain query gets its own short transaction, in one trip if DB_ONE_TRIP=1;
 // - an interactive transaction (db.transaction) is scoped right after BEGIN.
 // Outside any user context it behaves as a plain pool, and the policies then
 // match no rows.
 class ScopedPool extends Pool {
+  private oneTrip?: ReturnType<typeof createOneTrip>;
+
   async query(...args: any[]): Promise<any> {
     const uid = currentUserId();
     if (!uid) {
       addTrip();
       return (super.query as any)(...args);
+    }
+    if (oneTripEnabled()) {
+      this.oneTrip ??= createOneTrip(process.env.DATABASE_URL!);
+      addTrip();
+      return this.oneTrip(uid, args[0], args[1]);
     }
     const client: any = await this.connect();
     try {

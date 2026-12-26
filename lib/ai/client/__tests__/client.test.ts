@@ -4,7 +4,9 @@ import {
   applyEvent,
   changedData,
   countChanges,
+  alreadyDoneText,
   chatRequest,
+  wasCutShort,
   markInterrupted,
   replyPieces,
   settleReply,
@@ -103,6 +105,16 @@ describe("message updater", () => {
     ]);
     const half = { ...failed, text: "half" };
     expect(settleReply([question, half], "q", "r")).toEqual([question, half]);
+  });
+
+  it("says beside Retry what will not run again", () => {
+    const call = { id: "1", name: "save_task", args: {}, argsTruncated: false, result: "", resultTruncated: false, state: "ok" as const, durationMs: 1 };
+    const cut = { id: "r", role: "assistant" as const, text: "", status: "stopped" as const, toolCalls: [call] };
+    expect(wasCutShort(cut)).toBe(true);
+    expect(wasCutShort({ ...cut, status: undefined })).toBe(false);
+    expect(alreadyDoneText(cut)).toBe("1 action is already done and will not be repeated.");
+    expect(alreadyDoneText({ ...cut, toolCalls: [] })).toBe("");
+    expect(chatRequest("hi", "c", DEFAULT_PREFERENCES.chat, "t1", true)).toMatchObject({ retry: true });
   });
 
   it("sends a tool list only when something is switched off", () => {

@@ -552,6 +552,26 @@ export const chatUsage = pgTable(
   (table) => [primaryKey({ columns: [table.userId, table.day] })],
 );
 
+// Tokens used by each user, day and model (CHAT-LIMIT-03). Also apart from the
+// chats: deleting one does not change what the provider counted.
+export const chatTokenUsage = pgTable(
+  "ChatTokenUsage",
+  {
+    userId: text("userId")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    // "YYYY-MM-DD" in UTC.
+    day: text("day").notNull(),
+    model: text("model").notNull(),
+    // Replies this model had a part in; one that moved to the backup is in both.
+    replies: integer("replies").notNull().default(0),
+    inputTokens: integer("inputTokens").notNull().default(0),
+    cachedInputTokens: integer("cachedInputTokens").notNull().default(0),
+    outputTokens: integer("outputTokens").notNull().default(0),
+  },
+  (table) => [primaryKey({ columns: [table.userId, table.day, table.model] })],
+);
+
 export const chatTurns = pgTable(
   "ChatTurn",
   {
@@ -572,6 +592,8 @@ export const chatTurns = pgTable(
     outputTokens: integer("outputTokens"),
     // Set when the backup model took over part way (CHAT-LIMIT-05).
     backupModel: text("backupModel"),
+    // Where the time went (lib/ai/reply-timing.ts): numbers and tool names only.
+    timing: jsonb("timing"),
     stopRequestedAt: timestamp("stopRequestedAt", { mode: "date" }),
     startedAt: timestamp("startedAt", { mode: "date" }).notNull().defaultNow(),
     endedAt: timestamp("endedAt", { mode: "date" }),

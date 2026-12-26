@@ -58,7 +58,9 @@ export function useChat(savedId: string | null) {
   const [lost, setLost] = useState<{ turnId: string; text: string; chat: Preferences["chat"] } | null>(null);
 
   const send = useCallback(
-    async (text: string, chat: Preferences["chat"], retryId?: string) => {
+    // retryId: the same message again, after a lost connection. again: a new try
+    // at a message whose reply was cut short.
+    async (text: string, chat: Preferences["chat"], { retryId, again }: { retryId?: string; again?: boolean } = {}) => {
       const trimmed = text.trim();
       // False tells the composer to keep what was typed.
       if (!trimmed || abortRef.current || isLoading) return false;
@@ -95,7 +97,7 @@ export function useChat(savedId: string | null) {
         try {
           const response = await chatFetch(
             "",
-            { method: "POST", body: chatRequest(trimmed, cid, chat, turn.id), signal: controller.signal },
+            { method: "POST", body: chatRequest(trimmed, cid, chat, turn.id, again), signal: controller.signal },
             streamingFetch as unknown as typeof fetch,
           );
           accepted = true;
@@ -174,8 +176,17 @@ export function useChat(savedId: string | null) {
         return;
       }
     }
-    await send(lost.text, lost.chat, lost.turnId);
+    await send(lost.text, lost.chat, { retryId: lost.turnId });
   }, [conversationId, lost, queryClient, send]);
+
+  // Retry on a stopped or failed reply. The server repeats nothing it finished.
+  const again = useCallback(
+    (chat: Preferences["chat"]) => {
+      const last = (live ?? history)?.findLast((message) => message.role === "user");
+      if (last) void send(last.text, chat, { again: true });
+    },
+    [live, history, send],
+  );
 
   // The Delete and Cancel buttons.
   const decide = useCallback(
@@ -225,5 +236,5 @@ export function useChat(savedId: string | null) {
     } else if (activeTurnId) void requestStop(activeTurnId);
   }, [activeTurnId]);
 
-  return { messages, saved, isLoading, isStreaming: isStreaming || !!activeTurnId, error, send, stop, decide, retry: lost ? retry : undefined };
+  return { messages, saved, isLoading, isStreaming: isStreaming || !!activeTurnId, error, send, again, stop, decide, retry: lost ? retry : undefined };
 }

@@ -21,6 +21,8 @@ export function chatRequest(
   conversationId: string | null,
   chat: Preferences["chat"],
   turnId?: string,
+  // Asks again for the last message, whose reply was cut short.
+  retry?: boolean,
 ) {
   const off = new Set(chat.disabledTools);
   return {
@@ -32,6 +34,7 @@ export function chatRequest(
     approvals: true,
     timeZone: localTimeZone(),
     turnId,
+    retry,
   };
 }
 
@@ -197,6 +200,16 @@ export function applyApproval(messages: ChatMessageView[], approval: ApprovalVie
         }
       : message,
   );
+}
+
+export const wasCutShort = ({ status, error }: ChatMessageView) =>
+  status === "stopped" || status === "failed" || Boolean(error);
+
+// Said beside Retry: what will not run again. Empty when nothing had run.
+export function alreadyDoneText(message: ChatMessageView) {
+  const done = countChanges(message);
+  if (!done) return "";
+  return `${done === 1 ? "1 action is" : `${done} actions are`} already done and will not be repeated.`;
 }
 
 export const changedData = (message: ChatMessageView | undefined) => countChanges(message) > 0;

@@ -115,9 +115,13 @@ describe("a busy AI", () => {
     const { seen, ...on } = events();
     const primary = model("hello", [failure(429, { "retry-after": "40" })]);
     const broken = spare(model("never", [failure(401)]));
-    const result = await run(resilientModel(primary, { backup: broken, ...on }));
+    const tried: (string | null)[] = [];
+    const onTry = (id: string | null) => void tried.push(id);
+    const result = await run(resilientModel(primary, { backup: broken, ...on, onTry }));
     expect(result.text).toBe("hello");
-    expect(seen).toEqual(["backup"]);
+    // The backup never answered, so the reply must not say it did.
+    expect(seen).toEqual([]);
+    expect(tried).toEqual([null, "backup", null]);
   });
 
   it("does not retry what waiting cannot fix", async () => {

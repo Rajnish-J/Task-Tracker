@@ -1,7 +1,9 @@
 import { sql } from "drizzle-orm";
 
+import type { Tokens } from "@/lib/ai/turn-recorder";
+import type { Executor } from "@/lib/ai/turn-store";
 import type { UserTx } from "@/lib/db";
-import { chatUsage } from "@/lib/db/schema";
+import { chatTokenUsage, chatUsage } from "@/lib/db/schema";
 
 // A daily allowance per user (CHAT-LIMIT-04). Every reply is counted; the limit
 // applies only where CHAT_DAILY_LIMIT is set to a number above zero.
@@ -25,6 +27,31 @@ export async function countReply(tx: UserTx, userId: string, now = new Date()) {
     })
     .returning({ replies: chatUsage.replies });
   return row.replies;
+}
+
+// Adds a reply's tokens to the day's totals (CHAT-LIMIT-03).
+export async function addTokens(
+  tx: Executor,
+  userId: string,
+  byModel: ReadonlyMap<string, Tokens>,
+  now = new Date(),
+) {
+  if (!byModel.size) return;
+  const day = usageDay(now);
+  const add = (name: "replies" | keyof Tokens) =>
+    sql`${chatTokenUsage[name]} + ${sql.raw(`excluded."${name}"`)}`;
+  await tx
+    .insert(chatTokenUsage)
+    .values([...byModel].map(([model, tokens]) => ({ userId, day, model, replies: 1, ...tokens })))
+    .onConflictDoUpdate({
+      target: [chatTokenUsage.userId, chatTokenUsage.day, chatTokenUsage.model],
+      set: {
+        replies: add("replies"),
+        inputTokens: add("inputTokens"),
+        cachedInputTokens: add("cachedInputTokens"),
+        outputTokens: add("outputTokens"),
+      },
+    });
 }
 
 // What is left, once it is little enough to be worth saying.

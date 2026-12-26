@@ -1,5 +1,6 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 
+import type { ReplyTimes } from "@/lib/ai/reply-timing";
 import { db, type UserTx } from "@/lib/db";
 import { chatMessages, chatTurns, conversations } from "@/lib/db/schema";
 import { uniqueViolation } from "@/lib/db/unique-violation";
@@ -114,6 +115,7 @@ export type TurnEnd = {
   cachedInputTokens?: number;
   outputTokens?: number;
   backupModel?: string | null;
+  timing?: ReplyTimes;
 };
 
 export async function finishTurn(turnId: string, end: TurnEnd) {

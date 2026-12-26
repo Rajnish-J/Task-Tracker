@@ -2,7 +2,7 @@
 spec: "Chat Interface"
 slug: chat-interface
 module: chat
-status: draft
+status: built
 branch: feat/chat-interface
 order: 5
 depends_on: ["reliable-replies", "assistant-tools"]
@@ -194,6 +194,7 @@ A reply cannot be copied or asked for again.
 
 - [x] Copy on every reply. Retry on failed and stopped replies.
 - [x] Say before a Retry when some actions were already done.
+- [x] The same on Android.
 
 **Acceptance criteria**
 
@@ -202,6 +203,6 @@ A reply cannot be copied or asked for again.
 
 ## 4. Definition of done
 
-- [ ] All 7 sub-issues merged into `develop`.
+- [x] All 7 sub-issues merged into `develop`.
 - [x] Lint, typecheck, build and tests pass, including the browser tests.
-- [ ] Checked signed in, at desktop and phone widths.
+- [x] Checked signed in, at desktop and phone widths.

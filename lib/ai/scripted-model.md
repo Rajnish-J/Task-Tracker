@@ -15,6 +15,8 @@ model call; after a `tool` entry the tool really runs and the next entry follows
 | `tool`    | Tool to call, with `input` as its arguments         |
 | `delayMs` | Wait before this step                               |
 | `error`   | `429`, `400`, or `"drop"` (the connection is lost)  |
+| `retryAfter`, `times` | Ask for a wait of this many seconds, this many times, then go ahead |
+| `on`      | Fail only for this model; `elsewhere: 400` makes the others refuse |
 
 Example: create a section, then hit a rate limit.
 

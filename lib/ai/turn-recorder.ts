@@ -19,12 +19,22 @@ type FinishedStep = {
   };
 };
 
-export function createTurnRecorder(save: SaveMessages, calls: ReadonlyMap<string, ToolCallRecord>) {
+export type Tokens = { inputTokens: number; cachedInputTokens: number; outputTokens: number };
+
+const noTokens = (): Tokens => ({ inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 });
+
+export function createTurnRecorder(
+  save: SaveMessages,
+  calls: ReadonlyMap<string, ToolCallRecord>,
+  // The model answering now: a reply can move to the backup between steps.
+  model: () => string,
+) {
   const savedSteps = new Set<number>();
   const savedCalls = new Set<string>();
   // Streamed text by step, for the steps that never finish.
   const streamed: string[] = [];
-  const usage = { inputTokens: 0, cachedInputTokens: 0, outputTokens: 0 };
+  const usage = noTokens();
+  const usageByModel = new Map<string, Tokens>();
   let reading = 0;
   let closed = false;
   // One write at a time, so the messages keep their order.
@@ -66,9 +76,13 @@ export function createTurnRecorder(save: SaveMessages, calls: ReadonlyMap<string
   const stepEnd = (step: FinishedStep) => {
     if (closed || savedSteps.has(step.stepNumber)) return queue;
     savedSteps.add(step.stepNumber);
-    usage.inputTokens += step.usage?.inputTokens ?? 0;
-    usage.cachedInputTokens += step.usage?.inputTokenDetails?.cacheReadTokens ?? 0;
-    usage.outputTokens += step.usage?.outputTokens ?? 0;
+    const own = usageByModel.get(model()) ?? noTokens();
+    usageByModel.set(model(), own);
+    for (const total of [usage, own]) {
+      total.inputTokens += step.usage?.inputTokens ?? 0;
+      total.cachedInputTokens += step.usage?.inputTokenDetails?.cacheReadTokens ?? 0;
+      total.outputTokens += step.usage?.outputTokens ?? 0;
+    }
     const messages = step.response.messages.map((message) => {
       if (Array.isArray(message.content)) {
         for (const part of message.content) {
@@ -84,6 +98,7 @@ export function createTurnRecorder(save: SaveMessages, calls: ReadonlyMap<string
 
   return {
     usage,
+    usageByModel,
     // Text as it reaches the client, and the end of each step in the stream.
     text(delta: string) {
       streamed[reading] = (streamed[reading] ?? "") + delta;

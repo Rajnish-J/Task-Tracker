@@ -11,7 +11,7 @@ It keeps the foundation (tools, ownership checks, encryption, saved chats, one A
 | this README | Findings, decisions, build order and the issue list |
 
 <!-- gh-links -->
-> **Status:** draft; nothing is built yet. **Posted on 2026-12-24:** [Chat Assistant: wayfinder map](https://github.com/Rajnish-J/Task-Tracker/issues/387), 9 decision tickets, 5 specs and 48 sub-issues. The plan began as 9 specs and was merged into 5. The four closed specs ([#398](https://github.com/Rajnish-J/Task-Tracker/issues/398), [#400](https://github.com/Rajnish-J/Task-Tracker/issues/400), [#402](https://github.com/Rajnish-J/Task-Tracker/issues/402), [#404](https://github.com/Rajnish-J/Task-Tracker/issues/404)) say where their sub-issues went.
+> **Status:** all five specs are built and merged into `develop`, and none of it is on `main` yet. Still open: a day of live timings ([#438](https://github.com/Rajnish-J/Task-Tracker/issues/438)), a comparison with the providers’ dashboards ([#444](https://github.com/Rajnish-J/Task-Tracker/issues/444)), switching on one-trip queries ([#441](https://github.com/Rajnish-J/Task-Tracker/issues/441)), and a check with an installed Android build. **Posted on 2026-12-24:** [Chat Assistant: wayfinder map](https://github.com/Rajnish-J/Task-Tracker/issues/387), 9 decision tickets, 5 specs and 48 sub-issues. The plan began as 9 specs and was merged into 5. The four closed specs ([#398](https://github.com/Rajnish-J/Task-Tracker/issues/398), [#400](https://github.com/Rajnish-J/Task-Tracker/issues/400), [#402](https://github.com/Rajnish-J/Task-Tracker/issues/402), [#404](https://github.com/Rajnish-J/Task-Tracker/issues/404)) say where their sub-issues went.
 
 ---
 
@@ -66,14 +66,14 @@ Decided:
 - **[Backup model](https://github.com/Rajnish-J/Task-Tracker/issues/392):** Gemini 3.5 Flash-Lite, knowing that a second company then receives chat and task text. `CHAT_BACKUP_MODEL` changes it or turns it off.
 - **[Look of action rows and task cards](https://github.com/Rajnish-J/Task-Tracker/issues/396):** the recommended default, one-line action rows with an Open link and compact cards in the board’s status and priority styles.
 - **[Daily allowance](https://github.com/Rajnish-J/Task-Tracker/issues/391):** replies are counted, but no limit applies until `CHAT_DAILY_LIMIT` is set. The AI plan itself is still open.
+- **[One-trip queries with row-level security](https://github.com/Rajnish-J/Task-Tracker/issues/395):** Neon’s batch transactions for single queries, behind `DB_ONE_TRIP`; interactive transactions stay as they are.
 
 Still open. Each has a recommended default, except the one that needs real numbers:
 
 | Decision | Recommended default | Blocks |
 |---|---|---|
 | [AI provider plan and allowance](https://github.com/Rajnish-J/Task-Tracker/issues/391) | move to a higher plan if real users depend on chat, and set the limit from the numbers collected in CHAT-LIMIT-03 ([#444](https://github.com/Rajnish-J/Task-Tracker/issues/444)). | the value of `CHAT_DAILY_LIMIT` |
-| [Live site timing](https://github.com/Rajnish-J/Task-Tracker/issues/394) | none; this needs real numbers. | CHAT-SPEED-04 ([#441](https://github.com/Rajnish-J/Task-Tracker/issues/441)) |
-| [One-trip queries with row-level security](https://github.com/Rajnish-J/Task-Tracker/issues/395) | Neon’s batch transactions for single queries; interactive transactions stay as they are. | CHAT-SPEED-04 ([#441](https://github.com/Rajnish-J/Task-Tracker/issues/441)) |
+| [Live site timing](https://github.com/Rajnish-J/Task-Tracker/issues/394) | none; this needs real numbers. | switching on CHAT-SPEED-04 ([#441](https://github.com/Rajnish-J/Task-Tracker/issues/441)) |
 
 ## 3. Specs
 
@@ -95,7 +95,7 @@ Still open. Each has a recommended default, except the one that needs real numbe
 
 - `develop` is the base. Each spec has its own branch and PR into `develop`.
 - One PR then takes `develop` to `main`. Nothing is committed to `main` directly.
-- CI does not run on `develop` yet. CHAT-TEST-04 ([#409](https://github.com/Rajnish-J/Task-Tracker/issues/409)) adds it.
+- CI runs on pull requests into `develop`, including the browser tests (CHAT-TEST-04, [#409](https://github.com/Rajnish-J/Task-Tracker/issues/409)).
 
 ### Rules for every spec
 
@@ -103,6 +103,12 @@ Still open. Each has a recommended default, except the one that needs real numbe
 - Keep message text and titles encrypted, and never log them.
 - Wrap every scroll region in `components/ui/scroll-area.tsx`.
 - Tests use scripted AI replies.
+
+### Before and after the release to `main`
+
+1. Run `npm run db:chat-turns`, `npm run db:chat-approvals` and `npm run db:chat-usage` against the production database first. Chat fails without them. They only add things, and are safe to run again.
+2. After a day, run `npm run chat:timings` and `npm run chat:usage`. Compare the tokens with the Groq and Gemini dashboards.
+3. Set `DB_ONE_TRIP=1`, and compare the timings again. Unset it to go back.
 
 ## 5. GitHub issues
 

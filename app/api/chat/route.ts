@@ -13,7 +13,7 @@ import {
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
 
-import { countReply, dailyLimit, runningLow, usedUpMessage } from "@/lib/ai/allowance";
+import { addTokens, countReply, dailyLimit, runningLow, usedUpMessage } from "@/lib/ai/allowance";
 import {
   cancelPending,
   createApproval,
@@ -292,7 +292,7 @@ async function answerApprovals(
       outcomes.map((outcome) => outcome.text).join("\n") ||
       "That request has expired. Ask again to delete it.";
     await saveMessage(uid, conversationId, turnId, "assistant", [{ type: "text", text: reply }], reply);
-    await finishTurn(turnId, { status: "done" });
+    await finishTurn(turnId, { status: "done", timing: timing.times() });
     console.log(timing.line({ turnId, model, status: "done" }));
 
     const stream = new ReadableStream({
@@ -516,10 +516,13 @@ async function reply(req: Request, timing: ReplyTiming) {
       const recorder = createTurnRecorder(
         (messages) => saveMessages(uid, convId, turnId, messages),
         toolRuntime.calls,
+        () => asked,
       );
       let status: TurnEnd["status"] = "failed";
       let errorCode: string | null = null;
       let answeredBy: string | null = null;
+      // The model asked last: the one an error or a step's tokens belong to.
+      let asked = modelId;
       try {
         sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
         timing.mark("firstEvent");
@@ -531,10 +534,17 @@ async function reply(req: Request, timing: ReplyTiming) {
 
         const model = resilientModel(getChatModel(body.model), {
           backup: backupFor(modelId),
-          onWaiting: (seconds) => sse(controller, "waiting", { seconds }),
+          onWaiting: (seconds) => {
+            timing.waiting();
+            sse(controller, "waiting", { seconds });
+          },
           onSwitch: (id) => {
             answeredBy = id;
             sse(controller, "model", { model: id });
+          },
+          onTry: (backupId) => {
+            timing.waited();
+            asked = backupId ?? modelId;
           },
         });
         const result = streamText({
@@ -642,7 +652,7 @@ async function reply(req: Request, timing: ReplyTiming) {
       } catch (error) {
         status = abort.signal.aborted ? "stopped" : "failed";
         if (status === "failed") {
-          errorCode = streamErrorCode(error, providerForModel(answeredBy ?? modelId));
+          errorCode = streamErrorCode(error, providerForModel(asked));
           console.error("Chat stream failed:", error);
         }
         // A running action finishes first, so that it is saved with the rest.
@@ -650,16 +660,25 @@ async function reply(req: Request, timing: ReplyTiming) {
         await recorder.interrupt().catch((cause) => console.error("Could not save the reply:", cause));
         if (errorCode) {
           const busy = errorCode === "rate_limit" || errorCode === "overloaded";
-          const message = errorMessage(errorCode, providerForModel(answeredBy ?? modelId));
+          const message = errorMessage(errorCode, providerForModel(asked));
           sse(controller, "error", {
             message: busy ? `${message} ${doneSummary(toolRuntime.calls)}` : message,
           });
         }
         sse(controller, "done", { mutated: toolRuntime.didMutate(), status });
       } finally {
-        await finishTurn(turnId, { status, errorCode, backupModel: answeredBy, ...recorder.usage }).catch((cause) =>
-          console.error("Could not close the chat turn:", cause),
-        );
+        await Promise.all([
+          finishTurn(turnId, {
+            status,
+            errorCode,
+            backupModel: answeredBy,
+            timing: timing.times(),
+            ...recorder.usage,
+          }).catch((cause) => console.error("Could not close the chat turn:", cause)),
+          addTokens(db, uid, recorder.usageByModel).catch((cause) =>
+            console.error("Could not count the reply's tokens:", cause),
+          ),
+        ]);
         console.log(timing.line({ turnId, model: answeredBy ?? modelId, status }));
         stopWatch.end();
         finished();

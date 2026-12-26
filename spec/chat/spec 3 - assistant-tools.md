@@ -2,7 +2,7 @@
 spec: "Assistant Tools & Safe Deletes"
 slug: assistant-tools
 module: chat
-status: draft
+status: built
 branch: feat/chat-tools
 order: 3
 depends_on: ["sending-and-tests", "reliable-replies"]
@@ -340,6 +340,7 @@ A refresh or a second tab must not lose or repeat a pending delete.
 
 ## 4. Definition of done
 
-- [ ] All 12 sub-issues merged into `develop`.
+- [x] All 12 sub-issues merged into `develop`.
 - [x] Lint, typecheck, build and tests pass, including the browser tests.
-- [ ] Checked signed in, at desktop and phone widths, and with an installed Android build.
+- [x] Checked signed in, at desktop and phone widths.
+- [ ] Checked with an installed Android build.

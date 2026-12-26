@@ -16,7 +16,7 @@ Each spec's sub-issues are linked on GitHub, so the spec issue shows their progr
 | Finance Tracker | 13 of 13 closed | 76 of 76 | Merged to `main` in [#205](https://github.com/Rajnish-J/Task-Tracker/pull/205); all decisions closed |
 | Mobile date & time pickers | – | – | Built on `feat/android-app`, not committed. See [the section below](#mobile-date--time-pickers) |
 | Android App | 12 of 15 closed (#252–#266) · map [#229](https://github.com/Rajnish-J/Task-Tracker/issues/229) | 95 of 102 (#267–#368) | Merged to `main` in [#384](https://github.com/Rajnish-J/Task-Tracker/pull/384). Specs 2, 3 and 15 are open; see [Android App](#android-app) |
-| Chat Assistant | 2 of 5 · map [#387](https://github.com/Rajnish-J/Task-Tracker/issues/387), specs #397, #399, #401, #403, #405 | 45 of 48 (#406–#453) | Specs 1 and 2 are merged into `develop`; 3 to 5 are built and in review in [#460](https://github.com/Rajnish-J/Task-Tracker/pull/460). Open: #438, #441, #444. See [Chat Assistant](#chat-assistant) |
+| Chat Assistant | 2 of 5 · map [#387](https://github.com/Rajnish-J/Task-Tracker/issues/387), specs #397, #399, #401, #403, #405 | 45 of 48 (#406–#453) | All five specs are merged into `develop`; 3 to 5 in [#460](https://github.com/Rajnish-J/Task-Tracker/pull/460). Open: #438, #441, #444. See [Chat Assistant](#chat-assistant) |
 
 The Android App and Chat Assistant issues are open on GitHub. The Health and Finance issues are closed, but closing them did not finish the items below.
 
@@ -711,7 +711,7 @@ Spec document: [`spec/chat/spec 2 - reliable-replies.md`](spec/chat/spec%202%20-
 
 ### [Chat Spec 3 · Assistant Tools & Safe Deletes](https://github.com/Rajnish-J/Task-Tracker/issues/401) · #401 · ⬜ Open
 
-Spec document: [`spec/chat/spec 3 - assistant-tools.md`](spec/chat/spec%203%20-%20assistant-tools.md) · Branch: `feat/chat-tools` · Built, in review for `develop` in [#460](https://github.com/Rajnish-J/Task-Tracker/pull/460). Later: a check on a real screen and with an installed Android build.
+Spec document: [`spec/chat/spec 3 - assistant-tools.md`](spec/chat/spec%203%20-%20assistant-tools.md) · Branch: `feat/chat-tools` · Merged into `develop` in [#460](https://github.com/Rajnish-J/Task-Tracker/pull/460). Later: a check with an installed Android build.
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
@@ -730,7 +730,7 @@ Spec document: [`spec/chat/spec 3 - assistant-tools.md`](spec/chat/spec%203%20-%
 
 ### [Chat Spec 4 · Speed & AI Limits](https://github.com/Rajnish-J/Task-Tracker/issues/403) · #403 · ⬜ Open
 
-Spec document: [`spec/chat/spec 4 - speed-and-limits.md`](spec/chat/spec%204%20-%20speed-and-limits.md) · Branch: `feat/chat-speed` · Built except #441, in review for `develop` in [#460](https://github.com/Rajnish-J/Task-Tracker/pull/460). Later: a day of live timings (#438), a comparison with the provider’s dashboard (#444), and #441 once the timings exist.
+Spec document: [`spec/chat/spec 4 - speed-and-limits.md`](spec/chat/spec%204%20-%20speed-and-limits.md) · Branch: `feat/chat-speed` · Merged into `develop` in [#460](https://github.com/Rajnish-J/Task-Tracker/pull/460). #441 is built but switched off (`DB_ONE_TRIP`). Later: a day of live timings (#438), a comparison with the provider’s dashboard (#444), and switching #441 on.
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |
@@ -746,7 +746,7 @@ Spec document: [`spec/chat/spec 4 - speed-and-limits.md`](spec/chat/spec%204%20-
 
 ### [Chat Spec 5 · Chat Interface](https://github.com/Rajnish-J/Task-Tracker/issues/405) · #405 · ⬜ Open
 
-Spec document: [`spec/chat/spec 5 - chat-interface.md`](spec/chat/spec%205%20-%20chat-interface.md) · Branch: `feat/chat-interface` · Built, in review for `develop` in [#460](https://github.com/Rajnish-J/Task-Tracker/pull/460). Later: a check on a real screen.
+Spec document: [`spec/chat/spec 5 - chat-interface.md`](spec/chat/spec%205%20-%20chat-interface.md) · Branch: `feat/chat-interface` · Merged into `develop` in [#460](https://github.com/Rajnish-J/Task-Tracker/pull/460).
 
 | # | Sub-issue | Priority | Status |
 | - | --- | --- | --- |

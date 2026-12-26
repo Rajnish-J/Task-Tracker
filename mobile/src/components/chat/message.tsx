@@ -1,9 +1,10 @@
+import * as Clipboard from "expo-clipboard";
 import { Fragment, memo, useEffect, useState, type ReactNode } from "react";
 import { ActivityIndicator, Linking, Pressable, Text, View } from "react-native";
-import { Check, CircleAlert, Clock } from "lucide-react-native";
+import { Check, CircleAlert, Clock, Copy, RotateCcw, type LucideIcon } from "lucide-react-native";
 
 import type { ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
-import { allowanceText, backupText, busyText, replyPieces, secondsLeft } from "@/lib/ai/client/messages";
+import { allowanceText, alreadyDoneText, backupText, busyText, replyPieces, secondsLeft } from "@/lib/ai/client/messages";
 import { actionState, describeAction } from "@/lib/ai/action-text";
 import { foundTasks } from "@/lib/ai/found-tasks";
 import { toolMetaFor } from "@/lib/ai/tool-catalog";
@@ -127,13 +128,59 @@ function Progress({ until, thinking }: { until?: number; thinking: boolean }) {
   );
 }
 
+function SmallButton({ icon: Icon, label, onPress }: { icon: LucideIcon; label: string; onPress: () => void }) {
+  const { colors, font } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      onPress={onPress}
+      hitSlop={6}
+      style={{ flexDirection: "row", alignItems: "center", gap: 6, minHeight: 36, paddingRight: 8 }}
+    >
+      <Icon size={14} color={colors.mutedForeground} />
+      <Text accessibilityLiveRegion="polite" style={{ color: colors.mutedForeground, fontFamily: font.medium, fontSize: 13 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+function CopyButton({ text }: { text: string }) {
+  const [label, setLabel] = useState("Copy");
+  useEffect(() => {
+    if (label === "Copy") return;
+    const timer = setTimeout(() => setLabel("Copy"), 2_000);
+    return () => clearTimeout(timer);
+  }, [label]);
+
+  // As written: lists and tables stay readable as plain text.
+  const copy = () =>
+    Clipboard.setStringAsync(text).then(
+      (copied) => setLabel(copied ? "Copied" : "Could not copy"),
+      () => setLabel("Could not copy"),
+    );
+  return <SmallButton icon={label === "Copied" ? Check : Copy} label={label} onPress={() => void copy()} />;
+}
+
+// Offered where a reply stopped or failed. Says what will not run again.
+function RetryRow({ message, onAgain }: { message: ChatMessageView; onAgain: () => void }) {
+  const { colors, font } = useTheme();
+  const done = alreadyDoneText(message);
+  return (
+    <View style={{ gap: 2 }}>
+      {done ? <Text style={{ color: colors.mutedForeground, fontFamily: font.regular, fontSize: 12 }}>{done}</Text> : null}
+      <SmallButton icon={RotateCcw} label="Retry" onPress={onAgain} />
+    </View>
+  );
+}
+
 // Memoized: only the reply being streamed changes.
-export const Message = memo(function Message({ message, streaming, busy, onDecide }: {
+export const Message = memo(function Message({ message, streaming, busy, onDecide, onAgain }: {
   message: ChatMessageView;
   streaming: boolean;
   // A reply is being written in this chat.
   busy?: boolean;
   onDecide: Decide;
+  // Given on the last message when its reply was cut short.
+  onAgain?: () => void;
 }) {
   const { colors, font } = useTheme();
   const outcome = message.error ?? (message.status === "stopped" ? "Stopped" : null);
@@ -147,6 +194,7 @@ export const Message = memo(function Message({ message, streaming, busy, onDecid
           <Text selectable style={{ color: colors.primaryForeground, fontFamily: font.regular, fontSize: 15 }}>{message.text}</Text>
         </View>
         {note}
+        {onAgain ? <RetryRow message={message} onAgain={onAgain} /> : null}
       </View>
     );
   const last = replyPieces(message).at(-1);
@@ -172,6 +220,8 @@ export const Message = memo(function Message({ message, streaming, busy, onDecid
         <Text style={{ color: colors.mutedForeground, fontFamily: font.regular, fontSize: 12 }}>{allowanceText(message.allowance)}</Text>
       ) : null}
       {note}
+      {onAgain ? <RetryRow message={message} onAgain={onAgain} /> : null}
+      {message.text && !streaming ? <CopyButton text={message.text} /> : null}
     </View>
   );
 });

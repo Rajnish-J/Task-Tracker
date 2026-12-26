@@ -29,6 +29,8 @@ const stepSchema = z
     retryAfter: z.number().int().min(1),
     times: z.number().int().min(1),
     on: z.string(),
+    // With `on`: every other model refuses the step with this error.
+    elsewhere: z.literal(400),
   })
   .partial()
   .strict();
@@ -104,6 +106,15 @@ export function createScriptedModel(modelId: string): LanguageModel {
 
       const key = JSON.stringify(step);
       const failed = failures.get(key) ?? 0;
+      if (step.elsewhere && step.on !== modelId) {
+        throw new APICallError({
+          message: `Scripted ${step.elsewhere}`,
+          statusCode: step.elsewhere,
+          url: "scripted://provider",
+          requestBodyValues: {},
+          isRetryable: false,
+        });
+      }
       const failing = (!step.on || step.on === modelId) && (!step.times || failed < step.times);
       if ((step.error === 429 || step.error === 400) && failing) {
         failures.set(key, failed + 1);
