@@ -263,4 +263,4 @@ When the chosen model is limited or down, chat stops.
 
 - [ ] All 9 sub-issues merged into `develop`.
 - [x] Lint, typecheck, build and tests pass, including the browser tests.
-- [ ] Checked signed in, at desktop and phone widths.
+- [x] Checked signed in, at desktop and phone widths.

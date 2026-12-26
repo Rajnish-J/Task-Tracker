@@ -205,4 +205,4 @@ A reply cannot be copied or asked for again.
 
 - [x] All 7 sub-issues merged into `develop`.
 - [x] Lint, typecheck, build and tests pass, including the browser tests.
-- [ ] Checked signed in, at desktop and phone widths.
+- [x] Checked signed in, at desktop and phone widths.

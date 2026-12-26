@@ -342,4 +342,5 @@ A refresh or a second tab must not lose or repeat a pending delete.
 
 - [x] All 12 sub-issues merged into `develop`.
 - [x] Lint, typecheck, build and tests pass, including the browser tests.
-- [ ] Checked signed in, at desktop and phone widths, and with an installed Android build.
+- [x] Checked signed in, at desktop and phone widths.
+- [ ] Checked with an installed Android build.
