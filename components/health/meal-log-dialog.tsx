@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, History, Pencil, Plus, Trash2, Utensils } from "lucide-react";
+import { AlertCircle, History, Pencil, Plus, Trash2, Utensils, Zap } from "lucide-react";
 import { toast } from "sonner";
 
 import { createMeal, getLastMeal, updateMeal } from "@/app/health-actions";
@@ -15,7 +15,9 @@ import { FoodQuantityInput, type FoodQuantityValue } from "@/components/health/f
 import { FoodSearchCombobox } from "@/components/health/food-search-combobox";
 import { FieldMessage } from "@/components/health/health-form";
 import { focusFirstInvalid, HealthFormErrors } from "@/components/health/health-form-errors";
+import { QuickFoodDialog } from "@/components/health/quick-food-dialog";
 import { RepeatMealsButton } from "@/components/health/repeat-meals-button";
+import { SaveQuickFoodsDialog, type QuickFoodToSave } from "@/components/health/save-quick-foods-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -42,8 +44,9 @@ import { countLabel, HEALTH_FEEDBACK, networkFailure } from "@/lib/health/feedba
 import { formatNutrientValue } from "@/lib/health/food-format";
 import type { FoodSearchResult } from "@/lib/health/food-ranking";
 import { snapshotFood, type MealForEdit } from "@/lib/health/nutrition";
+import { quickFoodResult } from "@/lib/health/quick-food";
 import { timeOfDayIn } from "@/lib/health/dates";
-import type { FieldErrors } from "@/lib/health/validation";
+import type { FieldErrors, FoodItemValues } from "@/lib/health/validation";
 import { isRedirectError } from "@/lib/toast-action";
 import { cn } from "@/lib/utils";
 
@@ -59,7 +62,9 @@ type Row = {
   // Existing entry (edit mode).
   entryId?: string;
   food: FoodSearchResult | null;
-  // The entry's food left the catalog: only its quantity can change.
+  // Quick-added: `food` is a stand-in and these values are what gets logged.
+  quick?: FoodItemValues;
+  // The entry's food isn't in the catalog: only its quantity can change.
   removed?: { units: FoodEntryUnit[] };
   initial?: { quantity: number; unit: FoodEntryUnit };
   value: { quantity: number; unit: FoodEntryUnit; scaled: ScaledNutrients } | null;
@@ -69,6 +74,7 @@ type Action =
   | { type: "add" }
   | { type: "remove"; rowId: string }
   | { type: "food"; rowId: string; food: FoodSearchResult | null }
+  | { type: "quick"; rowId: string | null; food: FoodItemValues }
   | { type: "value"; rowId: string; value: FoodQuantityValue }
   // A food was edited: every row using it takes the new values and keeps its
   // quantity (the preview recomputes).
@@ -87,9 +93,23 @@ function rowsReducer(rows: Row[], action: Action): Row[] {
       return rows.map((row) =>
         row.rowId === action.rowId
           ? // A recent food starts at the quantity last logged (HT-ADD-04).
-            { ...row, food: action.food, removed: undefined, initial: action.food?.lastUsed, value: null }
+            { ...row, food: action.food, quick: undefined, removed: undefined, initial: action.food?.lastUsed, value: null }
           : row,
       );
+    case "quick": {
+      const filled = (row: Row): Row => ({
+        ...row,
+        food: quickFoodResult(action.food, crypto.randomUUID()),
+        quick: action.food,
+        removed: undefined,
+        initial: undefined,
+        value: null,
+      });
+      // From the button: the first empty row, or a new one.
+      const rowId = action.rowId ?? rows.find((row) => !row.food)?.rowId;
+      if (rowId) return rows.map((row) => (row.rowId === rowId ? filled(row) : row));
+      return rows.length >= NUTRITION.maxEntriesPerMeal ? rows : [...rows, filled(newRow())];
+    }
     case "refreshFood":
       return rows.map((row) =>
         row.food?.id === action.food.id && !row.removed
@@ -208,6 +228,10 @@ export function MealLogDialog({
   const [confirmDiscard, setConfirmDiscard] = React.useState<"close" | "back" | null>(null);
   const [pending, startTransition] = React.useTransition();
   const [custom, setCustom] = React.useState<{ rowId: string; name: string } | null>(null);
+  const [quick, setQuick] = React.useState<{ rowId: string | null; name: string } | null>(null);
+  // Quick foods of the meal just saved, while asking whether to keep them.
+  // The composer stays mounted underneath until that is answered.
+  const [toSave, setToSave] = React.useState<{ foods: QuickFoodToSave[]; thenClose: boolean } | null>(null);
   // The food whose nutrients are being edited from a row. The id outlives the
   // dialog's close animation, so its content doesn't change while closing.
   const [editingFoodId, setEditingFoodId] = React.useState<string | null>(null);
@@ -233,6 +257,12 @@ export function MealLogDialog({
   function setOpen(next: boolean) {
     if (openProp === undefined) setInnerOpen(next);
     onOpenChange?.(next);
+  }
+
+  function finishQuickFoods() {
+    const close = toSave?.thenClose;
+    setToSave(null);
+    if (close) setOpen(false);
   }
 
   function requestClose() {
@@ -279,7 +309,7 @@ export function MealLogDialog({
       update({ type: "reset", rows: [...kept, ...copied].slice(0, NUTRITION.maxEntriesPerMeal) });
       if (skipped > 0) {
         toast.warning(`${skipped} food${skipped === 1 ? " was" : "s were"} left out`, {
-          description: "They were removed from the catalog.",
+          description: "They aren't in your foods or the catalog.",
         });
       }
     } catch (error) {
@@ -339,8 +369,9 @@ export function MealLogDialog({
       JSON.stringify(
         rows.map((row) => ({
           rowId: row.rowId,
-          ...(row.entryId ? { entryId: row.entryId } : {}),
-          ...(row.removed ? {} : { foodItemId: row.food?.id }),
+          // A quick food replaces the row's old entry with a new one.
+          ...(row.entryId && !row.quick ? { entryId: row.entryId } : {}),
+          ...(row.quick ? { quickFood: row.quick } : row.removed ? {} : { foodItemId: row.food?.id }),
           quantity: row.value?.quantity,
           unit: row.value?.unit,
         })),
@@ -366,11 +397,17 @@ export function MealLogDialog({
           { description },
         );
         setDirty(false);
-        if (another && !meal) {
+        const keepOpen = another && !meal;
+        const quickFoods = result.data.quickEntries.flatMap(({ rowId, entryId }) => {
+          const food = rows.find((row) => row.rowId === rowId)?.quick;
+          return food ? [{ entryId, food }] : [];
+        });
+        if (quickFoods.length > 0) setToSave({ foods: quickFoods, thenClose: !keepOpen });
+        if (keepOpen) {
           dispatch({ type: "reset", rows: [newRow()] });
           setNotes("");
           setErrors({});
-        } else {
+        } else if (quickFoods.length === 0) {
           setOpen(false);
         }
         router.refresh();
@@ -504,7 +541,7 @@ export function MealLogDialog({
                             >
                               <span className="truncate font-medium">{row.food?.name}</span>
                               <Badge variant="outline" className="shrink-0 text-[10px]">
-                                Removed from catalog
+                                Not in your foods
                               </Badge>
                             </p>
                           ) : (
@@ -514,12 +551,13 @@ export function MealLogDialog({
                               onSelect={(food) => selectFood(row.rowId, food)}
                               recentFoods={recent}
                               onCreateCustom={(name) => setCustom({ rowId: row.rowId, name })}
+                              onQuickAdd={(name) => setQuick({ rowId: row.rowId, name })}
                               autoFocus={!meal && index === rows.length - 1 && index > 0}
                               aria-invalid={Boolean(errors.entries) && !row.food}
                             />
                           )}
                         </div>
-                        {row.food && !row.removed ? (
+                        {row.food && !row.removed && !row.quick ? (
                           <Button
                             type="button"
                             variant="ghost"
@@ -534,6 +572,11 @@ export function MealLogDialog({
                           >
                             <Pencil />
                           </Button>
+                        ) : null}
+                        {row.quick ? (
+                          <Badge variant="secondary" className="mt-2 shrink-0">
+                            Quick add
+                          </Badge>
                         ) : null}
                         {count > 1 ? (
                           <Badge variant="secondary" className="mt-2 shrink-0 tabular-nums" title="Identical rows">
@@ -587,6 +630,16 @@ export function MealLogDialog({
                 >
                   <Plus />
                   Add another food
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setQuick({ rowId: null, name: "" })}
+                  disabled={rows.length >= NUTRITION.maxEntriesPerMeal && rows.every((row) => row.food)}
+                >
+                  <Zap />
+                  Quick add food
                 </Button>
                 {meal ? null : (
                   <Button type="button" variant="ghost" size="sm" onClick={() => void repeatLastMeal()} disabled={loadingLast}>
@@ -694,6 +747,17 @@ export function MealLogDialog({
           if (custom) selectFood(custom.rowId, food);
         }}
       />
+
+      <QuickFoodDialog
+        open={quick !== null}
+        onOpenChange={(next) => !next && setQuick(null)}
+        initialName={quick?.name ?? ""}
+        onAdd={(food) => {
+          if (quick) update({ type: "quick", rowId: quick.rowId, food });
+        }}
+      />
+
+      {toSave ? <SaveQuickFoodsDialog foods={toSave.foods} onDone={finishQuickFoods} /> : null}
 
       <EditFoodDialog
         open={editingOpen}

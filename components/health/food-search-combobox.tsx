@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { History, Loader2, Plus, RotateCw, Search, X } from "lucide-react";
+import { History, Loader2, Plus, RotateCw, Search, X, Zap } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -25,6 +25,7 @@ type Status = "idle" | "loading" | "done" | "error";
 
 type Option =
   | { kind: "food"; id: string; food: FoodSearchResult }
+  | { kind: "quick"; id: string }
   | { kind: "create"; id: string };
 
 type Group = { key: string; label: string; options: Option[] };
@@ -34,6 +35,7 @@ export function FoodSearchCombobox({
   onSelect,
   recentFoods = [],
   onCreateCustom,
+  onQuickAdd,
   id: idProp,
   placeholder = "Search foods: roti, dal, chai…",
   autoFocus,
@@ -47,6 +49,8 @@ export function FoodSearchCombobox({
   recentFoods?: FoodSearchResult[];
   // Shows a "create a custom food" row; receives the current query.
   onCreateCustom?: (query: string) => void;
+  // Shows a "quick add" row: log it from typed-in values without creating it.
+  onQuickAdd?: (query: string) => void;
   id?: string;
   placeholder?: string;
   autoFocus?: boolean;
@@ -133,11 +137,14 @@ export function FoodSearchCombobox({
         group.options.push({ kind: "food", id: food.id, food });
       }
     }
-    if (onCreateCustom && (status === "done" || status === "error")) {
-      out.push({ key: "create", label: "", options: [{ kind: "create", id: "create" }] });
+    if (status === "done" || status === "error") {
+      const options: Option[] = [];
+      if (onQuickAdd) options.push({ kind: "quick", id: "quick" });
+      if (onCreateCustom) options.push({ kind: "create", id: "create" });
+      if (options.length > 0) out.push({ key: "create", label: "", options });
     }
     return out;
-  }, [searching, trimmed, recentFoods, status, results, onCreateCustom]);
+  }, [searching, trimmed, recentFoods, status, results, onCreateCustom, onQuickAdd]);
 
   const options = React.useMemo(() => groups.flatMap((group) => group.options), [groups]);
   const showList = open && (groups.length > 0 || (searching && status !== "idle"));
@@ -151,6 +158,11 @@ export function FoodSearchCombobox({
   }, [activeIndex]);
 
   function choose(option: Option) {
+    if (option.kind === "quick") {
+      setOpen(false);
+      onQuickAdd?.(trimmed);
+      return;
+    }
     if (option.kind === "create") {
       setOpen(false);
       onCreateCustom?.(trimmed);
@@ -336,10 +348,15 @@ export function FoodSearchCombobox({
                   >
                     {option.kind === "food" ? (
                       <FoodOptionContent food={option.food} />
+                    ) : option.kind === "quick" ? (
+                      <span className="flex min-w-0 items-center gap-2 font-medium">
+                        <Zap className="size-4 shrink-0" />
+                        <span className="truncate">Quick add “{trimmed}” with its calories</span>
+                      </span>
                     ) : (
                       <span className="flex items-center gap-2 font-medium">
                         <Plus className="size-4" />
-                        {results.length === 0 ? "No matches — create a custom food" : `Create a custom food “${trimmed}”`}
+                        {results.length === 0 && !onQuickAdd ? "No matches — create a custom food" : `Create a custom food “${trimmed}”`}
                       </span>
                     )}
                   </div>
