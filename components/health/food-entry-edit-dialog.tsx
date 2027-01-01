@@ -111,7 +111,7 @@ export function FoodEntryEditDialog({
           </DialogTitle>
           <DialogDescription>
             {entry ? `${MEAL_TYPE_LABELS[entry.mealType]} · ${formatIsoDate(entry.logDate, { withYear: true })}` : null}
-            {stand ? " · removed from the catalog, so only the amount can change." : null}
+            {stand ? " · not in your foods, so only the amount can change." : null}
           </DialogDescription>
         </DialogHeader>
 
