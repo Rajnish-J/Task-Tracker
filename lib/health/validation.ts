@@ -577,7 +577,8 @@ export function hasAllZeroNutrients(values: Partial<Record<NutrientKey, unknown>
 //
 // The composer posts one meal: date, meal type, notes, and its rows as JSON in
 // a single `entries` field. A row carries only a food id, a quantity and a
-// unit (plus ids for edit mode); nutrients are never read from the request.
+// unit (plus ids for edit mode). Nutrients come from the catalog row; only a
+// quick-added food, which has none, brings its own per-100 values.
 // Whether the unit suits the food (ml vs g, piece needs a serving size) needs
 // the catalog row, so the server checks it in computeEntrySnapshot and the
 // client in FoodQuantityInput.
@@ -610,13 +611,20 @@ export const foodEntrySchema = z
     // Required for a new row. An existing row whose food has left the catalog
     // has none; only its quantity can change.
     foodItemId: idField("Pick a food.").optional(),
+    // A quick-added food (lib/health/quick-food.ts): logged with its own
+    // values, per 100 g/ml, and no catalog row. New rows only.
+    quickFood: foodItemSchema.optional(),
     quantity: quantityField,
     unit: entryUnitField,
   })
   .strict()
-  .refine((row) => row.entryId !== undefined || row.foodItemId !== undefined, {
+  .refine((row) => row.entryId !== undefined || row.foodItemId !== undefined || row.quickFood !== undefined, {
     path: ["foodItemId"],
     message: "Pick a food.",
+  })
+  .refine((row) => row.quickFood === undefined || (row.entryId === undefined && row.foodItemId === undefined), {
+    path: ["quickFood"],
+    message: "A quick food can't also be a catalog food.",
   });
 
 export type FoodEntryValues = z.output<typeof foodEntrySchema>;

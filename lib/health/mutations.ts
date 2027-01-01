@@ -1,3 +1,4 @@
+import { createId } from "@paralleldrive/cuid2";
 import { and, asc, count, desc, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
@@ -44,7 +45,8 @@ import { toNormalizedFoodRow } from "@/lib/health/food-import";
 import { CUSTOM_FOOD_SOURCE, toFoodItemRow } from "@/lib/health/food-import-service";
 import { toSearchResult, type FoodSearchResult } from "@/lib/health/food-ranking";
 import { toFoodResult } from "@/lib/health/food-search";
-import { pickNutrients } from "@/lib/health/nutrients";
+import { pickNutrients, type Nutrients } from "@/lib/health/nutrients";
+import { entryFoodKey, type QuickEntry } from "@/lib/health/quick-food";
 import { openMetric, openNotes, openProfile, sealMetric, sealNotes, sealProfile, ACTIVITY, MEAL, METRIC } from "@/lib/health/sealing";
 import { userCipher, type FieldCipher } from "@/lib/security/cipher";
 import {
@@ -296,8 +298,12 @@ export async function applyRecalculatedTargetsCore(userId: string, today: string
 // caller, never the form. A second food with the same name and brand hits the
 // per-owner unique index and is reported on the name field.
 export async function createCustomFoodCore(userId: string, values: FoodItemValues): Promise<FoodSearchResult> {
+  return toSearchResult(toFoodResult(await insertCustomFood(db, userId, values)));
+}
+
+async function insertCustomFood(executor: Executor, userId: string, values: FoodItemValues): Promise<FoodItem> {
   const row = toNormalizedFoodRow(0, values, false);
-  const [created] = await db
+  const [created] = await executor
     .insert(foodItems)
     .values({ ...toFoodItemRow(row, userId), source: CUSTOM_FOOD_SOURCE, sourceRef: null })
     .onConflictDoNothing()
@@ -306,7 +312,7 @@ export async function createCustomFoodCore(userId: string, values: FoodItemValue
     const message = `You already have a food called "${row.name}"${row.brand ? ` (${row.brand})` : ""}.`;
     throw fieldError("conflict", "name", message);
   }
-  return toSearchResult(toFoodResult(created));
+  return created;
 }
 
 const UNIQUE_VIOLATION = "23505";
@@ -373,7 +379,7 @@ export async function deleteCustomFoodCore(userId: string, foodItemId: string): 
 //
 // Every nutrient stored on a FoodEntry is computed here, from the catalog row,
 // by computeEntrySnapshot. The request carries food ids, quantities and units
-// only. Each write is one transaction: a failed entry rolls back its meal.
+// only, except for quick-added foods, which bring their own per-100 values. Each write is one transaction: a failed entry rolls back its meal.
 // Meal writes for one user also take a transaction-scoped advisory lock, so a
 // double-clicked Save can't race past the duplicate check.
 
@@ -383,7 +389,22 @@ async function lockUserMeals(tx: Tx, userId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`health-meal:${userId}`}))`);
 }
 
-function toCatalogFood(food: FoodItem): CatalogFood {
+// What an entry needs from its food: a catalog row, or a quick-added food
+// (id null), which has no row.
+type LoggableFood = Nutrients & Pick<FoodItem, "name" | "brand" | "baseUnit" | "servingSizeG"> & { id: string | null };
+
+function quickAsLoggable(values: FoodItemValues): LoggableFood {
+  return {
+    ...pickNutrients(values),
+    id: null,
+    name: values.name,
+    brand: values.brand,
+    baseUnit: values.baseUnit,
+    servingSizeG: values.servingSizeG,
+  };
+}
+
+function toCatalogFood(food: LoggableFood): CatalogFood {
   return { ...pickNutrients(food), baseUnit: food.baseUnit as FoodBaseUnit, servingSizeG: food.servingSizeG };
 }
 
@@ -401,13 +422,13 @@ async function loadVisibleFoods(executor: Executor, userId: string, ids: string[
 
 // Unit and quantity are checked as rules first, so the message names the
 // food; computeEntrySnapshot then scales and applies the nutrient sanity rule.
-function snapshotFor(food: FoodItem, quantity: number, unit: FoodEntryUnit): EntrySnapshot {
+function snapshotFor(food: LoggableFood, quantity: number, unit: FoodEntryUnit): EntrySnapshot {
   const catalogFood = toCatalogFood(food);
   assertEntryQuantity(quantity, unit, catalogFood, { label: food.name });
   const result = computeEntrySnapshot(catalogFood, quantity, unit);
   if (!result.ok) throw entryError(`${food.name}: ${result.message}`);
   if (result.warnings.length > 0) {
-    console.warn(`[health] clamped nutrients for food ${food.id}: ${result.warnings.join("; ")}`);
+    console.warn(`[health] clamped nutrients for food ${food.id ?? "(quick add)"}: ${result.warnings.join("; ")}`);
   }
   return result.snapshot;
 }
@@ -416,8 +437,9 @@ function snapshotOf(entry: FoodEntry): EntrySnapshot {
   return { ...pickNutrients(entry), quantityInBase: entry.quantityInBase };
 }
 
-function newEntryRow(userId: string, mealLogId: string, food: FoodItem, quantity: number, unit: FoodEntryUnit) {
+function newEntryRow(userId: string, mealLogId: string, food: LoggableFood, quantity: number, unit: FoodEntryUnit) {
   return {
+    id: createId(),
     userId,
     mealLogId,
     foodItemId: food.id,
@@ -429,11 +451,13 @@ function newEntryRow(userId: string, mealLogId: string, food: FoodItem, quantity
   };
 }
 
-export type SavedMeal = { mealLogId: string; entryCount: number; duplicate: boolean };
+// `quickEntries` are the new entries of quick-added foods, so the composer can
+// offer to keep those foods (saveQuickFoodCore).
+export type SavedMeal = { mealLogId: string; entryCount: number; duplicate: boolean; quickEntries: QuickEntry[] };
 
 // A meal of the same date and type with the same rows, created within the
 // duplicate window, if one exists.
-async function findDuplicateMeal(tx: Tx, userId: string, values: MealLogValues): Promise<string | null> {
+async function findDuplicateMeal(tx: Tx, userId: string, values: MealLogValues): Promise<{ mealLogId: string; quickEntries: QuickEntry[] } | null> {
   const recent = await tx
     .select({ id: mealLogs.id, createdAt: mealLogs.createdAt, now: sql<Date>`now()`.mapWith((value) => new Date(value)) })
     .from(mealLogs)
@@ -449,8 +473,10 @@ async function findDuplicateMeal(tx: Tx, userId: string, values: MealLogValues):
 
   const entries = await tx
     .select({
+      id: foodEntries.id,
       mealLogId: foodEntries.mealLogId,
       foodItemId: foodEntries.foodItemId,
+      foodName: foodEntries.foodName,
       quantity: foodEntries.quantity,
       unit: foodEntries.unit,
     })
@@ -458,15 +484,26 @@ async function findDuplicateMeal(tx: Tx, userId: string, values: MealLogValues):
     .where(inArray(foodEntries.mealLogId, recent.map((meal) => meal.id)));
 
   const incoming = values.entries.map((row) => ({
-    foodItemId: row.foodItemId ?? "",
+    foodItemId: entryFoodKey({ foodItemId: row.foodItemId, foodName: row.quickFood?.name }),
     quantity: row.quantity as number,
     unit: row.unit,
   }));
   for (const meal of recent) {
-    const existing = entries
-      .filter((entry) => entry.mealLogId === meal.id)
-      .map((entry) => ({ foodItemId: entry.foodItemId ?? "", quantity: entry.quantity, unit: entry.unit as FoodEntryUnit }));
-    if (isDuplicateSubmission({ createdAt: meal.createdAt, entries: existing }, incoming, meal.now)) return meal.id;
+    const ofMeal = entries.filter((entry) => entry.mealLogId === meal.id);
+    const existing = ofMeal
+      .map((entry) => ({ foodItemId: entryFoodKey(entry), quantity: entry.quantity, unit: entry.unit as FoodEntryUnit }));
+    if (isDuplicateSubmission({ createdAt: meal.createdAt, entries: existing }, incoming, meal.now)) {
+      // A retry still gets to keep its quick foods.
+      const unsaved = ofMeal.filter((entry) => entry.foodItemId === null);
+      const quickEntries: QuickEntry[] = [];
+      for (const row of values.entries) {
+        if (!row.quickFood || !row.rowId) continue;
+        const key = entryFoodKey({ foodName: row.quickFood.name });
+        const index = unsaved.findIndex((entry) => entryFoodKey(entry) === key);
+        if (index >= 0) quickEntries.push({ rowId: row.rowId, entryId: unsaved.splice(index, 1)[0].id });
+      }
+      return { mealLogId: meal.id, quickEntries };
+    }
   }
   return null;
 }
@@ -480,35 +517,53 @@ export async function createMealLogCore(
   loggedAt: Date | null = null,
 ): Promise<SavedMeal> {
   const foodIds = values.entries.map((row) => row.foodItemId).filter((id): id is string => Boolean(id));
-  if (foodIds.length !== values.entries.length) throw entryError("Pick a food for every row.");
+  if (values.entries.some((row) => !row.foodItemId && !row.quickFood)) throw entryError("Pick a food for every row.");
 
   return db.transaction(async (tx) => {
     await lockUserMeals(tx, userId);
     const duplicate = await findDuplicateMeal(tx, userId, values);
-    if (duplicate) return { mealLogId: duplicate, entryCount: values.entries.length, duplicate: true };
+    if (duplicate) return { ...duplicate, entryCount: values.entries.length, duplicate: true };
 
     const foods = await loadVisibleFoods(tx, userId, foodIds);
     // Compute every snapshot before writing anything.
-    const rows = values.entries.map((row) => {
-      const food = foods.get(row.foodItemId as string);
-      assertFoodVisible(food, userId);
-      return { food, quantity: row.quantity as number, unit: row.unit };
-    });
+    const mealLogId = createId();
+    const quickEntries: QuickEntry[] = [];
+    const rows = values.entries.map((row) => newRowFor(userId, mealLogId, row, foods, quickEntries));
 
-    const [meal] = await tx
+    await tx
       .insert(mealLogs)
       .values({
+        id: mealLogId,
         userId,
         logDate: values.logDate,
         mealType: values.mealType,
         notes: values.notes,
         notesEnc: sealNotes(await userCipher(userId), MEAL, values.notes),
         loggedAt: loggedAt ?? sql`now()`,
-      })
-      .returning({ id: mealLogs.id });
-    await tx.insert(foodEntries).values(rows.map((row) => newEntryRow(userId, meal.id, row.food, row.quantity, row.unit)));
-    return { mealLogId: meal.id, entryCount: rows.length, duplicate: false };
+      });
+    await tx.insert(foodEntries).values(rows);
+    return { mealLogId, entryCount: rows.length, duplicate: false, quickEntries };
   });
+}
+
+// The entry for a row that isn't saved yet: a catalog food the user may see,
+// or a quick-added one, whose new entry id is noted in `quickEntries`.
+function newRowFor(
+  userId: string,
+  mealLogId: string,
+  row: FoodEntryValues,
+  foods: Map<string, FoodItem>,
+  quickEntries: QuickEntry[],
+) {
+  const quantity = row.quantity as number;
+  if (row.quickFood) {
+    const entry = newEntryRow(userId, mealLogId, quickAsLoggable(row.quickFood), quantity, row.unit);
+    if (row.rowId) quickEntries.push({ rowId: row.rowId, entryId: entry.id });
+    return entry;
+  }
+  const food = row.foodItemId ? foods.get(row.foodItemId) : undefined;
+  assertFoodVisible(food, userId);
+  return newEntryRow(userId, mealLogId, food, quantity, row.unit);
 }
 
 // Edits a meal: date, type, notes and its rows. Rows are matched by entry id.
@@ -546,6 +601,7 @@ export async function updateMealLogCore(
 
     const updates: { id: string; set: Record<string, unknown> }[] = [];
     const inserts: ReturnType<typeof newEntryRow>[] = [];
+    const quickEntries: QuickEntry[] = [];
     const kept = new Set<string>();
 
     for (const row of values.entries) {
@@ -557,9 +613,7 @@ export async function updateMealLogCore(
         const set = changedEntry(current, row, quantity, foods);
         if (set) updates.push({ id: current.id, set });
       } else {
-        const food = row.foodItemId ? foods.get(row.foodItemId) : undefined;
-        assertFoodVisible(food, userId);
-        inserts.push(newEntryRow(userId, mealLogId, food, quantity, row.unit));
+        inserts.push(newRowFor(userId, mealLogId, row, foods, quickEntries));
       }
     }
 
@@ -580,7 +634,7 @@ export async function updateMealLogCore(
     if (removed.length > 0) await tx.delete(foodEntries).where(and(inArray(foodEntries.id, removed), eq(foodEntries.userId, userId)));
     if (inserts.length > 0) await tx.insert(foodEntries).values(inserts);
 
-    return { mealLogId, entryCount: values.entries.length, duplicate: false };
+    return { mealLogId, entryCount: values.entries.length, duplicate: false, quickEntries };
   });
 }
 
@@ -610,11 +664,11 @@ function changedEntry(
   return { quantity, unit: row.unit, ...rescaleRemoved(current, quantity, row.unit) };
 }
 
-// An entry whose food left the catalog can't be recomputed: scale its stored
+// An entry with no catalog food (removed, or quick-added) can't be recomputed: scale its stored
 // snapshot by the quantity ratio. The unit can't change (no serving size).
 function rescaleRemoved(current: FoodEntry, quantity: number, unit: FoodEntryUnit): EntrySnapshot {
   if (unit !== current.unit) {
-    throw entryError(`${current.foodName} was removed from the catalog; only its quantity can change.`);
+    throw entryError(`${current.foodName} isn't in your foods, so only its quantity can change.`);
   }
   const result = rescaleSnapshot(snapshotOf(current), (current.quantityInBase * quantity) / current.quantity);
   if ("ok" in result) throw entryError(`${current.foodName}: ${result.message}`);
@@ -703,6 +757,24 @@ export async function createFoodEntryCore(
       .values(newEntryRow(userId, mealLogId, food, values.quantity, values.unit))
       .returning({ id: foodEntries.id });
     return { entryId: created.id, duplicate: false };
+  });
+}
+
+// Keeps a quick-added food: creates it as one of the user's own foods and
+// links the entry it was logged with, in one transaction. The food may have
+// been renamed in the prompt, so the entry takes its name. The entry's
+// nutrients stay as logged.
+export async function saveQuickFoodCore(userId: string, entryId: string, values: FoodItemValues): Promise<FoodSearchResult> {
+  return db.transaction(async (tx) => {
+    await lockUserMeals(tx, userId);
+    const { entry } = await loadOwnedEntry(tx, userId, entryId);
+    if (entry.foodItemId) throw new HealthValidationError("conflict", "This food is already saved.");
+    const food = await insertCustomFood(tx, userId, values);
+    await tx
+      .update(foodEntries)
+      .set({ foodItemId: food.id, foodName: food.name, brand: food.brand })
+      .where(and(eq(foodEntries.id, entry.id), eq(foodEntries.userId, userId)));
+    return toSearchResult(toFoodResult(food));
   });
 }
 

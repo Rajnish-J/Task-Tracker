@@ -46,12 +46,14 @@ import {
   restoreWaterCore,
   saveBodyMetricCore,
   saveOnboardingCore,
+  saveQuickFoodCore,
   toDeletedActivity,
   updateActivityCore,
   updateFoodEntryCore,
   updateHealthSettingsCore,
   updateMealLogCore,
   updateWaterCore,
+  type SavedMeal,
   type HealthSettingsUpdate,
   type SavedActivity,
   type SavedWater,
@@ -64,6 +66,7 @@ import {
   updateFoodEntrySchema,
   parseFoodForm,
   cuidSchema,
+  foodItemSchema,
   formDataToObject,
   mealLogSchema,
   mealTypeSchema,
@@ -380,7 +383,7 @@ export async function commitFoodImport(formData: FormData): Promise<HealthAction
 // revalidateHealth() refreshes the whole /health layout, which covers the
 // dashboard, every nutrition page and the food catalog's recent foods.
 
-export type SaveMealData = { mealLogId: string; entryCount: number; duplicate: boolean };
+export type SaveMealData = SavedMeal;
 
 async function saveMeal(formData: FormData, mode: "create" | "update"): Promise<HealthActionResult<SaveMealData>> {
   const userId = await getHealthUserId();
@@ -410,6 +413,24 @@ export async function createMeal(formData: FormData): Promise<HealthActionResult
 
 export async function updateMeal(formData: FormData): Promise<HealthActionResult<SaveMealData>> {
   return saveMeal(formData, "update");
+}
+
+// Keeps a quick-added food after its meal was logged: it becomes one of the
+// user's own foods and the entry points at it.
+export async function saveQuickFood(input: { entryId: string; food: unknown }): Promise<HealthActionResult<FoodSearchResult>> {
+  const userId = await getHealthUserId();
+  const entryId = cuidSchema().safeParse(input.entryId);
+  if (!entryId.success) return invalid({}, "That entry no longer exists.", "not_found");
+  const food = foodItemSchema.safeParse(input.food);
+  if (!food.success) return invalid(toFieldErrors(food.error));
+  try {
+    const saved = await saveQuickFoodCore(userId, entryId.data, food.data);
+    revalidateFoods();
+    revalidateHealth();
+    return { ok: true, data: saved };
+  } catch (error) {
+    return fromMutationError(error);
+  }
 }
 
 // "Repeat yesterday" (spec 9 HT-ADD-04). Returns needs_confirm, without

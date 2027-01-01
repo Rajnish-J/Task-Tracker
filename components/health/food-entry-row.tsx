@@ -106,8 +106,8 @@ export function FoodEntryRow({
         <p className="truncate text-xs text-muted-foreground">
           {entryQuantityLabel(entry)}
           {entry.foodItemId === null ? (
-            <span className="ml-1.5 italic" title="This food was removed from the catalog. Its logged nutrition is kept.">
-              · catalog item removed
+            <span className="ml-1.5 italic" title="This food isn't in your foods or the catalog. Its logged nutrition is kept.">
+              · not in your foods
             </span>
           ) : null}
         </p>
