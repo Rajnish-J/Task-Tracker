@@ -106,7 +106,7 @@ test("nothing can be sent while a chat is loading", async ({ page, request }) =>
   const id = await createChat(request, first);
   let release = () => {};
   const held = new Promise<void>((resolve) => (release = resolve));
-  await page.route(`**/api/chat/conversations/${id}`, async (route) => {
+  await page.route(`**/api/chat/conversations/${id}?*`, async (route) => {
     await held;
     await route.continue();
   });
@@ -178,7 +178,7 @@ test("a chat that fails to load can be retried", async ({ page, request }) => {
   const first = unique("seed");
   const id = await createChat(request, first);
   let down = true;
-  await page.route(`**/api/chat/conversations/${id}`, (route) =>
+  await page.route(`**/api/chat/conversations/${id}?*`, (route) =>
     down ? route.fulfill({ status: 500, json: {} }) : route.continue(),
   );
   await page.goto(`/chat/${id}`);
