@@ -2,8 +2,15 @@ import type { JSONSchema7, JSONSchema7Definition } from "@ai-sdk/provider";
 import { jsonSchema, tool, type ToolSet } from "ai";
 
 import type { ApprovalView } from "@/lib/ai/chat-types";
-import { MUTATION_TOOL_NAMES, resolveEnabledTools } from "@/lib/ai/tool-catalog";
-import { CHAT_TOOLS, executeTool } from "@/lib/ai/tools";
+import {
+  MUTATION_TOOL_NAMES,
+  OPEN_TRACKER,
+  resolveEnabledTools,
+  TRACKERS,
+  type Tracker,
+} from "@/lib/ai/tool-catalog";
+import { CHAT_TOOLS, executeTool, TRACKER_TOOLS } from "@/lib/ai/tools";
+import { oneOf, tool as define, type ToolResult } from "@/lib/ai/tools/shared";
 
 // Adapts the hand-written JSON Schema tool definitions in lib/ai/tools.ts into
 // the shape the AI SDK wants, without duplicating 400 lines of schema as zod.
@@ -73,15 +80,39 @@ export type ToolCallRecord = {
   approval?: ApprovalView;
 };
 
-// Answers a call without running it: a delete held back for the user's approval,
-// or something a retry had already done. Null lets the call through.
+// Answers a call without running it: a change held back for the user's approval,
+// one that could not work, or something a retry had already done. Null lets the
+// call through.
 export type Gate = (
   name: string,
   input: unknown,
-) => Promise<{ content: string; approval?: ApprovalView } | null>;
+) => Promise<{ content: string; approval?: ApprovalView; isError?: boolean } | null>;
+
+// The trackers of a reply (CHAT-TRACK-01). Sending every tool on every step
+// costs about three times the tokens, so only the open trackers' tools are sent
+// and the model opens another when it needs one.
+export type TrackerAccess = {
+  // Those the user lets the assistant into. The others have no tools at all.
+  allowed: readonly Tracker[];
+  // Those ready from the start.
+  open: readonly Tracker[];
+  // What the model is told when it opens one, or asks for one not allowed.
+  describe: (tracker: Tracker) => Promise<ToolResult>;
+  timeZone: string | null;
+};
+
+const openTrackerTool = (trackers: readonly Tracker[]) =>
+  define(
+    OPEN_TRACKER,
+    "Get another tracker's tools and ids ready. Call it when the request needs a tracker that is not open yet.",
+    { tracker: oneOf(trackers) },
+    ["tracker"],
+  );
 
 export type ToolRuntime = {
   tools: ToolSet;
+  // The tools to send with the next step.
+  activeTools: () => string[];
   failed: Set<string>;
   calls: Map<string, ToolCallRecord>;
   didMutate: () => boolean;
@@ -97,6 +128,8 @@ export function createToolRuntime(
   // The user's local date.
   today?: string,
   gate?: Gate,
+  // Left out for clients that know only tasks.
+  access?: TrackerAccess,
 ): ToolRuntime {
   // No list means every tool. An empty one means the user turned them all off.
   // Only what is allowed here exists for the reply, so nothing else can run.
@@ -114,7 +147,30 @@ export function createToolRuntime(
     return call;
   }
 
-  const entries = CHAT_TOOLS.filter((def) => !allow || allow.has(def.name)).map(
+  const isOn = ({ name }: { name: string }) => !allow || allow.has(name);
+  const open = new Set<Tracker>(access?.open.filter((tracker) => access.allowed.includes(tracker)));
+  const offered = access
+    ? TRACKERS.map((tracker) => ({ tracker, defs: TRACKER_TOOLS[tracker].filter(isOn) })).filter(
+        ({ defs }) => defs.length > 0,
+      )
+    : [{ tracker: "tasks" as const, defs: CHAT_TOOLS.filter(isOn) }];
+  const defs = offered.flatMap(({ tracker, defs }) =>
+    !access || access.allowed.includes(tracker) ? defs : [],
+  );
+  // One that is not allowed can still be asked for: the user is then asked.
+  const canOpen = access ? offered.map(({ tracker }) => tracker) : [];
+  const opener = canOpen.some((tracker) => !open.has(tracker)) ? [openTrackerTool(canOpen)] : [];
+
+  const openTracker = async (input: unknown): Promise<ToolResult> => {
+    const wanted = (input as { tracker?: unknown } | null)?.tracker;
+    const tracker = canOpen.find((name) => name === wanted);
+    if (!access || !tracker) return { content: "There is no such tracker.", isError: true };
+    const described = await access.describe(tracker);
+    if (!described.isError && access.allowed.includes(tracker)) open.add(tracker);
+    return described;
+  };
+
+  const entries = [...defs, ...opener].map(
     (def) =>
       [
         def.name,
@@ -145,18 +201,22 @@ export function createToolRuntime(
               const held = await gate?.(def.name, input);
               if (held) {
                 // Not a change yet, so it does not set `mutated`.
+                if (held.isError) failed.add(toolCallId);
                 calls.set(toolCallId, {
                   name: def.name,
                   input,
                   durationMs: Date.now() - startedAt,
-                  ok: true,
+                  ok: !held.isError,
                   result: held.content,
                   resultTruncated: false,
                   approval: held.approval,
                 });
                 return held.content;
               }
-              result = await executeTool(def.name, input, uid, today);
+              result =
+                def.name === OPEN_TRACKER
+                  ? await openTracker(input)
+                  : await executeTool(def.name, input, uid, today, access?.timeZone);
             } catch (cause) {
               // executeTool reports failure as { isError } rather than
               // throwing, but a driver-level failure would otherwise leave no
@@ -172,6 +232,7 @@ export function createToolRuntime(
               throw cause;
             }
 
+            if (result.changed) mutated = true;
             if (result.isError) {
               failed.add(toolCallId);
             } else if (MUTATION_TOOL_NAMES.has(def.name)) {
@@ -196,6 +257,12 @@ export function createToolRuntime(
 
   return {
     tools: Object.fromEntries(entries) as ToolSet,
+    activeTools: () => [
+      ...offered.flatMap(({ tracker, defs }) =>
+        !access || open.has(tracker) ? defs.map(({ name }) => name) : [],
+      ),
+      ...opener.map(({ name }) => name),
+    ],
     failed,
     calls,
     didMutate: () => mutated,

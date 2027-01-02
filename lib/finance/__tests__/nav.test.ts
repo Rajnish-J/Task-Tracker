@@ -22,6 +22,7 @@ describe("isFinanceNavItemActive", () => {
     ["/finance/budgets", "budgets"],
     ["/finance/recurring", "recurring"],
     ["/finance/reports", "reports"],
+    ["/finance/chat/c1", "chat"],
     ["/finance/import", "import"],
     ["/finance/settings", "settings"],
     ["/finance/settings/categories", "settings"],

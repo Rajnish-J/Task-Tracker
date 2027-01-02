@@ -8,15 +8,30 @@ import { ChatHero } from "@/components/chat/chat-hero";
 import { ChatLoadError } from "@/components/chat/chat-load-error";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { ConversationList } from "@/components/chat/conversation-list";
+import { INTROS, PAGE_INTRO, PAGE_TEMPLATES, TEMPLATES } from "@/components/chat/templates";
+import { TrackerNotice } from "@/components/chat/tracker-notice";
 import { useChat } from "@/components/chat/use-chat";
 import { HeaderTrailing } from "@/components/header-slots";
 import { Button } from "@/components/ui/button";
-import { useChatPreferences } from "@/hooks/use-chat-preferences";
+import { useChatPreferences, useTrackerStart } from "@/hooks/use-chat-preferences";
+import type { ConsentTracker } from "@/lib/ai/tool-catalog";
 import { cn } from "@/lib/utils";
 
 // The /chat page: message panel (hero when empty | conversation panel),
 // with past conversations in a full-height drawer opened via the top-right button.
-export function ChatPage() {
+//
+// Health and Finance show the same screen inside their own frame
+// (tracker-chat-page.tsx): `tracker` names it, and `header` places the history
+// button, since those frames have no site header.
+export function ChatPage({
+  tracker,
+  header,
+}: {
+  tracker?: ConsentTracker;
+  header?: (history: React.ReactNode) => React.ReactNode;
+} = {}) {
+  const base = tracker ? `/${tracker}/chat` : "/chat";
+  const { asking, decline, starts } = useTrackerStart(tracker ?? "tasks");
   const router = useRouter();
   // Present on /chat/[conversationId]; absent on /chat, which is a new chat.
   const { conversationId } = useParams<{ conversationId?: string }>();
@@ -48,10 +63,10 @@ export function ChatPage() {
       pendingRef.current = chat.chat;
     } else if (pendingRef.current === chat.chat) {
       pendingRef.current = null;
-      router.replace(`/chat/${chat.conversationId}`);
+      router.replace(`${base}/${chat.conversationId}`);
       router.refresh();
     }
-  }, [chat.chat, chat.conversationId, conversationId, router]);
+  }, [base, chat.chat, chat.conversationId, conversationId, router]);
 
   // Model, tool switches, persisted per browser and shared with
   // the floating widget.
@@ -59,8 +74,8 @@ export function ChatPage() {
   const { enabledTools, model } = preferences;
 
   const send = React.useCallback(
-    (text: string) => chat.send(text, { enabledTools, model, conversationId }),
-    [chat, enabledTools, model, conversationId],
+    (text: string) => chat.send(text, { enabledTools, model, conversationId, page: tracker }),
+    [chat, enabledTools, model, conversationId, tracker],
   );
 
   const composerSettings = {
@@ -92,6 +107,17 @@ export function ChatPage() {
       ? chat.loadError
       : null;
 
+  const historyButton = (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Conversation history"
+      onClick={() => setHistoryOpen(true)}
+    >
+      <PanelLeftIcon className="size-4" />
+    </Button>
+  );
+
   return (
     // overflow-hidden here matches every sibling page (dashboard-shell,
     // settings-view, project-board-view, …): a flex item's default
@@ -105,17 +131,8 @@ export function ChatPage() {
     // ends up absorbing the growth, exactly as intended.
     // On phones the composer sits above the floating dock (the hero's own
     // scroll region already leaves room for it).
-    <div className={cn("flex h-full min-w-0 flex-1 flex-col overflow-hidden", !showHero && "max-md:pb-(--dock-clearance)")}>
-      <HeaderTrailing>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Conversation history"
-          onClick={() => setHistoryOpen(true)}
-        >
-          <PanelLeftIcon className="size-4" />
-        </Button>
-      </HeaderTrailing>
+    <div className={cn("flex h-full min-w-0 flex-1 flex-col overflow-hidden", !showHero && !tracker && "max-md:pb-(--dock-clearance)")}>
+      {header ? header(historyButton) : <HeaderTrailing>{historyButton}</HeaderTrailing>}
       <ConversationList
         activeId={chat.conversationId}
         refreshKey={chat.listVersion}
@@ -123,11 +140,11 @@ export function ChatPage() {
         // of truth and the effect above does the loading.
         onSelect={(id) => {
           setHistoryOpen(false);
-          router.push(`/chat/${id}`);
+          router.push(`${base}/${id}`);
         }}
         onNew={() => {
           setHistoryOpen(false);
-          router.push("/chat");
+          router.push(base);
         }}
         open={historyOpen}
         onOpenChange={setHistoryOpen}
@@ -136,11 +153,19 @@ export function ChatPage() {
         <ChatLoadError
           kind={loadError}
           onRetry={() => void loadConversation(conversationId)}
-          onNewChat={() => router.push("/chat")}
-          onAllChats={() => router.push("/chats")}
+          onNewChat={() => router.push(base)}
+          // The list page is in Tasks; here the drawer shows the same chats.
+          onAllChats={() => (tracker ? setHistoryOpen(true) : router.push("/chats"))}
         />
       ) : showHero ? (
-        <ChatHero onSubmit={send} {...composerSettings} />
+        <ChatHero
+          onSubmit={send}
+          intro={tracker ? INTROS[starts] : PAGE_INTRO}
+          templates={tracker ? TEMPLATES[starts] : PAGE_TEMPLATES}
+          notice={asking ? <TrackerNotice tracker={asking} onDecline={decline} /> : undefined}
+          nested={Boolean(tracker)}
+          {...composerSettings}
+        />
       ) : (
         <ChatPanel
           // Another chat's messages never show under this address.
@@ -150,7 +175,7 @@ export function ChatPage() {
           error={elsewhere ? null : chat.error}
           onSend={send}
           onStop={chat.stop}
-          onAgain={() => chat.again({ enabledTools, model, conversationId })}
+          onAgain={() => chat.again({ enabledTools, model, conversationId, page: tracker })}
           onDecide={chat.decide}
           onRetry={chat.canRetry ? () => void chat.retry() : undefined}
           {...composerSettings}

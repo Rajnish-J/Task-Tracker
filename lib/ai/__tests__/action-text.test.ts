@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { actionState, describeAction } from "@/lib/ai/action-text";
+import { EVERY_TOOL_NAME, OPEN_TRACKER } from "@/lib/ai/tool-catalog";
 
 type Call = Parameters<typeof describeAction>[0];
 
@@ -52,16 +53,24 @@ describe("actions in plain words", () => {
   });
 
   it("never shows a tool name or an id", () => {
-    const names = ["list_workspace", "find_tasks", "get_project_board", "get_task", "save_section", "delete_section", "save_project",
-      "delete_project", "save_column", "delete_column", "save_task", "delete_task", "add_checklist_items", "update_checklist_items",
-      "delete_checklist_item", "something_new"];
-    const ids = { projectId: "id-1", taskId: "id-2", sectionId: "id-3", columnId: "id-4", itemId: "id-5" };
+    const names = [...EVERY_TOOL_NAME, OPEN_TRACKER, "something_new"];
+    const ids = { projectId: "id-1", taskId: "id-2", sectionId: "id-3", columnId: "id-4", itemId: "id-5", waterId: "id-6", activityId: "id-7", entryId: "id-8" };
     for (const name of names) {
       for (const state of ["ok", "running", "error"] as const) {
         const { text } = describeAction(call(name, ids, state === "error" ? "Task id-2 not found" : { ok: true }, state));
         expect(text).not.toMatch(/id-\d|_|undefined/);
       }
     }
+  });
+
+  it("says what was logged, and when a tracker needs permission", () => {
+    expect(describeAction(call("save_water", { amountMl: 250 }))).toEqual({ text: "Logged 250 ml of water", path: "/health/water" });
+    expect(describeAction(call("log_meal", { mealType: "lunch" })).text).toBe("Logged lunch");
+    expect(describeAction(call("find_transactions", {}, '{"total":1,"tr')).text).toBe("Found 1 transaction");
+    expect(describeAction(call("open_tracker", { tracker: "finance" }, "FINANCE TRACKER")).text).toBe("Opened Finance");
+    expect(describeAction(call("open_tracker", { tracker: "finance" }, { notAllowed: "finance" })).text).toBe(
+      "Needs your permission for Finance",
+    );
   });
 
   it("puts every state into words", () => {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { resolveDisabledTools } from "@/lib/ai/tool-catalog";
+import { CONSENT_TRACKERS, resolveDisabledTools, type ConsentTracker } from "@/lib/ai/tool-catalog";
 import { DEFAULT_MODEL_ID, isKnownModelId } from "@/lib/ai/model-catalog";
 import { FONT_OPTIONS } from "@/lib/fonts";
 
@@ -39,7 +39,8 @@ export type Preferences = {
   font: string;
   weekStartsOn: 0 | 1;
   taskDefaults: { priority: string; tagId: string | null };
-  chat: { model: string; disabledTools: string[] };
+  // `trackers`: those whose data the user lets the assistant send to the AI.
+  chat: { model: string; disabledTools: string[]; trackers: ConsentTracker[] };
   reminders: ReminderSettings;
 };
 
@@ -48,7 +49,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   font: "ubuntu",
   weekStartsOn: 1,
   taskDefaults: { priority: "MEDIUM", tagId: null },
-  chat: { model: DEFAULT_MODEL_ID, disabledTools: [] },
+  chat: { model: DEFAULT_MODEL_ID, disabledTools: [], trackers: [] },
   reminders: DEFAULT_REMINDERS,
 };
 
@@ -69,6 +70,7 @@ export const preferencesPatchSchema = z
       .object({
         model: z.string().refine(isKnownModelId, "Unknown model."),
         disabledTools: z.array(z.string()).max(200),
+        trackers: z.array(z.enum(CONSENT_TRACKERS)).max(CONSENT_TRACKERS.length),
         // Still accepted from installed apps, and ignored.
         autoSelect: z.boolean(),
       })
@@ -108,6 +110,10 @@ export function resolvePreferences(data: unknown): Preferences {
   if (typeof chat.model === "string" && isKnownModelId(chat.model)) result.chat.model = chat.model;
   if (Array.isArray(chat.disabledTools)) {
     result.chat.disabledTools = cleanTools(chat.disabledTools.filter((name): name is string => typeof name === "string"));
+  }
+  if (Array.isArray(chat.trackers)) {
+    const allowed = chat.trackers;
+    result.chat.trackers = CONSENT_TRACKERS.filter((tracker) => allowed.includes(tracker));
   }
   const reminders = (stored.reminders ?? {}) as Record<string, unknown>;
   for (const key of Object.keys(reminderShapes) as (keyof ReminderSettings)[]) {

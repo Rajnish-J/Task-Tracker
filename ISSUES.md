@@ -758,6 +758,15 @@ Spec document: [`spec/chat/spec 5 - chat-interface.md`](spec/chat/spec%205%20-%2
 | [#452](https://github.com/Rajnish-J/Task-Tracker/issues/452) | CHAT-UI-06 · Use the shared ScrollArea | P1 | ✅ Closed |
 | [#453](https://github.com/Rajnish-J/Task-Tracker/issues/453) | CHAT-UI-07 · Copy and Retry on replies | P1 | ✅ Closed |
 
+### Chat Spec 10 · Health and Finance in the chat · no issue yet
+
+Spec document: [`spec/chat/spec 10 - health-and-finance.md`](spec/chat/spec%2010%20-%20health-and-finance.md) · Branch: `feat/chat-trackers` · Not merged.
+
+- [ ] Apply migration `0023_chat_approval_args.sql` (`npm run db:chat-approval-args`) to production **before** releasing the code.
+- [ ] Run the browser tests and `npm run chat:eval`.
+- [ ] Check by hand at desktop and phone widths.
+- [ ] Android: health and finance chat screens.
+
 ## Android App
 
 **Labels.** Every spec issue and sub-issue gets `android-app`, plus `priority: P0` (needed for v1) or `priority: P1` (can follow). The wayfinder map and its tickets carry only `wayfinder:*` labels. Posted 2026-12-17: map #229, specs #252–#266, sub-issues #267–#368 (nothing was built yet, so none are closed). Ids such as `AND-API-01` will be the start of each sub-issue's title.

@@ -1,15 +1,17 @@
 "use client";
 
 import * as React from "react";
-import { Trash2 } from "lucide-react";
+import { PencilLine, Trash2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import type { ApprovalView } from "@/lib/ai/chat-types";
 import { approvalOutcome, isOpen } from "@/lib/ai/client/messages";
+import { cn } from "@/lib/utils";
 
 export type Decide = (approval: ApprovalView, decision: "approve" | "cancel") => Promise<void>;
 
-// A delete waiting for the user (CHAT-SAFE-02): what goes, and two buttons.
+// A change waiting for the user (CHAT-SAFE-02): what it does, and two buttons.
+// Only a delete is red.
 export function ApprovalCard({
   approval,
   disabled,
@@ -36,21 +38,39 @@ export function ApprovalCard({
     await onDecide(approval, decision).finally(() => setBusy(false));
   };
 
+  const { action } = approval;
+  const Icon = action ? PencilLine : Trash2;
+
   return (
     <div
       role="group"
       aria-label={approval.title}
-      className="mx-1.5 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm"
+      className={cn(
+        "mx-1.5 rounded-lg border p-3 text-sm",
+        action ? "border-primary/40 bg-primary/5" : "border-destructive/40 bg-destructive/5",
+      )}
     >
       <p className="flex items-start gap-2 font-medium break-words">
-        <Trash2 aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
+        <Icon
+          aria-hidden
+          className={cn("mt-0.5 size-4 shrink-0", action ? "text-primary" : "text-destructive")}
+        />
         <span className="min-w-0">{approval.title}?</span>
       </p>
-      {approval.detail ? <p className="pt-1 pl-6 text-xs text-muted-foreground">{approval.detail}</p> : null}
+      {approval.detail ? (
+        <p className="pt-1 pl-6 text-xs break-words whitespace-pre-line text-muted-foreground">
+          {approval.detail}
+        </p>
+      ) : null}
       {open ? (
         <div className="flex flex-wrap gap-2 pt-2 pl-6">
-          <Button size="sm" variant="destructive" disabled={disabled || busy} onClick={() => decide("approve")}>
-            Delete
+          <Button
+            size="sm"
+            variant={action ? "default" : "destructive"}
+            disabled={disabled || busy}
+            onClick={() => decide("approve")}
+          >
+            {action ?? "Delete"}
           </Button>
           <Button size="sm" variant="outline" disabled={disabled || busy} onClick={() => decide("cancel")}>
             Cancel

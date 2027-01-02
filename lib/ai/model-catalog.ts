@@ -43,7 +43,7 @@ export type ChatModelMeta = {
 
 // Google's free-tier terms, and every request carries a workspace snapshot.
 const GEMINI_FREE_NOTICE =
-  "Free tier: Google may use your messages and workspace data to improve its products. Avoid it for sensitive content.";
+  "Free tier: Google may use your messages and the tracker data sent with them to improve its products. Avoid it for sensitive content.";
 
 export const DEFAULT_MODEL_ID = "openai/gpt-oss-120b";
 

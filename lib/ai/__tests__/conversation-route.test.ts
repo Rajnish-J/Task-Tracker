@@ -7,9 +7,10 @@ const state = vi.hoisted(() => ({
   owned: true,
   rows: [] as unknown[],
   turns: [] as unknown[],
+  approvals: [] as unknown[],
 }));
 
-vi.mock("@/lib/ai/approvals", () => ({ listApprovals: async () => [] }));
+vi.mock("@/lib/ai/approvals", () => ({ listApprovals: async () => state.approvals }));
 vi.mock("@/lib/ai/turn-store", () => ({
   expireStaleTurns: async () => {},
   listTurns: async () => state.turns,
@@ -35,8 +36,8 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
-const load = () =>
-  GET(new Request("http://x/api/chat/conversations/c1"), {
+const load = (query = "") =>
+  GET(new Request(`http://x/api/chat/conversations/c1${query}`), {
     params: Promise.resolve({ conversationId: "c1" }),
   });
 
@@ -58,6 +59,7 @@ beforeEach(() => {
   state.owned = true;
   state.rows = [];
   state.turns = [];
+  state.approvals = [];
 });
 
 describe("GET /api/chat/conversations/[id]", () => {
@@ -74,6 +76,19 @@ describe("GET /api/chat/conversations/[id]", () => {
       { type: "tool", id: "a" },
       { type: "text", text: "Done." },
     ]);
+  });
+
+  it("gives cards that are not deletes only to a client that can show them", async () => {
+    state.approvals = [{ id: "a1", title: "Add expense", action: "Add" }, { id: "a2", title: "Delete budget" }];
+    const held = (id: string, _approval: string) => ({ ...result(id, "text", "Waiting"), _approval });
+    state.rows = [
+      row("m1", "assistant", [call("a", "add_transactions"), call("b", "delete_finance_item")]),
+      row("m2", "tool", [held("a", "a1"), held("b", "a2")]),
+    ];
+    const cards = async (query?: string) =>
+      (await (await load(query)).json()).messages[0].toolCalls.map((c: { approval?: { id: string } }) => c.approval?.id ?? null);
+    expect(await cards()).toEqual([null, "a2"]);
+    expect(await cards("?cards=all")).toEqual(["a1", "a2"]);
   });
 
   it("names the reply still being written", async () => {

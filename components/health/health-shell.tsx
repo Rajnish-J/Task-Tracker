@@ -1,3 +1,4 @@
+import { ChatWidget } from "@/components/chat/chat-widget";
 import { GlowBackdrop } from "@/components/glow-backdrop";
 import { HealthBottomNav } from "@/components/health/health-bottom-nav";
 import { HealthRail } from "@/components/health/health-rail";
@@ -7,8 +8,8 @@ import { SidebarProvider } from "@/components/ui/sidebar";
 
 // The health module's frame: floating rail (md+), a full-width floating
 // content card (md+) and the floating dock on phones. Independent of the task
-// tracker shell (no AppSidebar, SpaceProvider or chat widget), but it shares
-// the task tracker's SidebarProvider, so the rail opens and closes the same
+// tracker shell (no AppSidebar or SpaceProvider), but it shares the chat
+// widget and the task tracker's SidebarProvider, so the rail opens and closes the same
 // way: the header toggle, Ctrl/⌘+B, and the same remembered state.
 export function HealthShell({
   user,
@@ -45,6 +46,7 @@ export function HealthShell({
           </ScrollArea>
         </div>
         <HealthBottomNav />
+        <ChatWidget />
       </SidebarProvider>
     </HealthShellProvider>
   );

@@ -27,6 +27,9 @@ const SAVE_DELAY_MS = 400;
 type PreferencesContextValue = {
   preferences: Preferences;
   setPreferences: (patch: PreferencesPatch) => void;
+  // Saves now, for a choice the server must know before the next request.
+  // False when it could not be saved.
+  savePreferences: (patch: PreferencesPatch) => Promise<boolean>;
 };
 
 const PreferencesContext = React.createContext<PreferencesContextValue | null>(null);
@@ -55,11 +58,12 @@ export function PreferencesProvider({
     timer.current = null;
     const patch = pending.current;
     pending.current = {};
-    if (Object.keys(patch).length === 0) return;
+    if (Object.keys(patch).length === 0) return true;
     try {
       const result = await updatePreferences(patch);
       if (!result.ok) throw new Error(result.message);
       confirmed.current = applyPatch(confirmed.current, patch);
+      return true;
     } catch {
       // Back to what the account has, including the cached theme and font.
       const back = applyPatch(confirmed.current, pending.current);
@@ -67,6 +71,7 @@ export function PreferencesProvider({
       setTheme(back.theme, { sync: false });
       setFont(back.font as AppFont, { sync: false });
       toast.error("Couldn't save your settings. Check your connection and try again.");
+      return false;
     }
   }, [setFont, setTheme]);
 
@@ -76,6 +81,15 @@ export function PreferencesProvider({
       pending.current = mergePatches(pending.current, patch);
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => void flush(), SAVE_DELAY_MS);
+    },
+    [flush],
+  );
+
+  const savePreferences = React.useCallback(
+    (patch: PreferencesPatch) => {
+      setPreferencesState((now) => applyPatch(now, patch));
+      pending.current = mergePatches(pending.current, patch);
+      return flush();
     },
     [flush],
   );
@@ -114,7 +128,10 @@ export function PreferencesProvider({
     };
   }, [flush]);
 
-  const value = React.useMemo(() => ({ preferences, setPreferences }), [preferences, setPreferences]);
+  const value = React.useMemo(
+    () => ({ preferences, setPreferences, savePreferences }),
+    [preferences, setPreferences, savePreferences],
+  );
   return <PreferencesContext.Provider value={value}>{children}</PreferencesContext.Provider>;
 }
 
@@ -123,6 +140,7 @@ export function PreferencesProvider({
 const FALLBACK: PreferencesContextValue = {
   preferences: DEFAULT_PREFERENCES,
   setPreferences: () => {},
+  savePreferences: async () => false,
 };
 
 export function usePreferences(): PreferencesContextValue {

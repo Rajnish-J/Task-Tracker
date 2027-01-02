@@ -43,8 +43,12 @@ export async function GET(req: Request, context: RouteContext) {
 
   await expireStaleTurns(conversationId);
   const turns = new Map((await listTurns(conversationId)).map((turn) => [turn.id, turn]));
+  // Older apps label every card "Delete", so they are not given the others.
+  const everyCard = new URL(req.url).searchParams.get("cards") === "all";
   const approvals = new Map(
-    (await listApprovals(session.user.id, conversationId)).map((a) => [a.id, a]),
+    (await listApprovals(session.user.id, conversationId))
+      .filter((approval) => everyCard || !approval.action)
+      .map((approval) => [approval.id, approval]),
   );
   const stored = await db
     .select({
