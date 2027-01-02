@@ -3,7 +3,13 @@
 import type { SseEvent } from "@/lib/ai/client/sse";
 import type { ApprovalView, ChatMessageView, ToolCallView } from "@/lib/ai/chat-types";
 import { modelMetaFor } from "@/lib/ai/model-catalog";
-import { ALL_TOOL_NAMES, MUTATION_TOOL_NAMES } from "@/lib/ai/tool-catalog";
+import {
+  ALL_TOOL_NAMES,
+  CONSENT_TRACKERS,
+  MUTATION_TOOL_NAMES,
+  OPEN_TRACKER,
+  type ConsentTracker,
+} from "@/lib/ai/tool-catalog";
 import type { Preferences } from "@/lib/preferences";
 
 // Unique per message, so the server can tell a repeat from a new one.
@@ -173,7 +179,7 @@ export const countChanges = (message: ChatMessageView | undefined) =>
     (call) =>
       call.state === "ok" &&
       MUTATION_TOOL_NAMES.has(call.name) &&
-      // A held delete has changed nothing until it is approved.
+      // A held change has changed nothing until it is approved.
       (!call.approval || call.approval.status === "approved"),
   ).length ?? 0;
 
@@ -181,7 +187,41 @@ export const countChanges = (message: ChatMessageView | undefined) =>
 export const isOpen = (approval: ApprovalView, now = Date.now()) =>
   approval.status === "pending" && !(Date.parse(approval.expiresAt) <= now);
 
+// The verbs of the changes that wait for the user, once they are done.
+export const PAST_TENSE: Record<string, string> = {
+  Add: "Added",
+  Update: "Updated",
+  Move: "Moved",
+  Set: "Set",
+  Post: "Posted",
+  Skip: "Skipped",
+  Pause: "Paused",
+  Resume: "Resumed",
+  Match: "Matched",
+  Delete: "Deleted",
+};
+
+// The tracker this action asked for and the user has not allowed yet.
+export function trackerAsked({
+  name,
+  result,
+}: Pick<ToolCallView, "name" | "result">): ConsentTracker | undefined {
+  if (name !== OPEN_TRACKER || !result?.startsWith("{")) return undefined;
+  try {
+    const { notAllowed } = JSON.parse(result) as { notAllowed?: string };
+    return CONSENT_TRACKERS.find((tracker) => tracker === notAllowed);
+  } catch {
+    return undefined;
+  }
+}
+
 export function approvalOutcome(approval: ApprovalView) {
+  if (approval.action) {
+    if (approval.status === "approved") return PAST_TENSE[approval.action] ?? "Done";
+    if (approval.status === "cancelled") return "Cancelled — nothing was changed";
+    if (approval.status === "failed") return "Could not be done";
+    return "Expired — ask again";
+  }
   if (approval.status === "approved") return "Deleted";
   if (approval.status === "cancelled") return "Cancelled — nothing was deleted";
   if (approval.status === "failed") return "Could not be deleted";

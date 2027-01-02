@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { executeTool } from "@/lib/ai/tools";
 import { updateTaskCore } from "@/lib/db/mutations";
 
+vi.mock("@/lib/auth", () => ({ auth: {} }));
 vi.mock("@/lib/db", () => ({
   db: {
     query: {

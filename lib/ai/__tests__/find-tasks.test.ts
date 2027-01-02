@@ -9,6 +9,7 @@ const task = (id: string, title: string, due: string | null) => ({
   dueDate: due ? new Date(`${due}T00:00:00.000Z`) : null,
 });
 
+vi.mock("@/lib/auth", () => ({ auth: {} }));
 vi.mock("@/lib/db", () => ({
   db: {
     query: {

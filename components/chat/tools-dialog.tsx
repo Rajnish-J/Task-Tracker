@@ -3,16 +3,23 @@
 import * as React from "react";
 import {
   BookOpen,
+  ChartPie,
   ChevronRight,
   Columns3,
   FolderKanban,
   FolderTree,
+  HeartPulse,
   ListChecks,
+  ReceiptIndianRupee,
   SquareCheckBig,
+  Target,
+  Utensils,
+  Wallet,
   Wrench,
   type LucideIcon,
 } from "lucide-react";
 
+import { TrackerNotice } from "@/components/chat/tracker-notice";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,7 +32,17 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog";
 import { Switch } from "@/components/ui/switch";
-import { CATEGORY_ICONS, ALL_TOOL_NAMES, TOOL_CATALOG, type ToolMeta } from "@/lib/ai/tool-catalog";
+import { useTrackerConsent } from "@/hooks/use-chat-preferences";
+import {
+  CATEGORY_ICONS,
+  CONSENT_TRACKERS,
+  TRACKER_CATALOGS,
+  TRACKER_LABELS,
+  TRACKER_TOOL_NAMES,
+  TRACKERS,
+  type ToolMeta,
+  type Tracker,
+} from "@/lib/ai/tool-catalog";
 import { cn } from "@/lib/utils";
 
 const ICONS: Record<string, LucideIcon> = {
@@ -35,9 +52,13 @@ const ICONS: Record<string, LucideIcon> = {
   Columns3,
   ListChecks,
   SquareCheckBig,
+  HeartPulse,
+  Utensils,
+  Target,
+  ChartPie,
+  ReceiptIndianRupee,
+  Wallet,
 };
-
-const TOTAL_TOOLS = ALL_TOOL_NAMES.length;
 
 type ToolsDialogProps = {
   disabledTools: Set<string>;
@@ -47,23 +68,65 @@ type ToolsDialogProps = {
   onOpenChange?: (open: boolean) => void;
 };
 
-function SectionHeader({
-  title,
-  count,
-  detail,
-}: {
-  title: string;
-  count: number;
-  detail?: string;
-}) {
+// One tracker's tools. The switch of Health and Finance is the user's
+// permission to send that data to the AI at all; the switches below it choose
+// what the assistant may do with it.
+function TrackerSection({
+  tracker,
+  disabledTools,
+  onToggleTool,
+  onToggleTools,
+}: { tracker: Tracker } & Pick<ToolsDialogProps, "disabledTools" | "onToggleTool" | "onToggleTools">) {
+  const { trackers, setAllowed } = useTrackerConsent();
+  const [asking, setAsking] = React.useState(false);
+  const needsConsent = CONSENT_TRACKERS.find((name) => name === tracker);
+  const allowed = !needsConsent || trackers.includes(needsConsent);
+  const names = TRACKER_TOOL_NAMES[tracker];
+  const enabledCount = names.filter((name) => !disabledTools.has(name)).length;
+  const label = TRACKER_LABELS[tracker];
+
   return (
-    <div className="flex items-baseline gap-2 px-1 pb-2">
-      <span className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
-        {title}
-      </span>
-      <span className="text-xs font-semibold tabular-nums">{count}</span>
-      {detail ? <span className="text-xs text-muted-foreground">{detail}</span> : null}
-    </div>
+    <section aria-label={label} className="pb-3">
+      <div className="flex items-center gap-2 border-b px-1.5 pb-2">
+        <h3 className="text-sm font-semibold">{label}</h3>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {allowed ? `${enabledCount} of ${names.length} on` : "Not allowed"}
+        </span>
+        <Switch
+          className="ml-auto"
+          checked={needsConsent ? allowed : enabledCount === names.length}
+          onCheckedChange={(checked) => {
+            if (!needsConsent) onToggleTools(names, checked);
+            else if (checked) setAsking(true);
+            else void setAllowed(needsConsent, false);
+          }}
+          aria-label={needsConsent ? `Let the assistant use ${label}` : `Toggle all ${label} tools`}
+        />
+      </div>
+      {needsConsent && !allowed ? (
+        asking ? (
+          <TrackerNotice
+            className="mt-2"
+            tracker={needsConsent}
+            onAllowed={() => setAsking(false)}
+            onDecline={() => setAsking(false)}
+          />
+        ) : null
+      ) : (
+        <div className="space-y-0.5 pt-1">
+          {TRACKER_CATALOGS[tracker].map((group) => (
+            <CategoryRow
+              key={group.category}
+              category={group.category}
+              tools={group.tools}
+              disabledTools={disabledTools}
+              onToggleTool={onToggleTool}
+              onToggleTools={onToggleTools}
+            />
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -102,7 +165,7 @@ function CategoryRow({
             )}
           />
           <Icon className="size-4 shrink-0 text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{category}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{category.replace(/^(Health|Finance): (.)/, (_, _tracker, first: string) => first.toUpperCase())}</span>
           <span
             className={cn(
               "shrink-0 text-xs tabular-nums",
@@ -149,7 +212,10 @@ export function ToolsDialog({
   open,
   onOpenChange,
 }: ToolsDialogProps) {
-  const enabledCount = ALL_TOOL_NAMES.filter((name) => !disabledTools.has(name)).length;
+  const { trackers } = useTrackerConsent();
+  const enabledCount = TRACKERS.filter((tracker) => tracker === "tasks" || trackers.includes(tracker))
+    .flatMap((tracker) => TRACKER_TOOL_NAMES[tracker])
+    .filter((name) => !disabledTools.has(name)).length;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -172,27 +238,22 @@ export function ToolsDialog({
         <DialogHeader className="sr-only">
           <DialogTitle>Tools</DialogTitle>
           <DialogDescription>
-            Choose which tools the assistant may call on your boards.
+            Choose which trackers the assistant may use, and what it may do in each.
           </DialogDescription>
         </DialogHeader>
 
         <ScrollArea viewportClassName="max-h-[70svh]">
-          <section>
-            <SectionHeader title="Tools" count={enabledCount} detail={`of ${TOTAL_TOOLS} enabled`} />
-
-            <div className="mt-1 space-y-0.5 border-t pt-2">
-              {TOOL_CATALOG.map((group) => (
-                <CategoryRow
-                  key={group.category}
-                  category={group.category}
-                  tools={group.tools}
-                  disabledTools={disabledTools}
-                  onToggleTool={onToggleTool}
-                  onToggleTools={onToggleTools}
-                />
-              ))}
-            </div>
-          </section>
+          <div className="pr-8">
+            {TRACKERS.map((tracker) => (
+              <TrackerSection
+                key={tracker}
+                tracker={tracker}
+                disabledTools={disabledTools}
+                onToggleTool={onToggleTool}
+                onToggleTools={onToggleTools}
+              />
+            ))}
+          </div>
         </ScrollArea>
       </DialogContent>
     </Dialog>

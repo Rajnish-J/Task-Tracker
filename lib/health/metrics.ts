@@ -9,6 +9,7 @@ import {
   Gauge,
   GlassWater,
   Leaf,
+  MessageCircle,
   Pill,
   Scale,
   Settings,
@@ -302,7 +303,7 @@ export const HEALTH_TAB_GROUPS: Record<
 // Navigation (rail + mobile bottom bar)
 // ---------------------------------------------------------------------------
 
-export type HealthNavKey = "dashboard" | "nutrition" | "water" | "activity" | "weight" | "settings";
+export type HealthNavKey = "dashboard" | "nutrition" | "water" | "activity" | "weight" | "chat" | "settings";
 
 export type HealthNavItem = {
   key: HealthNavKey;
@@ -357,6 +358,14 @@ export const HEALTH_NAV_ITEMS: readonly HealthNavItem[] = [
     accent: "rose",
     icon: Scale,
     routes: [HEALTH_METRICS.weight.href],
+  },
+  {
+    key: "chat",
+    label: "Chat",
+    href: "/health/chat",
+    accent: "indigo",
+    icon: MessageCircle,
+    routes: ["/health/chat"],
   },
   {
     key: "settings",

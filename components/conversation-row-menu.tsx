@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import { MoreHorizontal } from "lucide-react";
 import { toast } from "sonner";
 
@@ -22,6 +22,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { chatPathOf } from "@/lib/ai/tool-catalog";
 
 type ConversationRowMenuProps = {
   conversation: { id: string; title: string };
@@ -46,6 +47,7 @@ export function ConversationRowMenu({
   onDeleted,
 }: ConversationRowMenuProps) {
   const router = useRouter();
+  const pathname = usePathname();
   const params = useParams<{ conversationId?: string }>();
   const [renameOpen, setRenameOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
@@ -90,7 +92,7 @@ export function ConversationRowMenu({
       setDeleteOpen(false);
       onDeleted?.();
       // Leave the conversation if it is the one currently open.
-      if (params?.conversationId === conversation.id) router.push("/chat");
+      if (params?.conversationId === conversation.id) router.push(chatPathOf(pathname));
       router.refresh();
       toast.success("Chat deleted.");
     } catch {

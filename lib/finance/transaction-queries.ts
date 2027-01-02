@@ -11,6 +11,7 @@ import { toMinor } from "@/lib/finance/money";
 import { userCipher } from "@/lib/security/cipher";
 import type { FieldCipher } from "@/lib/security/cipher";
 import { monthBounds, type MonthKey } from "@/lib/finance/month";
+import { occurredTimeOf } from "@/lib/finance/transaction-time";
 import type { RecentCombo } from "@/lib/finance/transaction-form";
 import {
   encodeCursor,
@@ -150,6 +151,8 @@ export type TransactionRow = {
   // Signed for adjustments, > 0 otherwise.
   amountMinor: number;
   occurredOn: string;
+  // "HH:mm", or null when no time was recorded.
+  occurredTime: string | null;
   description: string | null;
   accountId: string;
   accountName: string;
@@ -174,6 +177,7 @@ const ROW_FIELDS = {
     amountMinor: t.amountMinor,
     amountMinorEnc: t.amountMinorEnc,
     occurredOn: t.occurredOn,
+    occurredAt: t.occurredAt,
     description: t.description,
     descriptionEnc: t.descriptionEnc,
     accountId: t.accountId,
@@ -199,6 +203,7 @@ type RawRow = {
   amountMinor: string | number | bigint;
   amountMinorEnc: string | null;
   occurredOn: string;
+  occurredAt: Date | null;
   description: string | null;
   descriptionEnc: string | null;
   accountId: string;
@@ -222,6 +227,7 @@ function toTransactionRow(row: RawRow, cipher: FieldCipher): TransactionRow {
     kind: row.kind as TransactionKind,
     amountMinor: txnAmount(cipher, row.amountMinorEnc, row.amountMinor),
     occurredOn: row.occurredOn,
+    occurredTime: occurredTimeOf(row.occurredAt),
     description: openDescription(cipher, row.descriptionEnc, row.description),
     accountId: row.accountId,
     accountName: openAccountName(cipher, row.accountNameEnc, row.accountName),

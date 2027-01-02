@@ -35,6 +35,7 @@ import { formatDayMonth } from "@/lib/finance/month";
 import { minorToInput } from "@/lib/finance/transaction-form";
 import { groupByDay, type DayGroup } from "@/lib/finance/transaction-filters";
 import type { TransactionRow } from "@/lib/finance/transaction-queries";
+import { formatTimeValue } from "@/lib/time-of-day";
 import { cn } from "@/lib/utils";
 
 const column = createColumnHelper<TransactionRow>();
@@ -202,7 +203,18 @@ export function TransactionsTable({
               ),
             }),
           ]),
-      column.accessor("occurredOn", { id: "date", header: "Date", cell: (info) => formatDayMonth(info.getValue()) }),
+      column.accessor("occurredOn", {
+        id: "date",
+        header: "Date",
+        cell: ({ row }) => (
+          <span className="flex flex-col whitespace-nowrap">
+            {formatDayMonth(row.original.occurredOn)}
+            {row.original.occurredTime ? (
+              <span className="text-xs text-muted-foreground tabular-nums">{formatTimeValue(row.original.occurredTime)}</span>
+            ) : null}
+          </span>
+        ),
+      }),
       column.display({
         id: "description",
         header: "Description",
@@ -378,6 +390,7 @@ export function TransactionsTable({
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className="truncate text-sm font-medium">{rowLabel(row)}</span>
                     <span className="truncate text-xs text-muted-foreground">
+                      {row.occurredTime ? `${formatTimeValue(row.occurredTime)} · ` : null}
                       {categoryLine(row)} · {accountLine(row)}
                     </span>
                     <RowBadges row={row} />

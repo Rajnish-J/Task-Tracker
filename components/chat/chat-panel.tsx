@@ -12,6 +12,8 @@ import {
 } from "@/components/chat/chat-composer";
 import { Markdown } from "@/components/chat/markdown";
 import { TaskCards } from "@/components/chat/task-cards";
+import { TrackerNotice } from "@/components/chat/tracker-notice";
+import { TransactionCards } from "@/components/chat/transaction-cards";
 import { ToolCallRow } from "@/components/chat/tool-call-row";
 import type { ChatMessageView, ToolCallView } from "@/components/chat/types";
 import { Button } from "@/components/ui/button";
@@ -23,9 +25,12 @@ import {
   busyText,
   replyPieces,
   secondsLeft,
+  trackerAsked,
   wasCutShort,
 } from "@/lib/ai/client/messages";
 import { foundTasks } from "@/lib/ai/found-tasks";
+import { foundTransactions } from "@/lib/ai/found-transactions";
+import { TRACKER_LABELS } from "@/lib/ai/tool-catalog";
 import { cn } from "@/lib/utils";
 
 // How close to the bottom the user must be for the view to keep following a
@@ -34,7 +39,36 @@ const SNAP_TO_BOTTOM_PX = 80;
 
 function Found({ call }: { call: ToolCallView }) {
   const found = React.useMemo(() => foundTasks(call), [call]);
+  const money = React.useMemo(() => foundTransactions(call), [call]);
+  if (money) return <TransactionCards {...money} />;
   return found ? <TaskCards {...found} /> : null;
+}
+
+// The assistant needed a tracker the user has not allowed. Allowing it carries
+// on with what was asked.
+function AskTracker({
+  call,
+  busy,
+  onContinue,
+}: {
+  call: ToolCallView;
+  busy: boolean;
+  onContinue: (text: string) => void;
+}) {
+  const [declined, setDeclined] = React.useState(false);
+  const tracker = trackerAsked(call);
+  if (!tracker || declined) return null;
+  return (
+    <TrackerNotice
+      className="mx-1.5"
+      tracker={tracker}
+      disabled={busy}
+      onAllowed={() =>
+        onContinue(`I have allowed ${TRACKER_LABELS[tracker]}. Please do the part of my request that was waiting for it.`)
+      }
+      onDecline={() => setDeclined(true)}
+    />
+  );
 }
 
 // Counts down a wait for a busy AI, then goes back to "Thinking…".
@@ -107,6 +141,7 @@ const MessageBubble = React.memo(function MessageBubble({
   streaming,
   busy,
   onDecide,
+  onContinue,
   onAgain,
 }: {
   message: ChatMessageView;
@@ -114,6 +149,8 @@ const MessageBubble = React.memo(function MessageBubble({
   // Some reply in this chat is being written.
   busy: boolean;
   onDecide: Decide;
+  // Given on the last message.
+  onContinue?: (text: string) => void;
   // Given on the last message when its reply was cut short.
   onAgain?: () => void;
 }) {
@@ -151,6 +188,9 @@ const MessageBubble = React.memo(function MessageBubble({
             <React.Fragment key={piece.call.id}>
               <ToolCallRow call={piece.call} />
               <Found call={piece.call} />
+              {onContinue ? (
+                <AskTracker call={piece.call} busy={streaming || busy} onContinue={onContinue} />
+              ) : null}
               {piece.call.approval ? (
                 <ApprovalCard approval={piece.call.approval} disabled={busy} onDecide={onDecide} />
               ) : null}
@@ -263,6 +303,13 @@ export function ChatPanel({
 
   const lastMessage = messages[messages.length - 1];
 
+  // Kept the same between renders, so that finished replies do not repaint.
+  const sendRef = React.useRef(onSend);
+  React.useEffect(() => {
+    sendRef.current = onSend;
+  });
+  const onContinue = React.useCallback((text: string) => sendRef.current(text), []);
+
   // Read out once, when a reply is over: the whole of it, not word by word.
   const [spoken, setSpoken] = React.useState({ streaming: isStreaming, text: "" });
   if (spoken.streaming !== isStreaming) {
@@ -303,6 +350,7 @@ export function ChatPanel({
                 // Only replies with a card repaint when a reply starts or ends.
                 busy={isStreaming && message.toolCalls.some((call) => call.approval)}
                 onDecide={onDecide}
+                onContinue={message === lastMessage ? onContinue : undefined}
                 onAgain={
                   message === lastMessage &&
                   !isStreaming &&

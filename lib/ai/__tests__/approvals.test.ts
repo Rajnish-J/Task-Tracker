@@ -5,6 +5,7 @@ import { applyApproval, approvalOutcome, countChanges, isOpen } from "@/lib/ai/c
 import type { ApprovalView, ChatMessageView } from "@/lib/ai/chat-types";
 
 vi.mock("@/lib/db", () => ({ db: {} }));
+vi.mock("@/lib/auth", () => ({ auth: {} }));
 
 describe("what waits for approval", () => {
   it("is every project, section and column, and a second task", () => {
@@ -22,6 +23,11 @@ describe("a typed answer", () => {
   });
   it.each(["no", "No thanks.", "cancel", "leave it"])("%s cancels", (text) => {
     expect(typedAnswer(text)).toBe("cancel");
+  });
+  it("does not take “delete it” for an answer to a change that is not a delete", () => {
+    expect(typedAnswer("delete it", [{ action: "Add" }])).toBeNull();
+    expect(typedAnswer("delete it", [{}])).toBe("approve");
+    expect(typedAnswer("yes", [{ action: "Add" }])).toBe("approve");
   });
   it.each(["yes, and rename the other one", "why?", "delete the Mobile App project", ""])(
     "%s goes to the assistant",
@@ -44,6 +50,16 @@ describe("a held delete on screen", () => {
     expect(countChanges(reply)).toBe(0);
     const [after] = applyApproval([reply], { ...approval, status: "approved" });
     expect(countChanges(after)).toBe(1);
+  });
+});
+
+describe("a held change that is not a delete", () => {
+  const approval: ApprovalView = { id: "a", title: "Add expense", detail: "", action: "Add", status: "pending", expiresAt: "" };
+
+  it("is never described as deleted", () => {
+    const say = (status: ApprovalView["status"]) => approvalOutcome({ ...approval, status });
+    expect(say("approved")).toBe("Added");
+    for (const status of ["cancelled", "failed", "expired"] as const) expect(say(status)).not.toMatch(/delete/i);
   });
 });
 

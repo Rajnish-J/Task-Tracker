@@ -18,6 +18,7 @@ import {
   cancelPending,
   createApproval,
   decideApproval,
+  describeChange,
   describeDelete,
   findApproval,
   needsApproval,
@@ -34,7 +35,13 @@ import {
   providerForModel,
   resolveModelId,
 } from "@/lib/ai/client";
-import { buildWorkspaceContext, contextBlock, localDate, withContext } from "@/lib/ai/context";
+import {
+  buildWorkspaceContext,
+  contextBlock,
+  knownTimeZone,
+  localDate,
+  withContext,
+} from "@/lib/ai/context";
 import {
   dropUnanswered,
   hasText,
@@ -52,8 +59,9 @@ import { errorMessage, streamErrorCode } from "@/lib/ai/stream-error";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
 import { watchStop } from "@/lib/ai/stop-watch";
 import { deriveConversationTitle } from "@/lib/ai/title";
-import { clipArgs } from "@/lib/ai/tool-catalog";
+import { clipArgs, TRACKERS, type Tracker } from "@/lib/ai/tool-catalog";
 import { createToolRuntime, type Gate } from "@/lib/ai/tool-set";
+import { describeTracker, openAtStart, trackerSnapshot } from "@/lib/ai/trackers";
 import { createTurnRecorder } from "@/lib/ai/turn-recorder";
 import {
   expireStaleTurns,
@@ -70,6 +78,7 @@ import {
 import { db, type UserTx } from "@/lib/db";
 import { chatMessages, chatTurns, conversations } from "@/lib/db/schema";
 import { countTrips } from "@/lib/db/trips";
+import { getPreferencesForUser } from "@/lib/preferences-data";
 
 // Node runtime is required: the Neon driver needs ws for transactions, and the
 // agentic loop can stream for a while.
@@ -92,6 +101,11 @@ const bodySchema = z.object({
   retry: z.boolean().optional(),
   // The client's time zone, so "today" is the user's today.
   timeZone: z.string().max(64).optional(),
+  // Sent by clients that can show the notice and the cards of the health and
+  // finance trackers (CHAT-TRACK-01). Without it there are only tasks.
+  trackers: z.boolean().optional(),
+  // The tracker on screen, whose tools are ready first.
+  page: z.enum(TRACKERS).optional().catch(undefined),
 });
 
 // Hard caps keeping cost and latency bounded. One paste-to-story turn costs
@@ -289,8 +303,8 @@ async function answerApprovals(
       if (outcome) outcomes.push(outcome);
     }
     const reply =
-      outcomes.map((outcome) => outcome.text).join("\n") ||
-      "That request has expired. Ask again to delete it.";
+      [...new Set(outcomes.map((outcome) => outcome.text))].join("\n") ||
+      "That request has expired. Ask again.";
     await saveMessage(uid, conversationId, turnId, "assistant", [{ type: "text", text: reply }], reply);
     await finishTurn(turnId, { status: "done", timing: timing.times() });
     console.log(timing.line({ turnId, model, status: "done" }));
@@ -300,7 +314,7 @@ async function answerApprovals(
         sse(controller, "meta", { conversationId, turnId, model });
         for (const { approval } of outcomes) sse(controller, "approval", approval);
         sse(controller, "text", { delta: reply });
-        sse(controller, "done", { mutated: outcomes.some((o) => o.deleted), saved: true });
+        sse(controller, "done", { mutated: outcomes.some((o) => o.changed), saved: true });
         controller.close();
       },
     });
@@ -360,8 +374,14 @@ async function reply(req: Request, timing: ReplyTiming) {
     );
   }
 
-  const cipher = await userCipher(uid);
-  const answer = typedAnswer(body.message);
+  const [cipher, saved] = await Promise.all([
+    userCipher(uid),
+    body.trackers ? getPreferencesForUser(uid) : null,
+  ]);
+  // Only what the user has allowed, whatever the request asks for. Null for a
+  // client that knows only tasks.
+  const allowed: Tracker[] | null = saved && ["tasks", ...saved.preferences.chat.trackers];
+  const timeZone = knownTimeZone(body.timeZone);
 
   const limit = dailyLimit();
 
@@ -392,11 +412,14 @@ async function reply(req: Request, timing: ReplyTiming) {
       const started = await startTurn(convId, modelId, body.turnId, tx);
       if ("conflict" in started) throw new TurnConflict(started.conflict);
 
-      // A plain "yes" or "no" to a delete that is waiting is answered without the
-      // model. Any other message drops what was waiting.
-      const waiting = body.conversationId ? await pendingApprovals(uid, convId, tx) : [];
-      const answering = answer !== null && waiting.length > 0;
-      if (!answering && waiting.length) await cancelPending(convId, tx);
+      // A plain "yes" or "no" to a change that is waiting is answered without the
+      // model. Any other message drops what was waiting. An older app cannot show
+      // a change that is not a delete, so its "yes" is not an answer to one.
+      const pending = body.conversationId ? await pendingApprovals(uid, convId, tx) : [];
+      const waiting = body.trackers ? pending : pending.filter((approval) => !approval.action);
+      const answer = waiting.length ? typedAnswer(body.message, waiting) : null;
+      const answering = answer !== null;
+      if (!answering && pending.length) await cancelPending(convId, tx);
 
       // Read before this message joins the chat.
       const finishedEarlier =
@@ -415,15 +438,21 @@ async function reply(req: Request, timing: ReplyTiming) {
       const used = answering ? 0 : await countReply(tx, uid);
       if (limit && used > limit) throw new AllowanceUsed();
 
+      const history = answering ? [] : await loadHistory(tx, cipher, convId);
+      const opened = allowed
+        ? openAtStart({ allowed, page: body.page, history, enabledTools: body.enabledTools })
+        : (["tasks"] as Tracker[]);
+
       return {
         allowance: runningLow(used, limit),
         convId,
         turnId: started.id,
         waiting,
-        answering,
+        answer,
         finishedEarlier,
-        history: answering ? [] : await loadHistory(tx, cipher, convId),
-        snapshot: answering ? "" : await buildWorkspaceContext(uid, tx),
+        history,
+        opened,
+        tasks: !answering && opened.includes("tasks") ? await buildWorkspaceContext(uid, tx) : "",
       };
     });
 
@@ -449,8 +478,8 @@ async function reply(req: Request, timing: ReplyTiming) {
   if (!opened) {
     return NextResponse.json({ error: "Conversation not found" }, { status: 404 });
   }
-  const { allowance, convId, turnId, waiting, answering, finishedEarlier, history, snapshot } =
-    opened;
+  const { allowance, convId, turnId, waiting, answer, finishedEarlier, history, tasks } = opened;
+  const openTrackers = opened.opened;
   timing.mark("load");
 
   // The reply ends on Stop, not when the page closes. Installed apps send no
@@ -469,20 +498,32 @@ async function reply(req: Request, timing: ReplyTiming) {
   let finished = () => {};
   after(new Promise<void>((resolve) => (finished = resolve)));
 
-  if (answering && answer) {
+  if (answer) {
     return answerApprovals(uid, convId, turnId, modelId, waiting, answer, timing, () => {
       stopWatch.end();
       finished();
     });
   }
 
+  const today = localDate(body.timeZone);
   let taskDeletes = 0;
   const alreadyDone = repeatGuard(finishedEarlier);
   const gate: Gate = async (name, input) => {
     const before = alreadyDone(name, input);
     if (before !== null) return { content: before };
+    const held = await describeChange(name, input, { uid, today, timeZone });
+    if (held && "error" in held) return { content: held.error.content, isError: true };
     const earlier = name === "delete_task" ? taskDeletes++ : 0;
-    if (!needsApproval(name, earlier)) return null;
+    if (!held && !needsApproval(name, earlier)) return null;
+    if (held) {
+      const approval = await createApproval(uid, convId, name, input, held.about, timeZone, today);
+      return {
+        approval,
+        content: body.approvals
+          ? "Not done yet. The user is being shown a button for this. Do not call it again; say in one sentence that it is waiting for them."
+          : `Not done yet. Ask the user to reply "yes" to confirm: ${held.about.title} (${held.about.detail}). Do not call it again.`,
+      };
+    }
     const args = input as Record<string, unknown>;
     const about = await describeDelete(uid, name, args);
     if (!about) return null;
@@ -501,16 +542,19 @@ async function reply(req: Request, timing: ReplyTiming) {
     uid,
     body.enabledTools,
     stopWatch.check,
-    localDate(body.timeZone),
+    today,
     gate,
+    allowed
+      ? {
+          allowed,
+          open: openTrackers,
+          describe: (tracker) => describeTracker(uid, tracker, allowed),
+          timeZone,
+        }
+      : undefined,
   );
   const canAct = Object.keys(toolRuntime.tools).length > 0;
-  const system = buildSystemPrompt(canAct);
-  const messages = withContext(history, contextBlock(snapshot, {
-      timeZone: body.timeZone,
-      cards: body.approvals,
-      note: retryNote(finishedEarlier),
-    }));
+  const system = buildSystemPrompt(canAct, Boolean(allowed));
   const stream = new ReadableStream({
     async start(controller) {
       const recorder = createTurnRecorder(
@@ -525,6 +569,19 @@ async function reply(req: Request, timing: ReplyTiming) {
       let asked = modelId;
       try {
         sse(controller, "meta", { conversationId: convId, turnId, model: modelId });
+        // Read outside the opening transaction, which has one connection.
+        const snapshots = await Promise.all(
+          openTrackers.map((tracker) => (tracker === "tasks" ? tasks : trackerSnapshot(uid, tracker))),
+        );
+        const messages = withContext(
+          history,
+          contextBlock(snapshots.join("\n\n"), {
+            timeZone: body.timeZone,
+            cards: body.approvals,
+            transactions: Boolean(allowed),
+            note: retryNote(finishedEarlier),
+          }),
+        );
         timing.mark("firstEvent");
         if (allowance) sse(controller, "allowance", allowance);
         // Text from a later step starts a new paragraph. Put in the stream so
@@ -574,7 +631,8 @@ async function reply(req: Request, timing: ReplyTiming) {
             // Nothing can have asked a reply this new to stop.
             if (stepNumber > 0) await stopWatch.check();
             abort.signal.throwIfAborted();
-            return undefined;
+            // Grows when the model opens another tracker.
+            return allowed ? { activeTools: toolRuntime.activeTools() } : undefined;
           },
           onStepEnd: (step) => recorder.stepEnd(step),
         });
@@ -653,7 +711,8 @@ async function reply(req: Request, timing: ReplyTiming) {
         status = abort.signal.aborted ? "stopped" : "failed";
         if (status === "failed") {
           errorCode = streamErrorCode(error, providerForModel(asked));
-          console.error("Chat stream failed:", error);
+          // The error itself holds the whole request: messages, amounts and all.
+          console.error(`Chat stream failed (${errorCode}, ${error instanceof Error ? error.name : "unknown"})`);
         }
         // A running action finishes first, so that it is saved with the rest.
         await toolRuntime.settled();

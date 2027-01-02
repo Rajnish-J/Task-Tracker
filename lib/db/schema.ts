@@ -512,8 +512,10 @@ export const conversations = pgTable(
 // only its state.
 export const CHAT_APPROVAL_STATUSES = ["pending", "approved", "cancelled", "failed"] as const;
 
-// A delete waiting for the user's button press (CHAT-SAFE-01). `args` holds ids
-// only; the item's name, shown on the card, is encrypted like other titles.
+// A change waiting for the user's button press (CHAT-SAFE-01). For tasks, `args`
+// holds ids only. For health and finance it is empty and the request, which can
+// hold amounts and notes, is in `argsEnc` with the time zone it was made in
+// (CHAT-TRACK-04). What the card shows is encrypted like other titles.
 export const chatApprovals = pgTable(
   "ChatApproval",
   {
@@ -525,6 +527,7 @@ export const chatApprovals = pgTable(
       .references(() => conversations.id, { onDelete: "cascade" }),
     tool: text("tool").notNull(),
     args: jsonb("args").notNull(),
+    argsEnc: text("argsEnc"),
     label: text("label"),
     labelEnc: text("labelEnc"),
     status: text("status", { enum: CHAT_APPROVAL_STATUSES }).notNull().default("pending"),

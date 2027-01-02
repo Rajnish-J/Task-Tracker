@@ -7,6 +7,7 @@ It keeps the foundation (tools, ownership checks, encryption, saved chats, one A
 | File | Purpose |
 |---|---|
 | [wayfinder-map.md](wayfinder-map.md) | Destination, decisions so far, open decisions, what is not yet specified, out of scope |
+| [spec 10](spec%2010%20-%20health-and-finance.md) | Health and Finance in the chat. Built on `feat/chat-trackers`, not merged; no GitHub issue yet |
 | `spec 1` … `spec 5` | One spec per feature. Each is a GitHub issue, and its `CHAT-*` sections are the sub-issues |
 | this README | Findings, decisions, build order and the issue list |
 

@@ -162,6 +162,13 @@
       "when": 1798261761976,
       "tag": "0022_chat_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1798858684249,
+      "tag": "0023_chat_approval_args",
+      "breakpoints": true
     }
   ]
 }

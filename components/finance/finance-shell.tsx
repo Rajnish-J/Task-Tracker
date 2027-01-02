@@ -1,3 +1,4 @@
+import { ChatWidget } from "@/components/chat/chat-widget";
 import { FinanceBottomNav } from "@/components/finance/finance-bottom-nav";
 import { FinanceRail } from "@/components/finance/finance-rail";
 import { FinanceShellProvider, type FinanceShellUser } from "@/components/finance/finance-shell-context";
@@ -11,7 +12,7 @@ import type { TransactionFormData } from "@/lib/finance/transaction-form";
 // The finance module's frame, one-to-one with HealthShell: floating rail
 // (md+), a full-width floating content card (md+) and the floating dock on
 // phones, over an amber glow. Independent of the task tracker shell (no
-// AppSidebar, SpaceProvider or chat widget); it only borrows the UI
+// AppSidebar or SpaceProvider); it shares the chat widget and borrows the UI
 // SidebarProvider so the rail opens and closes like the other modules (the
 // header toggle, Ctrl/⌘+B and the same remembered state).
 export function FinanceShell({
@@ -52,6 +53,7 @@ export function FinanceShell({
           </ScrollArea>
         </div>
         <FinanceBottomNav className="print:hidden" />
+        <ChatWidget />
       </SidebarProvider>
       </RuleDialogProvider>
       </TransactionDialogProvider>

@@ -152,3 +152,18 @@ describe("reminder preferences", () => {
     expect(mergePatches(patch, { reminders: { quiet: next.reminders.quiet } }).reminders).toHaveProperty("tasks");
   });
 });
+
+describe("the trackers the assistant may read", () => {
+  it("are none until the user allows them, and only real ones", () => {
+    expect(resolvePreferences(undefined).chat.trackers).toEqual([]);
+    expect(resolvePreferences({ chat: { trackers: "finance" } }).chat.trackers).toEqual([]);
+    expect(resolvePreferences({ chat: { trackers: ["finance", "nope"] } }).chat.trackers).toEqual(["finance"]);
+    expect(preferencesPatchSchema.safeParse({ chat: { trackers: ["nope"] } }).success).toBe(false);
+  });
+
+  it("change without touching the other chat settings", () => {
+    const before = resolvePreferences({ chat: { disabledTools: ["delete_task"] } });
+    const after = applyPatch(before, { chat: { trackers: ["health"] } });
+    expect(after.chat).toEqual({ ...before.chat, trackers: ["health"] });
+  });
+});

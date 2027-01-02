@@ -11,7 +11,7 @@ type RouteContext = { params: Promise<{ approvalId: string }> };
 
 const bodySchema = z.object({ decision: z.enum(["approve", "cancel"]) });
 
-// The Delete and Cancel buttons (CHAT-SAFE-01).
+// The buttons of a change that waits for the user (CHAT-SAFE-01).
 export async function POST(req: Request, context: RouteContext) {
   const session = await getScopedSession(req.headers);
   if (!session) {
@@ -55,5 +55,9 @@ export async function POST(req: Request, context: RouteContext) {
     [{ type: "text", text: outcome.text }],
     outcome.text,
   );
-  return NextResponse.json({ approval: outcome.approval, message: { id, text: outcome.text } });
+  return NextResponse.json({
+    approval: outcome.approval,
+    message: { id, text: outcome.text },
+    changed: outcome.changed,
+  });
 }

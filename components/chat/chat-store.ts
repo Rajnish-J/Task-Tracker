@@ -15,6 +15,7 @@ import {
 } from "@/lib/ai/client/messages";
 import { createSseParser, type SseEvent } from "@/lib/ai/client/sse";
 import { MAX_MESSAGE_CHARS } from "@/lib/ai/limits";
+import type { Tracker } from "@/lib/ai/tool-catalog";
 
 // The chats this browser tab has open, outside any one screen (CHAT-CLIENT-03),
 // so a reply keeps arriving while the user is on another page or another chat.
@@ -25,6 +26,8 @@ export type SendOptions = {
   retry?: boolean;
   enabledTools?: string[];
   model?: string;
+  // The tracker on screen, whose tools the assistant has ready.
+  page?: Tracker;
   // The chat named by the address, which wins over the loaded one.
   conversationId?: string;
 };
@@ -68,6 +71,9 @@ const requestStop = (turnId: string) =>
   fetch(`/api/chat/turns/${turnId}/stop`, { method: "POST" })
     .then((response) => response.ok)
     .catch(() => false);
+
+// This client can draw every kind of card, not only deletes.
+const savedChatUrl = (id: string) => `/api/chat/conversations/${id}?cards=all`;
 
 type SavedChat = { messages: ChatMessageView[]; activeTurnId?: string | null };
 
@@ -227,6 +233,8 @@ export class ChatSession {
           model: options.model,
           timeZone: localTimeZone(),
           approvals: true,
+          trackers: true,
+          page: options.page,
           retry: options.retry,
           turnId: turn.id,
         }),
@@ -332,7 +340,7 @@ export class ChatSession {
       canRetry: false,
     });
     try {
-      const response = await fetch(`/api/chat/conversations/${id}`);
+      const response = await fetch(savedChatUrl(id));
       if (load !== this.loads) return;
       if (response.status === 404) {
         this.store.forget(id);
@@ -359,7 +367,7 @@ export class ChatSession {
     this.set({ isStreaming: true });
     while (this.turn === turn && !this.disposed) {
       await new Promise((resolve) => setTimeout(resolve, WATCH_EVERY_MS));
-      const payload: SavedChat | null = await fetch(`/api/chat/conversations/${chatId}`)
+      const payload: SavedChat | null = await fetch(savedChatUrl(chatId))
         .then((response) => (response.ok ? response.json() : null))
         .catch(() => null);
       if (this.turn !== turn || this.disposed) return;
@@ -393,7 +401,7 @@ export class ChatSession {
     this.store.refresh();
   }
 
-  // The Delete and Cancel buttons.
+  // The buttons of a change that waits for the user.
   decide = async (approval: ApprovalView, decision: "approve" | "cancel") => {
     const chatId = this.state.conversationId;
     const response = await fetch(`/api/chat/approvals/${approval.id}`, {
@@ -408,14 +416,14 @@ export class ChatSession {
         ...applyApproval(current, payload.approval),
         { id: payload.message.id, role: "assistant", text: payload.message.text, toolCalls: [] },
       ]);
-      if (payload.approval.status === "approved") this.store.refresh();
+      if (payload.changed) this.store.refresh();
       return;
     }
 
-    toast.error(payload?.error ?? "Could not reach the server. Nothing was deleted.");
+    toast.error(payload?.error ?? "Could not reach the server. Nothing was changed.");
     // Answered in another tab, or expired: show what the server has.
     if (response?.status !== 409 || !chatId || this.state.isStreaming) return;
-    const saved: SavedChat | null = await fetch(`/api/chat/conversations/${chatId}`)
+    const saved: SavedChat | null = await fetch(savedChatUrl(chatId))
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (saved && !this.state.isStreaming) this.set({ messages: withPlaceholder(saved) });
