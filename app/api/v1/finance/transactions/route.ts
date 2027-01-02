@@ -8,6 +8,7 @@ import { currentMonth } from "@/lib/finance/month";
 import { bulkUpdateTransactionsCore, createTransactionCore } from "@/lib/finance/mutations";
 import { bulkUpdateTransactionsSchema, toTransactionInput, transactionSchema } from "@/lib/finance/schemas";
 import { decodeCursor, parseTransactionFilters } from "@/lib/finance/transaction-filters";
+import { latestTimeToday } from "@/lib/finance/transaction-time";
 import { FinanceValidationError } from "@/lib/finance/errors";
 
 export const dynamic = "force-dynamic";
@@ -31,13 +32,14 @@ export const GET = apiHandler({
 });
 
 // Body: { kind: "income" | "expense" | "transfer" | "adjustment", amount: "8,000",
-// occurredOn, accountId, toAccountId? (transfers), categoryId, subcategoryId?,
+// occurredOn, occurredTime? ("HH:mm"), accountId, toAccountId? (transfers), categoryId, subcategoryId?,
 // description? }. An expense that pushes its category's budget past 80% or 100%
 // this month answers a `budget` warning too.
 export const POST = apiHandler({
   body: financeBody,
-  handler: async ({ user, body, today }) => {
-    const transaction = toTransactionInput(transactionSchema(today).parse(body));
+  handler: async ({ request, user, body, today }) => {
+    const latestTime = latestTimeToday(today, request.headers.get("x-timezone"));
+    const transaction = toTransactionInput(transactionSchema(today, latestTime).parse(body));
     const month = currentMonth(today);
     const watched =
       transaction.kind === "expense" && transaction.occurredOn.startsWith(month)

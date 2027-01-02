@@ -20,6 +20,7 @@ import { formatMoney } from "@/lib/finance/money";
 import { formatDayMonth, formatMonth, type MonthKey } from "@/lib/finance/month";
 import type { Statement, StatementDay, StatementRow } from "@/lib/finance/months";
 import type { TransactionRow } from "@/lib/finance/transaction-queries";
+import { formatTimeValue } from "@/lib/time-of-day";
 import { cn } from "@/lib/utils";
 
 // The month statement body (spec 6 FT-MONTH-02): an opening line, each day's
@@ -314,6 +315,7 @@ function StatementLine({
         <span className="flex min-w-0 flex-col">
           <span className="truncate text-sm font-medium">{rowLabel(row)}</span>
           <span className="truncate text-xs text-muted-foreground">
+            {row.occurredTime ? `${formatTimeValue(row.occurredTime)} · ` : null}
             {categoryLine(row)} · {accountLine(row)}
           </span>
           <RowBadges row={row} />

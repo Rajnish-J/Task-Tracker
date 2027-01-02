@@ -116,6 +116,26 @@ describe.skipIf(!TEST_DATABASE_URL)("finance ownership isolation (database)", ()
     expect(await rowsOf(userA)).toBe(before);
   });
 
+  it("stores, keeps, moves and clears a transaction's time", async () => {
+    const { eq } = drizzle;
+    const row = { kind: "expense", amountMinor: 100, accountId: ids.account, categoryId: ids.category } as const;
+    const { id } = await m.createTransactionCore(userA, { ...row, occurredOn: day, occurredTime: "16:35" });
+    const storedAt = async () => {
+      const [found] = await db
+        .select({ at: financeSchema.financeTransactions.occurredAt })
+        .from(financeSchema.financeTransactions)
+        .where(eq(financeSchema.financeTransactions.id, id));
+      return found.at?.toISOString() ?? null;
+    };
+    expect(await storedAt()).toBe(`${day}T16:35:00.000Z`);
+    expect((await m.updateTransactionCore(userA, { ...row, id, occurredOn: day })).changed).toBe(false);
+    await m.updateTransactionCore(userA, { ...row, id, occurredOn: "2026-06-11" });
+    expect(await storedAt()).toBe("2026-06-11T16:35:00.000Z");
+    await m.updateTransactionCore(userA, { ...row, id, occurredOn: "2026-06-11", occurredTime: "" });
+    expect(await storedAt()).toBeNull();
+    await m.deleteTransactionsCore(userA, [id]);
+  });
+
   it("won't let user B post to A's account or category", async () => {
     await expectNotFound(
       m.createTransactionCore(userB, {

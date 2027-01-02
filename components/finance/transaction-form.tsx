@@ -6,6 +6,7 @@ import { toast } from "sonner";
 
 import { addTransaction, updateTransaction } from "@/app/finance-actions";
 import { NewCategoryChip } from "@/components/finance/new-category-chip";
+import { currentTimeOfDay } from "@/components/health/log-time-field";
 import { useDeleteTransactions } from "@/components/finance/use-delete-transactions";
 import { Button } from "@/components/ui/button";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { TimePicker } from "@/components/ui/time-picker";
 import { BUDGET_PCT_TEXT } from "@/components/finance/budgets/budget-meter";
 import { budgetHintText, budgetWarningText } from "@/lib/finance/budgets";
 import { FINANCE_LIMITS, type TransactionKind } from "@/lib/finance/constants";
@@ -46,6 +48,8 @@ export type TransactionFormValues = {
   accountId: string;
   toAccountId: string;
   occurredOn: string;
+  // "HH:mm", or "" for none (on a new entry: not chosen yet).
+  occurredTime: string;
   description: string;
 };
 
@@ -105,6 +109,7 @@ export function initialAddValues(
     accountId,
     toAccountId: prefill.toAccountId ?? "",
     occurredOn: prefill.occurredOn ?? defaultDate,
+    occurredTime: prefill.occurredTime ?? "",
     description: prefill.description ?? "",
   };
 }
@@ -112,7 +117,7 @@ export function initialAddValues(
 const KIND_LABELS: Record<EntryKind, string> = { expense: "Expense", income: "Income", transfer: "Transfer" };
 
 // The add / edit form: tabs, a big amount field, category chips, account(s),
-// a date and a description, with Save (Enter) and Save & add another
+// a date, an optional time and a description, with Save (Enter) and Save & add another
 // (Ctrl/⌘+Enter). Inline errors sit under their field; the footer stays
 // pinned under a scrolling body.
 export function TransactionForm({
@@ -141,6 +146,11 @@ export function TransactionForm({
   const [descriptionFocused, setDescriptionFocused] = React.useState(false);
 
   const editing = original !== undefined;
+  // Until the time is picked or cleared, a new entry dated today shows the
+  // current time and one on an earlier day shows none.
+  const [timeTouched, setTimeTouched] = React.useState(editing || initialValues.occurredTime !== "");
+  const [clock, setClock] = React.useState(currentTimeOfDay);
+  const occurredTime = timeTouched ? values.occurredTime : values.occurredOn === today ? clock : "";
   const isAdjustment = original?.kind === "adjustment";
   const [confirmingDelete, setConfirmingDelete] = React.useState(false);
   const { remove, pending: deleting } = useDeleteTransactions();
@@ -209,6 +219,11 @@ export function TransactionForm({
     }
   }
 
+  function changeTime(next: string) {
+    setTimeTouched(true);
+    patch({ occurredTime: next }, ["occurredTime"]);
+  }
+
   function changeKind(next: string) {
     if (!isEntryKind(next) || next === values.kind) return;
     // A category belongs to one kind, so switching between expense and income
@@ -259,6 +274,7 @@ export function TransactionForm({
           kind: isAdjustment ? "adjustment" : values.kind,
           amount: values.amount,
           occurredOn: values.occurredOn,
+          occurredTime,
           accountId: isAdjustment ? undefined : values.accountId,
           toAccountId: isTransfer ? values.toAccountId : undefined,
           categoryId: isTransfer || isAdjustment ? undefined : values.categoryId,
@@ -285,6 +301,8 @@ export function TransactionForm({
         kind: values.kind,
         amount: values.amount,
         occurredOn: values.occurredOn,
+        // Left alone, "now" means the moment of saving, not of opening.
+        occurredTime: !timeTouched && occurredTime ? currentTimeOfDay() : occurredTime,
         accountId: values.accountId,
         toAccountId: isTransfer ? values.toAccountId : undefined,
         categoryId: isTransfer ? undefined : values.categoryId,
@@ -314,6 +332,7 @@ export function TransactionForm({
       if (again) {
         // Keeps the tab, account, category and date; clears what differs.
         setValues((current) => ({ ...current, amount: "", description: "" }));
+        setClock(currentTimeOfDay());
         amountRef.current?.focus();
       }
       onSaved(again);
@@ -494,20 +513,20 @@ export function TransactionForm({
                 id={id("date")}
                 name="occurredOn"
                 value={values.occurredOn}
-                onValueChange={(value) => patch({ occurredOn: value }, ["occurredOn"])}
+                onValueChange={(value) => patch({ occurredOn: value }, ["occurredOn", "occurredTime"])}
                 min={earliest}
                 max={today}
                 className="w-44"
                 aria-invalid={errors.occurredOn ? true : undefined}
                 aria-describedby={errors.occurredOn ? id("date-error") : undefined}
               />
-              <Chip size="sm" selected={values.occurredOn === today} onClick={() => patch({ occurredOn: today }, ["occurredOn"])}>
+              <Chip size="sm" selected={values.occurredOn === today} onClick={() => patch({ occurredOn: today }, ["occurredOn", "occurredTime"])}>
                 Today
               </Chip>
               <Chip
                 size="sm"
                 selected={values.occurredOn === yesterdayOf(today)}
-                onClick={() => patch({ occurredOn: yesterdayOf(today) }, ["occurredOn"])}
+                onClick={() => patch({ occurredOn: yesterdayOf(today) }, ["occurredOn", "occurredTime"])}
               >
                 Yesterday
               </Chip>
@@ -519,6 +538,29 @@ export function TransactionForm({
                 {impactMessage(impact)}
               </p>
             ) : null}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor={id("time")} className="text-sm font-medium">
+              Time <span className="font-normal text-muted-foreground">(optional)</span>
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <TimePicker
+                id={id("time")}
+                value={occurredTime}
+                onValueChange={changeTime}
+                max={values.occurredOn === today ? currentTimeOfDay() : undefined}
+                className="w-44"
+                aria-invalid={errors.occurredTime ? true : undefined}
+                aria-describedby={errors.occurredTime ? id("time-error") : undefined}
+              />
+              {occurredTime ? (
+                <Chip size="sm" aria-label="Clear time" onClick={() => changeTime("")}>
+                  Clear
+                </Chip>
+              ) : null}
+            </div>
+            <FieldError id={id("time-error")} message={errors.occurredTime} />
           </div>
 
           <div className="flex flex-col gap-1.5">
