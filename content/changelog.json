@@ -1,5 +1,12 @@
 [
   {
+    "version": "0.25.0",
+    "date": "2027-01-02",
+    "badge": "New",
+    "title": "Merge pull request #469 from Rajnish-J/develop",
+    "commit": "3d69fd3"
+  },
+  {
     "version": "0.24.0",
     "date": "2027-01-01",
     "badge": "New",
