@@ -117,6 +117,8 @@ import { decodeCursor, paramsFromSearch, parseTransactionFilters } from "@/lib/f
 import type { TransactionPage } from "@/lib/finance/transaction-queries";
 import { createFinanceUndoToken, verifyFinanceUndoToken } from "@/lib/finance/undo-token";
 import { getFinanceToday } from "@/lib/finance/today";
+import { latestTimeToday } from "@/lib/finance/transaction-time";
+import { getHealthTimeZone } from "@/lib/health/today";
 import { undoSecret } from "@/lib/health/undo-token";
 
 // Server actions for the finance module. Thin wrappers over
@@ -305,6 +307,8 @@ export type TransactionFormInput = {
   kind: string;
   amount: string;
   occurredOn: string;
+  // "HH:mm" or "" for none. An edit that leaves it out keeps the stored time.
+  occurredTime?: string;
   accountId?: string;
   toAccountId?: string;
   categoryId?: string;
@@ -322,7 +326,7 @@ export type AddTransactionResult = {
 export async function addTransaction(input: TransactionFormInput): Promise<FinanceActionResult<AddTransactionResult>> {
   const userId = await getFinanceUserId();
   const today = await getFinanceToday();
-  const parsed = transactionSchema(today).safeParse(input);
+  const parsed = transactionSchema(today, latestTimeToday(today, await getHealthTimeZone())).safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
     const transaction = toTransactionInput(parsed.data);
@@ -350,7 +354,7 @@ export async function updateTransaction(
 ): Promise<FinanceActionResult<UpdateTransactionResult>> {
   const userId = await getFinanceUserId();
   const today = await getFinanceToday();
-  const parsed = updateTransactionSchema(today).safeParse(input);
+  const parsed = updateTransactionSchema(today, latestTimeToday(today, await getHealthTimeZone())).safeParse(input);
   if (!parsed.success) return invalid(toFinanceFieldErrors(parsed.error));
   try {
     const result = await updateTransactionCore(userId, toTransactionInput(parsed.data));

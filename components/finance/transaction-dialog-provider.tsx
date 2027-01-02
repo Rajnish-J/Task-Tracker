@@ -123,6 +123,7 @@ export function TransactionDialogProvider({
           accountId: row.accountId,
           toAccountId: row.toAccountId ?? "",
           occurredOn: row.occurredOn,
+          occurredTime: row.occurredTime ?? "",
           description: row.description ?? "",
         },
       };

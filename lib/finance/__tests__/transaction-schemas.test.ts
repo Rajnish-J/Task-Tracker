@@ -45,6 +45,28 @@ describe("transactionSchema", () => {
     expect(schema.safeParse({ ...expense, occurredOn: TODAY }).success).toBe(true);
   });
 
+  it("takes an optional time, keeping a missing one distinct from a cleared one", () => {
+    expect(schema.parse({ ...expense, occurredTime: "16:35" }).occurredTime).toBe("16:35");
+    expect(schema.parse({ ...expense, occurredTime: "" }).occurredTime).toBe("");
+    expect(schema.parse({ ...expense, occurredTime: null }).occurredTime).toBe("");
+    expect(schema.parse(expense).occurredTime).toBeUndefined();
+    for (const occurredTime of ["24:00", "9:5", "4:35 PM", 5]) {
+      expect(errors(schema, { ...expense, occurredTime })?.occurredTime, String(occurredTime)).toMatch(/valid time/);
+    }
+  });
+
+  it("rejects a time later than now, only on today", () => {
+    for (const [timed, extra] of [
+      [transactionSchema(TODAY, "10:00"), {}],
+      [updateTransactionSchema(TODAY, "10:00"), { id: "txn1" }],
+    ] as const) {
+      const row = { ...expense, ...extra };
+      expect(errors(timed, { ...row, occurredOn: TODAY, occurredTime: "10:01" })?.occurredTime).toMatch(/happened/);
+      expect(errors(timed, { ...row, occurredOn: TODAY, occurredTime: "10:00" })).toBeNull();
+      expect(errors(timed, { ...row, occurredTime: "23:59" })).toBeNull();
+    }
+  });
+
   it("limits the description to 200 characters", () => {
     expect(errors(schema, { ...expense, description: "x".repeat(201) })?.description).toBeTruthy();
     expect(schema.safeParse({ ...expense, description: "x".repeat(200) }).success).toBe(true);

@@ -37,6 +37,7 @@ import { isPostableDifference, reconcileDifference } from "@/lib/finance/reconci
 import { dueAutoOccurrences, dueDateIn, isDueMonth } from "@/lib/finance/recurring";
 import { getRecurringOccurrences, getRecurringRules } from "@/lib/finance/recurring-queries";
 import { normalizeFinanceName } from "@/lib/finance/text";
+import { nextOccurredAt } from "@/lib/finance/transaction-time";
 import type {
   AccountValues,
   BudgetTarget,
@@ -522,7 +523,10 @@ async function assertReferences(
   }
 }
 
-function insertValues(userId: string, input: TransactionInput, cipher: FieldCipher) {
+const sameInstant = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
+
+// `storedAt` is the time the row being edited already has.
+function insertValues(userId: string, input: TransactionInput, cipher: FieldCipher, storedAt: Date | null = null) {
   assertAmountInRange("transaction", input.amountMinor);
   return {
     userId,
@@ -531,6 +535,7 @@ function insertValues(userId: string, input: TransactionInput, cipher: FieldCiph
     amountMinor: input.amountMinor,
     amountMinorEnc: cipher.number(TXN, "amountMinor", input.amountMinor),
     occurredOn: input.occurredOn,
+    occurredAt: nextOccurredAt(storedAt, input.occurredOn, input.occurredTime),
     description: input.description ?? null,
     descriptionEnc: cipher.text(TXN, "description", input.description),
     toAccountId: input.kind === "transfer" ? input.toAccountId : null,
@@ -556,7 +561,7 @@ export async function createTransactionCore(userId: string, input: TransactionIn
 export type UpdateTransactionResult = { id: string; changed: boolean };
 
 // Edits every field of one transaction, including its kind (expense ↔ income
-// ↔ transfer). An adjustment keeps its kind and edits amount, date and note
+// ↔ transfer). An adjustment keeps its kind and edits amount, date, time and note
 // only. Imported rows stay in their batch but lose their fingerprint, so a
 // re-import doesn't treat them as the same row. A save that changes nothing
 // writes nothing.
@@ -579,10 +584,16 @@ export async function updateTransactionCore(
 
     if (input.kind === "adjustment") {
       assertAmountInRange("adjustment", input.amountMinor);
-      const next = { amountMinor: input.amountMinor, occurredOn: input.occurredOn, description: input.description ?? null };
+      const next = {
+        amountMinor: input.amountMinor,
+        occurredOn: input.occurredOn,
+        occurredAt: nextOccurredAt(existing.occurredAt, input.occurredOn, input.occurredTime),
+        description: input.description ?? null,
+      };
       if (
         next.amountMinor === existing.amountMinor &&
         next.occurredOn === existing.occurredOn &&
+        sameInstant(next.occurredAt, existing.occurredAt) &&
         next.description === existing.description
       ) {
         return { id: existing.id, changed: false };
@@ -601,7 +612,7 @@ export async function updateTransactionCore(
     }
 
     await assertReferences(tx, userId, input, existing);
-    const next = insertValues(userId, input, cipher);
+    const next = insertValues(userId, input, cipher, existing.occurredAt);
     const unchanged =
       next.kind === existing.kind &&
       next.accountId === existing.accountId &&
@@ -610,6 +621,7 @@ export async function updateTransactionCore(
       next.subcategoryId === existing.subcategoryId &&
       next.amountMinor === existing.amountMinor &&
       next.occurredOn === existing.occurredOn &&
+      sameInstant(next.occurredAt, existing.occurredAt) &&
       next.description === existing.description;
     if (unchanged) return { id: existing.id, changed: false };
     await tx

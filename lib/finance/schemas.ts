@@ -13,7 +13,8 @@ import {
 import { addMonths, compareMonths, currentMonth, isMonthKey, type MonthKey } from "@/lib/finance/month";
 import { parseMoneyInput } from "@/lib/finance/money";
 import { normalizeFinanceName } from "@/lib/finance/text";
-import { addYearsIso, isIsoDate } from "@/lib/health/dates";
+import { addYearsIso, isIsoDate, isTimeOfDay } from "@/lib/health/dates";
+import { FUTURE_TIME_MESSAGE } from "@/lib/health/log-time";
 
 // A row id: cuid2 (lowercase letters and digits). The shape check keeps
 // arbitrary strings out of queries; the user-scoped lookup is the real check.
@@ -276,6 +277,25 @@ function occurredOnSchema(today: string) {
   );
 }
 
+// The optional "HH:mm" a transaction happened at. Missing and "" stay distinct:
+// on an edit the first keeps the stored time and the second clears it.
+const occurredTimeSchema = z
+  .string({ error: "Choose a valid time." })
+  .trim()
+  .refine((value) => value === "" || isTimeOfDay(value), "Choose a valid time.")
+  .nullish()
+  .transform((value) => (value === null ? "" : value));
+
+// `latestTime` is the user's clock as "HH:mm" (latestTimeToday); without it
+// the time isn't checked against now.
+function checkNotLaterToday(today: string, latestTime: string | undefined) {
+  return (value: { occurredOn: string; occurredTime?: string }, ctx: z.RefinementCtx) => {
+    if (latestTime && value.occurredTime && value.occurredOn === today && value.occurredTime > latestTime) {
+      ctx.addIssue({ code: "custom", message: FUTURE_TIME_MESSAGE, path: ["occurredTime"] });
+    }
+  };
+}
+
 // Control characters (tabs, newlines, NUL …) are removed, not rejected: a
 // pasted bank narration is still a fine description.
 const CONTROL_CHARS = /[\u0000-\u001F\u007F-\u009F]/g;
@@ -303,6 +323,7 @@ function categorised(kind: "expense" | "income", today: string) {
     kind: z.literal(kind),
     amount: amountSchema,
     occurredOn: occurredOnSchema(today),
+    occurredTime: occurredTimeSchema,
     accountId: accountRef,
     categoryId: categoryRef,
     subcategoryId: optionalRef(subcategoryRef),
@@ -312,7 +333,7 @@ function categorised(kind: "expense" | "income", today: string) {
 
 // `amount` is paise once parsed. Adjustments aren't entered here: they come
 // from reconcile (spec 3) and are edited through `adjustmentFields`.
-export function transactionSchema(today: string) {
+export function transactionSchema(today: string, latestTime?: string) {
   return z.discriminatedUnion("kind", [
     categorised("expense", today),
     categorised("income", today),
@@ -321,6 +342,7 @@ export function transactionSchema(today: string) {
         kind: z.literal("transfer"),
         amount: amountSchema,
         occurredOn: occurredOnSchema(today),
+        occurredTime: occurredTimeSchema,
         accountId: accountRef,
         toAccountId: toAccountRef,
         description: descriptionSchema,
@@ -329,7 +351,7 @@ export function transactionSchema(today: string) {
         message: "Choose two different accounts.",
         path: ["toAccountId"],
       }),
-  ]);
+  ]).superRefine(checkNotLaterToday(today, latestTime));
 }
 
 // An adjustment's reduced form: a signed amount, a date and a note.
@@ -349,10 +371,11 @@ const adjustmentFields = (today: string) =>
       return minor;
     }),
     occurredOn: occurredOnSchema(today),
+    occurredTime: occurredTimeSchema,
     description: descriptionSchema,
   });
 
-export function updateTransactionSchema(today: string) {
+export function updateTransactionSchema(today: string, latestTime?: string) {
   return z.discriminatedUnion("kind", [
     categorised("expense", today).extend({ id: transactionIdSchema }),
     categorised("income", today).extend({ id: transactionIdSchema }),
@@ -362,6 +385,7 @@ export function updateTransactionSchema(today: string) {
         kind: z.literal("transfer"),
         amount: amountSchema,
         occurredOn: occurredOnSchema(today),
+        occurredTime: occurredTimeSchema,
         accountId: accountRef,
         toAccountId: toAccountRef,
         description: descriptionSchema,
@@ -371,7 +395,7 @@ export function updateTransactionSchema(today: string) {
         path: ["toAccountId"],
       }),
     adjustmentFields(today).extend({ id: transactionIdSchema }),
-  ]);
+  ]).superRefine(checkNotLaterToday(today, latestTime));
 }
 
 const idListSchema = z
@@ -408,6 +432,7 @@ type Categorised = {
   kind: "expense" | "income";
   amountMinor: number;
   occurredOn: string;
+  occurredTime?: string;
   accountId: string;
   categoryId: string;
   subcategoryId?: string;
@@ -417,11 +442,18 @@ type Transfer = {
   kind: "transfer";
   amountMinor: number;
   occurredOn: string;
+  occurredTime?: string;
   accountId: string;
   toAccountId: string;
   description?: string;
 };
-type Adjustment = { kind: "adjustment"; amountMinor: number; occurredOn: string; description?: string };
+type Adjustment = {
+  kind: "adjustment";
+  amountMinor: number;
+  occurredOn: string;
+  occurredTime?: string;
+  description?: string;
+};
 
 export type TransactionInput = Categorised | Transfer;
 export type UpdateTransactionInput = (Categorised | Transfer | Adjustment) & { id: string };
