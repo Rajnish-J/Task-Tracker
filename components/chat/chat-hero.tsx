@@ -7,30 +7,36 @@ import {
   type ChatComposerHandle,
   type ComposerSettings,
 } from "@/components/chat/chat-composer";
-import { TEMPLATES } from "@/components/chat/templates";
+import type { ChatTemplate } from "@/components/chat/templates";
 import { ScrollArea } from "@/components/ui/scroll-area";
 
 type ChatHeroProps = ComposerSettings & {
   onSubmit: (text: string) => void;
+  intro: string;
+  templates: ChatTemplate[];
+  // Shown in place of the quick starts.
+  notice?: React.ReactNode;
+  // Inside a tracker's page, which has its own <h1> and room for the dock.
+  nested?: boolean;
 };
 
 // Empty-conversation hero for the /chat page: centered title, big input card,
 // quick-start templates.
-export function ChatHero({ onSubmit, ...settings }: ChatHeroProps) {
+export function ChatHero({ onSubmit, intro, templates, notice, nested, ...settings }: ChatHeroProps) {
   const composerRef = React.useRef<ChatComposerHandle>(null);
+  const Title = nested ? "h2" : "h1";
 
   return (
     // A ScrollArea with min-h-0 for the same reason as chat-page.tsx's root:
     // on a short viewport the title + composer + template cards can exceed the
     // space SidebarInset actually has, and without it they would just get
     // silently clipped rather than scroll into view.
-    <ScrollArea className="min-h-0 flex-1" viewportClassName="max-md:pb-(--dock-clearance)">
+    <ScrollArea className="min-h-0 flex-1" viewportClassName={nested ? undefined : "max-md:pb-(--dock-clearance)"}>
     <div className="flex min-h-full flex-col items-center justify-center gap-8 px-4 py-10">
       <div className="text-center">
-        <h1 className="text-4xl font-bold tracking-tight">Ask anything</h1>
+        <Title className="text-4xl font-bold tracking-tight">Ask anything</Title>
         <p className="mt-2 text-muted-foreground">
-          Manage your boards by describing what you want — I can create, update and move things for
-          you.
+          {intro}
         </p>
       </div>
 
@@ -43,12 +49,15 @@ export function ChatHero({ onSubmit, ...settings }: ChatHeroProps) {
         className="w-full max-w-3xl"
       />
 
+      {notice ? (
+        <div className="w-full max-w-3xl">{notice}</div>
+      ) : (
       <div className="w-full max-w-3xl">
         <p className="mb-3 text-center text-sm text-muted-foreground">
           Quick start with popular actions
         </p>
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {TEMPLATES.map((template) => (
+          {templates.map((template) => (
             <button
               key={template.label}
               type="button"
@@ -66,6 +75,7 @@ export function ChatHero({ onSubmit, ...settings }: ChatHeroProps) {
           ))}
         </div>
       </div>
+      )}
     </div>
     </ScrollArea>
   );

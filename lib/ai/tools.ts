@@ -28,7 +28,24 @@ import {
   updateTaskCore,
 } from "@/lib/db/mutations";
 import { PRIORITY_VALUES } from "@/lib/db/schema";
+import {
+  clearList,
+  date,
+  fail,
+  ok,
+  str,
+  text,
+  tool,
+  toolError,
+  type ChatToolDef,
+  type ToolResult,
+} from "@/lib/ai/tools/shared";
+import { trackerOf, type Tracker } from "@/lib/ai/tool-catalog";
+import { FINANCE_TOOLS, runFinanceTool } from "@/lib/ai/tools/finance";
+import { HEALTH_TOOLS, runHealthTool } from "@/lib/ai/tools/health";
 import { statusKeyFromColumnName } from "@/lib/task-status";
+
+export type { ChatToolDef, ToolResult };
 
 // ---------------------------------------------------------------------------
 // Chat assistant tools. Definitions are plain Anthropic tool schemas with
@@ -46,46 +63,10 @@ const COLOR_CLASS_BY_LABEL = new Map(
   COLUMN_COLOR_OPTIONS.map((value) => [COLUMN_ACCENT_META[value]?.label ?? value, value]),
 );
 
-const str = { type: "string" as const };
-const text = (description: string) => ({ type: "string" as const, description });
-const date = text("YYYY-MM-DD");
 const priority = { type: "string" as const, enum: [...PRIORITY_VALUES] };
-
-// Removing a value is its own, named request. Models send null for fields they
-// are not changing, so null must never erase anything.
-const clearList = (fields: string[]) => ({
-  type: "array" as const,
-  items: { type: "string" as const, enum: fields },
-  description: "Only fields the user asked to remove",
-});
 
 // Ceiling for one checklist call — keeps a runaway paste bounded.
 const MAX_BULK_STORY_TASKS = 25;
-
-// Plain JSON Schema tool definitions. lib/ai/tool-set.ts adapts these into the
-// AI SDK ToolSet. Every character here is sent with every message, so they are
-// kept short (under 1,800 tokens together; a test holds them to it).
-export type ChatToolDef = {
-  name: string;
-  description: string;
-  input_schema: JSONSchema7;
-};
-
-const tool = (
-  name: string,
-  description: string,
-  properties: Record<string, JSONSchema7> = {},
-  required: string[] = [],
-): ChatToolDef => ({
-  name,
-  description,
-  input_schema: {
-    type: "object",
-    properties,
-    ...(required.length ? { required } : {}),
-    additionalProperties: false,
-  },
-});
 
 const items = (properties: Record<string, JSONSchema7>, required: string): JSONSchema7 => ({
   type: "array",
@@ -197,10 +178,12 @@ export const CHAT_TOOLS: ChatToolDef[] = [
   ),
 ];
 
-export type ToolResult = { content: string; isError?: boolean };
-
-const ok = (payload: unknown): ToolResult => ({ content: JSON.stringify(payload) });
-const fail = (message: string): ToolResult => ({ content: message, isError: true });
+// Every tracker's tools. Each list is kept under a token limit by a test.
+export const TRACKER_TOOLS: Record<Tracker, ChatToolDef[]> = {
+  tasks: CHAT_TOOLS,
+  health: HEALTH_TOOLS,
+  finance: FINANCE_TOOLS,
+};
 
 const toDateString = (value: Date | null) =>
   value ? value.toISOString().slice(0, 10) : undefined;
@@ -780,7 +763,15 @@ export async function executeTool(
   uid: string,
   // The user's local date, "YYYY-MM-DD", for what counts as overdue.
   today = new Date().toISOString().slice(0, 10),
+  // The user's time zone, for when a meal or a payment happened.
+  timeZone: string | null = null,
 ): Promise<ToolResult> {
+  const tracker = trackerOf(name);
+  if (tracker === "health" || tracker === "finance") {
+    const run = tracker === "health" ? runHealthTool : runFinanceTool;
+    return run(name, rawInput, { uid, today, timeZone }).catch((error) => toolError(name, error));
+  }
+
   const input = (rawInput ?? {}) as Record<string, unknown>;
   const run = (operation: string, data: Record<string, unknown> = input) =>
     runOperation(operation, data, uid, today);

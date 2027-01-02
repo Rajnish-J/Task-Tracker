@@ -1,11 +1,15 @@
 // Shared view-model types for the chat UI (web page, floating widget and the Android app).
 
-// A delete waiting for, or answered by, the user.
+// A change waiting for, or answered by, the user.
 export type ApprovalView = {
   id: string;
+  // Starts with the verb: "Delete project “Site”", "Add 2 transactions".
   title: string;
-  // What goes with it, for example "3 columns, 12 tasks".
+  // What goes with it, for example "3 columns, 12 tasks". One line for each
+  // thing that changes.
   detail: string;
+  // The verb on the button when it is not a delete: "Add", "Update", "Move".
+  action?: string;
   status: "pending" | "approved" | "cancelled" | "expired" | "failed";
   expiresAt: string;
 };

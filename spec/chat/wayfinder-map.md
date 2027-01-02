@@ -27,6 +27,10 @@ A complete set of chat specs (`spec/chat/`), with every blocking decision made, 
 - [Who owns a reply](https://github.com/Rajnish-J/Task-Tracker/issues/389): the server; each message is a saved turn with a status, and every step is saved as it finishes.
 - [How tools are offered and deletes confirmed](https://github.com/Rajnish-J/Task-Tracker/issues/390): a fixed, shorter tool list with no guessing, and a Delete / Cancel card enforced by the server.
 - [Reply when the page closes](https://github.com/Rajnish-J/Task-Tracker/issues/393): the server finishes it; only Stop stops it. Installed Android apps, which send no turn id, still stop by disconnecting.
+- **Health and Finance in the chat**, decided on 2027-01-02, no issue yet ([spec 10](spec%2010%20-%20health-and-finance.md)):
+  - one assistant for all three trackers, which opens a tracker’s tools when it needs them;
+  - every model may be used, including the Gemini backup, after the user accepts a notice for that tracker;
+  - in Health only deletes wait for a button; in Finance every change does.
 
 ### Not yet specified
 
@@ -34,7 +38,6 @@ A complete set of chat specs (`spec/chat/`), with every blocking decision made, 
 - **Team boards:** letting the assistant work in a team space with team permissions.
 - **Daily summary and suggestions:** what is due today and what to do next.
 - **Mentions:** picking a task or board with `@`.
-- **Health and Finance questions:** needs a privacy decision first, because that data would go to the AI provider.
 
 ### Out of scope
 

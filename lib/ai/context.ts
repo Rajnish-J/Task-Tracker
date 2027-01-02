@@ -13,6 +13,17 @@ export function localDate(timeZone?: string, now = new Date()) {
   return todayLine(timeZone, now).match(/\d{4}-\d{2}-\d{2}/)![0];
 }
 
+// The zone if it is one, so that nothing later fails on a made-up name.
+export function knownTimeZone(timeZone?: string): string | null {
+  if (!timeZone) return null;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone });
+    return timeZone;
+  } catch {
+    return null;
+  }
+}
+
 // Today where the user is, not where the server is. An unknown or missing zone
 // falls back to UTC.
 export function todayLine(timeZone?: string, now = new Date()) {
@@ -41,19 +52,24 @@ export function todayLine(timeZone?: string, now = new Date()) {
 export function contextBlock(
   snapshot: string,
   // cards: this client draws the tasks find_tasks returns. Older apps do not.
+  // transactions: it draws those find_transactions returns as well.
   // note: anything else to say about this message.
   {
     timeZone,
     cards,
+    transactions,
     note,
     now,
-  }: { timeZone?: string; cards?: boolean; note?: string; now?: Date } = {},
+  }: { timeZone?: string; cards?: boolean; transactions?: boolean; note?: string; now?: Date } = {},
 ) {
   const parts = [todayLine(timeZone, now), snapshot];
   if (cards) {
     parts.push(
       "The user sees the tasks find_tasks returns as cards with links. Do not list them again: say in a sentence how many there are and what stands out.",
     );
+  }
+  if (transactions) {
+    parts.push("The same goes for the transactions find_transactions returns.");
   }
   if (note) parts.push(note);
   return `<context>\n${parts.join("\n\n")}\n</context>`;

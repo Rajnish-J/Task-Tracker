@@ -8,14 +8,17 @@ import { Expand, History, MessageCircle, SquarePen, X } from "lucide-react";
 import type { ChatComposerHandle } from "@/components/chat/chat-composer";
 import { ChatPanel } from "@/components/chat/chat-panel";
 import { ConversationList } from "@/components/chat/conversation-list";
-import { TEMPLATES } from "@/components/chat/templates";
+import { INTROS, TEMPLATES } from "@/components/chat/templates";
+import { TrackerNotice } from "@/components/chat/tracker-notice";
 import { useChat } from "@/components/chat/use-chat";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { useChatPreferences } from "@/hooks/use-chat-preferences";
+import { useChatPreferences, useTrackerStart } from "@/hooks/use-chat-preferences";
+import { chatPathOf, isChatPage, trackerOfPage } from "@/lib/ai/tool-catalog";
+import { cn } from "@/lib/utils";
 
-// Floating mini-chat available on every workspace page. Hidden on the /chat
-// routes (the full page owns that surface). It is the same assistant as the
+// Floating mini-chat available on every workspace page. Hidden on the full chat
+// pages (they own that surface). It is the same assistant as the
 // page — same conversations, same settings, same in-flight replies — in a
 // smaller frame.
 export function ChatWidget() {
@@ -32,16 +35,16 @@ export function ChatWidget() {
   // Same per-browser settings the /chat page uses, so a model or tool change in
   // one surface applies to the other.
   const preferences = useChatPreferences();
+  const page = trackerOfPage(pathname) ?? "tasks";
+  // Health and Finance are asked for before the assistant reads them.
+  const { asking, decline, starts } = useTrackerStart(page);
 
-  if (pathname.startsWith("/chat")) {
+  if (isChatPage(pathname)) {
     return null;
   }
 
-  const send = (text: string) =>
-    chat.send(text, {
-      enabledTools: preferences.enabledTools,
-      model: preferences.model,
-    });
+  const options = { enabledTools: preferences.enabledTools, model: preferences.model, page };
+  const send = (text: string) => chat.send(text, options);
 
   const startNewChat = () => {
     chat.reset();
@@ -53,13 +56,17 @@ export function ChatWidget() {
     setHistoryOpen(true);
   };
 
-  const emptyState = (
+  const emptyState = asking ? (
+    <div className="flex h-full flex-col justify-center">
+      <TrackerNotice tracker={asking} onDecline={decline} />
+    </div>
+  ) : (
     <div className="flex h-full flex-col justify-center gap-3 px-1">
       <p className="text-center text-sm text-muted-foreground">
-        Ask me to create, update or move things on your boards.
+        {INTROS[starts]}
       </p>
       <div className="space-y-1.5">
-        {TEMPLATES.map((template) => (
+        {TEMPLATES[starts].map((template) => (
           <button
             key={template.label}
             type="button"
@@ -82,7 +89,7 @@ export function ChatWidget() {
   return (
     <>
       {open ? (
-        <div className="fixed right-4 bottom-4 z-50 flex h-[560px] max-h-[calc(100svh-2rem)] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border bg-background shadow-xl">
+        <div className="fixed right-4 bottom-4 z-50 flex print:hidden h-[560px] max-h-[calc(100svh-2rem)] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border bg-background shadow-xl">
           <div className="flex items-center justify-between border-b px-3 py-2">
             <span className="text-sm font-semibold">Assistant</span>
             <div className="flex items-center gap-0.5">
@@ -126,7 +133,11 @@ export function ChatWidget() {
                       aria-label="Open full chat page"
                       render={
                         <Link
-                          href={chat.conversationId ? `/chat/${chat.conversationId}` : "/chat"}
+                          href={
+                            chat.conversationId
+                              ? `${chatPathOf(pathname)}/${chat.conversationId}`
+                              : chatPathOf(pathname)
+                          }
                           onClick={(event) => {
                             // A modified click opens another tab, which has its own store.
                             if (event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -160,9 +171,7 @@ export function ChatWidget() {
             composerRef={composerRef}
             onSend={send}
             onStop={chat.stop}
-            onAgain={() =>
-              chat.again({ enabledTools: preferences.enabledTools, model: preferences.model })
-            }
+            onAgain={() => chat.again(options)}
             onDecide={chat.decide}
             onRetry={chat.canRetry ? () => void chat.retry() : undefined}
             disabledTools={preferences.disabledTools}
@@ -179,8 +188,13 @@ export function ChatWidget() {
         <Button
           size="icon"
           aria-label="Open assistant chat"
-          // Phones: above the floating dock.
-          className="fixed right-4 bottom-4 z-50 size-12 rounded-full shadow-lg max-md:bottom-(--dock-clearance)"
+          // Phones: above the floating dock, and in Finance above its add button.
+          className={cn(
+            "fixed right-4 bottom-4 z-50 size-12 rounded-full shadow-lg print:hidden",
+            page === "finance"
+              ? "max-md:right-5 max-md:bottom-[calc(var(--dock-clearance)+4.5rem)]"
+              : "max-md:bottom-(--dock-clearance)",
+          )}
           onClick={() => setOpen(true)}
         >
           <MessageCircle className="size-5" />

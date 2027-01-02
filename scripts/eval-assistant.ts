@@ -1,27 +1,50 @@
 // Scores the assistant on lib/ai/eval/phrases.ts with the real model. No action
 // runs: only the first tool it asks for is read. Run by hand before a release:
-//   npm run chat:eval -- [model id] [number of phrases]
+//   npm run chat:eval -- [model id] [number of phrases] [tasks | trackers]
 import { generateText, type ModelMessage, type ToolSet } from "ai";
 
 import { chatProviderOptions, getChatModel, resolveModelId } from "@/lib/ai/client";
 import { contextBlock, withContext } from "@/lib/ai/context";
 import { actionOf } from "@/lib/ai/eval/classify";
-import { BOARD, PHRASES, SNAPSHOT, type Phrase } from "@/lib/ai/eval/phrases";
+import {
+  BOARD,
+  FINANCE_SNAPSHOT,
+  HEALTH_SNAPSHOT,
+  PHRASES,
+  SNAPSHOT,
+  TRACKER_PHRASES,
+  type Phrase,
+} from "@/lib/ai/eval/phrases";
 import { buildSystemPrompt } from "@/lib/ai/system-prompt";
+import { TRACKERS, type Tracker } from "@/lib/ai/tool-catalog";
 import { createToolRuntime } from "@/lib/ai/tool-set";
 
 const modelId = resolveModelId(process.argv[2]);
-const count = Number(process.argv[3]) || PHRASES.length;
+const sets: Record<string, Phrase[]> = { tasks: PHRASES, trackers: TRACKER_PHRASES };
+const phrases = sets[process.argv[4]] ?? [...PHRASES, ...TRACKER_PHRASES];
+const count = Number(process.argv[3]) || phrases.length;
 
-// The real definitions, with nothing behind them.
-const tools: ToolSet = Object.fromEntries(
-  Object.entries(createToolRuntime("eval").tools).map(([name, tool]) => [
-    name,
-    { ...tool, execute: undefined },
-  ]),
-) as ToolSet;
+const SNAPSHOTS: Record<Tracker, string> = {
+  tasks: SNAPSHOT,
+  health: HEALTH_SNAPSHOT,
+  finance: FINANCE_SNAPSHOT,
+};
 
-function history({ before = [], say }: Phrase): ModelMessage[] {
+// The real definitions, with nothing behind them, as the web sends them when
+// this tracker is on screen.
+function toolsOn(page: Tracker): ToolSet {
+  const runtime = createToolRuntime("eval", undefined, undefined, undefined, undefined, {
+    allowed: TRACKERS,
+    open: [page],
+    describe: async () => ({ content: "" }),
+    timeZone: null,
+  });
+  return Object.fromEntries(
+    runtime.activeTools().map((name) => [name, { ...runtime.tools[name], execute: undefined }]),
+  ) as ToolSet;
+}
+
+function history({ before = [], say, page = "tasks" }: Phrase): ModelMessage[] {
   const messages: ModelMessage[] = before.flatMap((turn, index): ModelMessage[] => {
     if (turn.assistant !== "BOARD") {
       return [
@@ -38,7 +61,7 @@ function history({ before = [], say }: Phrase): ModelMessage[] {
     ];
   });
   messages.push({ role: "user", content: say });
-  return withContext(messages, contextBlock(SNAPSHOT, { timeZone: "UTC", cards: true, now: new Date("2027-03-01T09:00:00Z") }));
+  return withContext(messages, contextBlock(SNAPSHOTS[page], { timeZone: "UTC", cards: true, transactions: true, now: new Date("2027-03-01T09:00:00Z") }));
 }
 
 // Waits out the provider's limits rather than counting them as wrong answers.
@@ -47,9 +70,9 @@ async function ask(phrase: Phrase) {
     try {
       return await generateText({
         model: getChatModel(modelId),
-        system: buildSystemPrompt(),
+        system: buildSystemPrompt(true, true),
         messages: history(phrase),
-        tools,
+        tools: toolsOn(phrase.page ?? "tasks"),
         temperature: 0,
         maxRetries: 0,
         providerOptions: chatProviderOptions(modelId),
@@ -71,7 +94,7 @@ async function main() {
   let right = 0;
   let asked = 0;
   let tokens = 0;
-  for (const phrase of PHRASES.slice(0, count)) {
+  for (const phrase of phrases.slice(0, count)) {
     let got: string;
     try {
       const result = await ask(phrase);

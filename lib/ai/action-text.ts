@@ -1,7 +1,7 @@
 // What an assistant action did, in plain words, for the web and Android
 // (CHAT-UI-01). No tool names and no ids: those are in the row's details.
 import type { ToolCallView } from "@/lib/ai/chat-types";
-import { currentToolName, toolMetaFor } from "@/lib/ai/tool-catalog";
+import { currentToolName, toolMetaFor, TRACKER_LABELS, TRACKERS } from "@/lib/ai/tool-catalog";
 
 type Call = Pick<ToolCallView, "name" | "args" | "state" | "result" | "approval">;
 
@@ -30,6 +30,39 @@ const DELETE = ["Deleted", "Deleting", "Could not delete"];
 const ADD = ["Added", "Adding", "Could not add all"];
 const READ = ["Looked at", "Looking at", "Could not open"];
 
+const LOG = ["Logged", "Logging", "Could not log"];
+const SAVE = ["Saved", "Saving", "Could not save"];
+// A finance change is a card, so its own line is only seen before or without it.
+const PREPARE = ["Prepared", "Preparing", "Could not prepare"];
+
+// The health and finance actions whose words do not depend on what was sent.
+const TRACKER_ACTIONS: Record<string, { verbs: string[]; what: string; path?: string }> = {
+  get_health_day: { verbs: READ, what: "your day", path: "/health" },
+  get_health_report: { verbs: READ, what: "your health trends", path: "/health" },
+  get_weight_history: { verbs: READ, what: "your weigh-ins", path: "/health/weight" },
+  find_foods: { verbs: ["Searched", "Searching", "Could not search"], what: "foods" },
+  update_food_entry: { verbs: UPDATE, what: "food entry", path: "/health/calories" },
+  repeat_meals: { verbs: ["Copied", "Copying", "Could not copy"], what: "meals", path: "/health/calories" },
+  log_weight: { verbs: LOG, what: "weigh-in", path: "/health/weight" },
+  update_health_targets: { verbs: UPDATE, what: "daily targets", path: "/health/settings" },
+  delete_health_entry: { verbs: DELETE, what: "health entry", path: "/health" },
+  get_finance_overview: { verbs: READ, what: "your month", path: "/finance" },
+  get_spending_report: { verbs: READ, what: "your spending", path: "/finance/reports" },
+  get_budgets: { verbs: READ, what: "your budgets", path: "/finance/budgets" },
+  get_accounts: { verbs: READ, what: "your accounts", path: "/finance/accounts" },
+  get_recurring: { verbs: READ, what: "your recurring items", path: "/finance/recurring" },
+  add_transactions: { verbs: PREPARE, what: "new transactions" },
+  update_transaction: { verbs: PREPARE, what: "transaction edit" },
+  recategorize_transactions: { verbs: PREPARE, what: "transaction move" },
+  set_budgets: { verbs: PREPARE, what: "budgets" },
+  save_recurring_rule: { verbs: PREPARE, what: "recurring rule" },
+  run_recurring: { verbs: PREPARE, what: "recurring item" },
+  save_category: { verbs: PREPARE, what: "category" },
+  save_account: { verbs: PREPARE, what: "account" },
+  reconcile_account: { verbs: PREPARE, what: "balance match" },
+  delete_finance_item: { verbs: PREPARE, what: "delete" },
+};
+
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
 export function describeAction(call: Call): ActionText {
@@ -52,7 +85,39 @@ export function describeAction(call: Call): ActionText {
   // Tools that save under one name: an id means the thing was already there.
   const isNew = (id: string) => (call.name === name ? !arg(id) : call.name.startsWith("create_"));
 
+  if (Object.hasOwn(TRACKER_ACTIONS, name)) {
+    const { verbs, what, path } = TRACKER_ACTIONS[name];
+    return { text: say(verbs, what), path: state === "ok" ? path : undefined };
+  }
+  const done = (path: string) => (state === "ok" ? path : undefined);
+
   switch (name) {
+    case "log_meal":
+      return { text: say(LOG, arg("mealType") ?? "meal"), path: done("/health/calories") };
+    case "save_water": {
+      const amount = typeof args.amountMl === "number" ? `${args.amountMl} ml of water` : "water";
+      return { text: say(arg("waterId") ? UPDATE : LOG, amount), path: done("/health/water") };
+    }
+    case "save_activity":
+      return { text: say(arg("activityId") ? UPDATE : LOG, "activity"), path: done("/health/activity") };
+    case "save_custom_food":
+      return { text: say(SAVE, "food", arg("name") ?? field("name")), path: done("/health/settings/foods") };
+    case "find_transactions": {
+      if (state === "running") return { text: "Searching transactions" };
+      if (state === "error") return { text: "Could not search transactions" };
+      const total = Number(/"total":(\d+)/.exec(result ?? "")?.[1]);
+      return {
+        text: Number.isNaN(total) ? "Searched transactions" : `Found ${count(total, "transaction")}`,
+        path: "/finance/transactions",
+      };
+    }
+    case "open_tracker": {
+      const tracker = TRACKERS.find((entry) => entry === arg("tracker"));
+      const label = tracker ? TRACKER_LABELS[tracker] : "another tracker";
+      // The user has not allowed it: the notice below the line asks them.
+      if (field("notAllowed")) return { text: `Needs your permission for ${label}` };
+      return { text: say(["Opened", "Opening", "Could not open"], label) };
+    }
     case "save_section": {
       const sectionId = arg("sectionId") ?? field("sectionId");
       return {

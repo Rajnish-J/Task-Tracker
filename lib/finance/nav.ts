@@ -5,6 +5,7 @@ import {
   FileUp,
   Landmark,
   LayoutGrid,
+  MessageCircle,
   Repeat,
   Settings,
   Target,
@@ -67,6 +68,7 @@ export type FinanceNavKey =
   | "budgets"
   | "recurring"
   | "reports"
+  | "chat"
   | "import"
   | "settings";
 
@@ -156,6 +158,16 @@ export const FINANCE_NAV_ITEMS: readonly FinanceNavItem[] = [
     monthScoped: false,
   },
   {
+    key: "chat",
+    label: "Chat",
+    description: "Ask about your money, or add and edit it",
+    href: "/finance/chat",
+    icon: MessageCircle,
+    accent: "amber",
+    placement: "section",
+    monthScoped: false,
+  },
+  {
     key: "import",
     label: "Import",
     description: "Bring in your Excel workbook",
@@ -191,6 +203,6 @@ export function isFinanceNavItemActive(item: FinanceNavItem, pathname: string | 
   return pathname === item.href || pathname.startsWith(`${item.href}/`);
 }
 
-// Phone dock: the four most-used destinations; the rest live in More.
-export const FINANCE_DOCK_KEYS = ["overview", "transactions", "months", "budgets"] as const satisfies readonly FinanceNavKey[];
+// Phone dock: the four most-used destinations and the chat; the rest live in More.
+export const FINANCE_DOCK_KEYS = ["overview", "transactions", "months", "budgets", "chat"] as const satisfies readonly FinanceNavKey[];
 export const FINANCE_MORE_KEYS = ["accounts", "recurring", "reports", "import", "settings"] as const satisfies readonly FinanceNavKey[];

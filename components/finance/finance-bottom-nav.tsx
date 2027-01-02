@@ -20,7 +20,7 @@ const dockItems = FINANCE_DOCK_KEYS.map(getFinanceNavItem);
 const moreItems = FINANCE_MORE_KEYS.map(getFinanceNavItem);
 
 // The finance module's floating dock for phones (hidden from md up, where the
-// rail shows): the four most-used pages, then "More", a button that opens a
+// rail shows): the four most-used pages and the chat, then "More", a button that opens a
 // sheet with the rest and the module switch. "More" reads as active on any
 // page that lives in the sheet.
 export function FinanceBottomNav({ className }: { className?: string }) {

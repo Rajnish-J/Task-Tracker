@@ -1,5 +1,11 @@
+import { OPEN_TRACKER, trackerOf } from "@/lib/ai/tool-catalog";
+
 // The action behind a tool call, whatever the tool is called.
 export function actionOf(name: string, args: Record<string, unknown> = {}): string {
+  if (name === OPEN_TRACKER) return `open:${String(args.tracker)}`;
+  // The health and finance tools have had one name each.
+  const tracker = trackerOf(name);
+  if (tracker === "health" || tracker === "finance") return name;
   if (name === "find_tasks") return "find";
   if (name === "get_task" || name === "get_project_board" || name.startsWith("list_")) return "read";
   if (name === "move_task") return "move:task";

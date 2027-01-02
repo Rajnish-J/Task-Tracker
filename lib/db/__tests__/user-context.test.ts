@@ -45,6 +45,8 @@ const ALLOWED_DB_IMPORTERS = new Set([
   "lib/ai/approvals.ts",
   "lib/ai/context.ts",
   "lib/ai/tools.ts",
+  "lib/ai/tools/finance.ts",
+  "lib/ai/tools/health.ts",
   "lib/ai/turn-store.ts",
   "lib/data.ts",
   "lib/db/mutations.ts",

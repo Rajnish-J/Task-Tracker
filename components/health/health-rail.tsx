@@ -30,7 +30,7 @@ export function useHealthNavHref() {
   const { range } = parseHealthRange(searchParams.get("range"));
   const date = searchParams.get("date");
   return (item: HealthNavItem) =>
-    item.key === "settings" ? item.href : buildHealthHref(item.href, null, date ? { range, date } : { range });
+    item.key === "settings" || item.key === "chat" ? item.href : buildHealthHref(item.href, null, date ? { range, date } : { range });
 }
 
 // The dashboard for the current range, for "home" links (the rail logo, the

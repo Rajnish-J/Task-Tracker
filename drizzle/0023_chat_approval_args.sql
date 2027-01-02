@@ -1,0 +1,1 @@
+ALTER TABLE "ChatApproval" ADD COLUMN "argsEnc" text;

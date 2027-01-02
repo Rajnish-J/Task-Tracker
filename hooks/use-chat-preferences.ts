@@ -4,12 +4,48 @@ import * as React from "react";
 
 import { usePreferences } from "@/components/preferences-provider";
 import { knownModelId } from "@/lib/ai/model-catalog";
-import { ALL_TOOL_NAMES, withFormerNames } from "@/lib/ai/tool-catalog";
+import {
+  CONSENT_TRACKERS,
+  EVERY_TOOL_NAME,
+  withFormerNames,
+  type ConsentTracker,
+  type Tracker,
+} from "@/lib/ai/tool-catalog";
+
+// What an empty chat shows on a tracker's page: the permission notice first, and
+// the quick starts of Tasks if the user said "Not now".
+export function useTrackerStart(page: Tracker) {
+  const { trackers } = useTrackerConsent();
+  const [declined, setDeclined] = React.useState<ConsentTracker[]>([]);
+  const unasked = CONSENT_TRACKERS.find((tracker) => tracker === page && !trackers.includes(tracker));
+  const asking = unasked && !declined.includes(unasked) ? unasked : undefined;
+  return {
+    asking,
+    decline: () => asking && setDeclined((current) => [...current, asking]),
+    starts: unasked ? ("tasks" as const) : page,
+  };
+}
 
 // Chat settings: which model to use, which tools are switched off, and whether
 // the assistant narrows the tool list per message. Saved to the user's account
 // (HT-FIX-05) and shared by the /chat page and the floating widget, so a change
 // in one applies to both, on every device.
+// The trackers whose data the user lets the assistant send to the AI
+// (CHAT-TRACK-03). The server checks the saved choice, so allowing one waits
+// until it is saved.
+export function useTrackerConsent() {
+  const { preferences, savePreferences } = usePreferences();
+  const { trackers } = preferences.chat;
+  const setAllowed = React.useCallback(
+    (tracker: ConsentTracker, allowed: boolean) =>
+      savePreferences({
+        chat: { trackers: [...trackers.filter((name) => name !== tracker), ...(allowed ? [tracker] : [])] },
+      }),
+    [savePreferences, trackers],
+  );
+  return { trackers, setAllowed };
+}
+
 export function useChatPreferences() {
   const { preferences, setPreferences } = usePreferences();
   const model = knownModelId(preferences.chat.model);
@@ -44,7 +80,7 @@ export function useChatPreferences() {
   // list as "no filter", which keeps the request (and its prompt cache) on the
   // default tool set.
   const enabledTools = React.useMemo(
-    () => (disabledTools.size === 0 ? undefined : ALL_TOOL_NAMES.filter((name) => !disabledTools.has(name))),
+    () => (disabledTools.size === 0 ? undefined : EVERY_TOOL_NAME.filter((name) => !disabledTools.has(name))),
     [disabledTools],
   );
 
